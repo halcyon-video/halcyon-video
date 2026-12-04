@@ -1,6 +1,20 @@
 import type { Footprint } from './layout-validator.ts';
 import type { FixturePlacement } from './store-layout.ts';
 
+// Counter-band footprint. The counter owns its floor clearance.
+export const CARD_MERCHANDISER_SLOT = { w: .66, d: .46, offset: -1.35 } as const;
+
+export function cardMerchandiserPlacement(theme: string, games: number,
+  band?: { pos: { x: number; y: number; z: number }; yaw: number }): FixturePlacement | undefined {
+  if (theme !== 'bb-1993' || !games || !band) return;
+  const { offset } = CARD_MERCHANDISER_SLOT;
+  return {
+    id: 'card-merchandiser', kind: 'card-merchandiser', yaw: band.yaw,
+    position: { x: band.pos.x + offset * Math.cos(band.yaw), z: band.pos.z - offset * Math.sin(band.yaw) },
+    options: { surfaceY: band.pos.y },
+  };
+}
+
 // Conservative envelopes include both the exported models and loading fallbacks.
 // Feet; floor origin, X across and local +Z toward the customer.
 export const RETAIL_FIXTURE_SPECS = {

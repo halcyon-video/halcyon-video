@@ -1,3 +1,4 @@
+export { cardMerchandiserPlacement } from './retail-fixture-specs';
 import { popKitVisible } from './pop-period';
 import { counterDatumShift } from './vestibule-layout.ts';
 import { fitDepartmentArch, type DepartmentArchHost } from './fixtures/department-arch-layout';

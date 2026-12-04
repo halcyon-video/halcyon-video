@@ -5,6 +5,7 @@ import { ChildrenChair } from './fixtures/children-chair';
 import { DepartmentArch } from './fixtures/department-arch';
 import { QueueVitrine } from './fixtures/queue-vitrine';
 import { CatalogPodium } from './fixtures/catalog-podium';
+import { cardMerchandiser } from './fixtures/card-merchandiser';
 import { CounterApparel } from './fixtures/counter-apparel';
 import { RopeStanchions } from './fixtures/rope-stanchions';
 import { ReleaseCart } from './fixtures/release-cart';
@@ -81,6 +82,7 @@ registerFixtureKind('customer-information-terminal', (placement, ctx) => new Cus
 
 registerFixtureKind('rope-stanchions', (placement, ctx) => new RopeStanchions(placement, ctx));
 
+registerFixtureKind('card-merchandiser', cardMerchandiser);
 registerFixtureKind('counter-apparel', (placement, ctx) => new CounterApparel(placement, ctx));
 
 registerFixtureKind('catalog-podium', (placement, ctx) => new CatalogPodium(placement, ctx));

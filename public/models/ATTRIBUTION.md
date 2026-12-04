@@ -342,3 +342,11 @@ the repository license: moulded frame, bulb sockets, hollow box, rods and header
 plaque. Editable source `tools/models/now-showing-lightbox.blend`, reproducible
 script `tools/models/now-showing-lightbox.py`. No downloaded geometry, imagery,
 marks or textures. See `docs/now-showing-lightbox-model.md`.
+
+### Trading-card countertop merchandiser
+
+`card-merchandiser.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52eb-7159-914f-4913881bdb78`. The runtime copy uses the supplied mesh and UVs with a 1024-pixel JPEG texture. The promotion on the header is applied in the store.
+
+Prompt: A small countertop cardboard merchandiser for trading card booster packs: a folded display board standing on a flat base with a slanted back support leg, an angled front pocket tray holding a neat row of sealed foil booster packets, and a blank flat header panel. About 10 inches wide, 12 inches tall and 5 inches deep. Generic packaging, no text, no logos, plain bright colors, checkout counter promo display, clean game asset.
+
+Texture prompt: plain bright cardboard display, glossy foil booster packets in assorted plain colors, blank header panel, no text, no logos

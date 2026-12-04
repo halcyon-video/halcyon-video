@@ -38,3 +38,9 @@ have sealed ends and bulged profiles rather than solid cartons. Runtime original
 product wraps distinguish soda, candy and popcorn; clear acrylic/glass keeps
 stock visible. Existing object scale, origin and collision envelopes are retained.
 The authoring scripts and editable Blender sources reproduce the public exports.
+
+### Trading-card counter display
+
+The 1993 checkout places the card promotion on the customer-facing band when the game department has stock. The angled pocket holds the foil packets. The original promotion prints on a separate plane on the folded header. The band owns the floor clearance and the registration follows the counter's signage lifecycle. A small built-in display occupies the same slot while the textured model waits for nearby detail loading.
+
+The original band reservation was 0.66 × 0.46 ft. Fitting its depth uniformly gives a display 0.48 ft wide, 0.77 ft high and 0.46 ft deep. The delivered mesh combines the board, support, pocket and seated packets in one UV-mapped material. Local +Z faces the shopper. The mount lifts the mesh’s center origin to seat the base on the band.
