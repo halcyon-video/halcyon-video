@@ -275,7 +275,7 @@ export const DEFAULT_FIXTURE_PLACEMENTS: FixturePlacement[] = [
 // side window bays), not dead code.
 const THIRD_STAND_MIN_DEPTH_Z = -34.5;
 
-export function promoStandPlacements(backWallZ: number): FixturePlacement[] {
+export function promoStandPlacements(backWallZ: number, theme?: string): FixturePlacement[] {
   const stands: FixturePlacement[] = [
     // MOVED 2026-08-07 (owner: "the previously viewed display near the back
     // of the store needs to be next to the front counter on the right
@@ -327,7 +327,7 @@ export function promoStandPlacements(backWallZ: number): FixturePlacement[] {
     // --yaw 0` (stand still builds all 4 faces, 9/9 each).
     {
       id: 'promo-stand-back',
-      kind: 'four-sided-display',
+      kind: theme === 'bb-1993' ? 'sale-pyramid' : 'four-sided-display',
       // Keep the three-foot browsing clearance beside the denser shelf wings.
       position: { x: 26.0, z: -3.0 },
       yaw: 0,
@@ -410,6 +410,7 @@ const FLOOR_DISPLAY_KINDS = new Set([
   'queue-vitrine',
   'catalog-podium',
   'twin-crt-tower',
+  'sale-pyramid',            // 1993 previously-viewed stand
   'four-sided-display',      // promo floor stands
   'bargain-bin',             // dump tub
   'sell-through-table',      // 1993 tiered sale assortment

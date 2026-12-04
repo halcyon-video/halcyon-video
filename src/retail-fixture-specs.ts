@@ -15,6 +15,9 @@ export function cardMerchandiserPlacement(theme: string, games: number,
   };
 }
 
+// The four-sided floor stand reserves a 2 ft core plus two 0.5 ft ledges.
+export const SALE_PYRAMID_WIDTH = 3;
+
 export const SELL_THROUGH_TABLE_SPEC = { w: 6.2, h: 3.1, d: 2.7, clearance: 3 } as const;
 
 // Conservative envelopes include both the exported models and loading fallbacks.

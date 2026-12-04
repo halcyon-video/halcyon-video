@@ -1,3 +1,4 @@
+import { SALE_PYRAMID_PROFILE, PYRAMID_LIFT, PYRAMID_SCALE, pyramidSaleCampaign } from './sale-pyramid';
 import { terracedDisplayGeometry } from './terraced-display';
 import { createFeatureFilmTopper } from './feature-film-topper';
 import * as THREE from 'three';
@@ -9,7 +10,7 @@ import { FixtureContext, SlottedFixture, FixtureSlot } from '../fixtures';
 import { Footprint, FLOOR_DISPLAY_CLEARANCE } from '../layout-validator';
 import { CASE_HEIGHT, CASE_DEPTH } from '../video-case';
 import { getActiveTheme, themeTrimDarkHex } from '../themes';
-import { buildPromoCampaign, PromoCampaign, PROMO_FACE_COUNT } from '../promo-campaigns';
+import { PREVIOUSLY_VIEWED, buildPromoCampaign, PromoCampaign, PROMO_FACE_COUNT } from '../promo-campaigns';
 import { createPromoTopperFactory, PromoTopperFactory } from './promo-topper';
 
 // A four-sided floor stand runs ONE promo campaign — PREVIOUSLY VIEWED, a
@@ -75,6 +76,7 @@ export class FourSidedDisplay implements SlottedFixture {
       }
     }
     this.profile = (options.footprintSize == null || options.footprintSize === 2) ? localFloorDisplayProfile(placement.id, getActiveTheme().id) : null;
+    if (placement.kind === 'sale-pyramid') this.profile = SALE_PYRAMID_PROFILE;
     this.shelfHeights = this.profile?.shelfHeights ?? heights;
     this.capacity = 4 * this.shelfHeights.reduce((sum, _, row) => sum + this.rowColumns(row), 0);
   }
@@ -232,6 +234,23 @@ export class FourSidedDisplay implements SlottedFixture {
       furniture.add(shell);
       bandMat.dispose(); plinthMat.dispose();
     }
+    const pyramid = this.placement.kind === 'sale-pyramid';
+    if (pyramid) {
+      this.group.name = 'sale-pyramid';
+      // Two prints on the one mounted header. Both share the store's existing
+      // campaign artwork and fit inside the imported frame.
+      for (const face of [-1, 1]) {
+        const label = this.topperFactory!.build(PREVIOUSLY_VIEWED, .92);
+        if (!label) continue;
+        label.scale.set(1, .32 / this.topperFactory!.height, .15);
+        label.position.set(0, PYRAMID_LIFT + .73 * PYRAMID_SCALE, face * .034);
+        label.rotation.y = face === 1 ? 0 : Math.PI;
+        this.group.add(label);
+      }
+      const post = new THREE.Mesh(new THREE.BoxGeometry(.07, .85, .06), coreMat);
+      post.position.y = coreHeight + .425;
+      furniture.add(post);
+    }
     this.ctx.scene.add(this.group);
     this.ctx.addCollider(this.group);
     this.ctx.requestShadowRefresh();
@@ -239,7 +258,9 @@ export class FourSidedDisplay implements SlottedFixture {
     if (this.profile || (footprintSize === 2 && this.shelfHeights.join(',') === '1.5,2.4,3.3')) {
       this.disposeModel = installDisplayModel(this.ctx, this.group, furniture,
         this.profile?.model ?? 'models/four-sided-merchandiser.glb',
-        { DisplayBody: coreMat, DisplayShelf: this.profile?.terraced ? coreMat : opaqueShelves ? plinthMat : acrylicMat, DisplayTrim: this.profile?.terraced ? coreMat : bandMat, DisplayHardware: this.profile?.terraced ? coreMat : plinthMat });
+        { DisplayBody: coreMat, DisplayShelf: this.profile?.terraced ? coreMat : opaqueShelves ? plinthMat : acrylicMat, DisplayTrim: this.profile?.terraced ? coreMat : bandMat, DisplayHardware: this.profile?.terraced ? coreMat : plinthMat },
+        pyramid ? new THREE.Vector3().setScalar(PYRAMID_SCALE) : undefined,
+        pyramid ? model => { model.position.y = PYRAMID_LIFT; } : undefined);
     }
   }
 
@@ -375,7 +396,8 @@ export class FourSidedDisplay implements SlottedFixture {
       ? (raw as string[])
       : ['recently-played'];
 
-    this.campaign = buildPromoCampaign(
+    this.campaign = this.placement.kind === 'sale-pyramid'
+      ? pyramidSaleCampaign(this.ctx.libraries) : buildPromoCampaign(
       chain,
       this.ctx.libraries,
       this.shelfHeights.length,
@@ -400,7 +422,7 @@ export class FourSidedDisplay implements SlottedFixture {
       this.faceLabels.push(face?.label || this.campaign.topper);
       this.faceMovies.push(face?.movies || []);
     }
-    this.placement.options = { ...this.placement.options, retailBackstock: this.campaign.id === 'recently-played' };
+    this.placement.options = { ...this.placement.options, noRentalCase: this.placement.kind === 'sale-pyramid' || this.placement.options?.noRentalCase, retailBackstock: this.campaign.id === 'recently-played' };
     this.genre = this.campaign.topper;
     return this.campaign;
   }

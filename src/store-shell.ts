@@ -2333,7 +2333,7 @@ export function buildStore(scene: StoreScene) {
     // up empty builds nothing.
     // Slid sideways in the corridor when the shelf field (herringbone tips,
     // odd library sizes) would leave them under their 3 ft clearance.
-    ...clearPromoStandsOfShelving(promoStandPlacements(scene.backWallZ), [
+    ...clearPromoStandsOfShelving(promoStandPlacements(scene.backWallZ, scene.activeTheme.id), [
       ...scene.plan.getUnitFootprints(),
       ...DEFAULT_FIXTURE_PLACEMENTS.filter(p => p.kind === 'bargain-bin' && p.options?.relativeToBackWall).map(p => ({
         label: `fixture:${p.id}`, kind: 'fixture' as const,
@@ -2464,7 +2464,7 @@ export function buildStore(scene: StoreScene) {
   fixturePlacements.filter(p => placementOrder(p)===0).forEach(buildFixture);
   buildFixture(storeGumballPlacement(scene));
   if (activeStoreFormat().floorDisplays) {
-    const existing = scene.slottedFixtures.filter(f => f.placement.kind === 'four-sided-display').length;
+    const existing = scene.slottedFixtures.filter(f => f.placement.kind === 'four-sided-display' || f.placement.kind === 'sale-pyramid').length;
     const frontMerchandise = frontRefreshmentPlacements([...scene.plan.getUnitFootprints(), ...fixtureFootprints, ...reserved.filter(f=>f.label!=='checkout circulation')],
       { minX: STORE_CENTER_X - storeWidth / 2, maxX: STORE_CENTER_X + storeWidth / 2,
         minZ: backWallZ, maxZ: FRONT_GLASS_Z });

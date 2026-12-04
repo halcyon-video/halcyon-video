@@ -60,6 +60,7 @@ import { TapeCleanerSidekick } from './fixtures/tape-cleaner-sidekick';
 
 // Statically register standard/default fixture kinds
 registerFixtureKind('four-sided-display', (placement, ctx) => new FourSidedDisplay(placement, ctx));
+registerFixtureKind('sale-pyramid', (placement, ctx) => new FourSidedDisplay(placement, ctx));
 // CandyDisplay owns the optional 1993 cardboard wing and shared stock/selection.
 registerFixtureKind('candy-display', (placement, ctx) => new CandyDisplay(placement, ctx));
 registerFixtureKind('previously-viewed-bin', (placement, ctx) => new PreviouslyViewedBin(placement, ctx));

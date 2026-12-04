@@ -50,3 +50,9 @@ The original band reservation was 0.66 × 0.46 ft. Fitting its depth uniformly g
 Two fixed black laminate tiers face the shopper, with individual dividers and front clip mounts. The later draped banquet table uses a separate wire rack and serves previously viewed stock. The 1993 table draws its sale assortment from eligible horror titles, falling back to other films in the library. Six full-width bays per tier each support one browsable case.
 
 The 6 ft top gives a uniform scale of 3.153 store ft per mesh unit. At that scale the carcass is 2.49 ft deep and 3.02 ft high, with +Z toward the shopper. The same placement search as the draped table reserves 6.2 × 2.7 ft plus 3 ft of approach clearance. Stores without stocked movies or an available floor pocket omit it.
+
+### Previously viewed sale pyramid
+
+The 1993 store uses the existing four-sided promotion position for a stepped sale pyramid. The other stand has a straight core and projecting shelves. Here each higher ledge retreats towards the center, so each face holds four, three and two cases from bottom to top. The four-sided stock and browsing adapter follows the measured ledges and the incline of the Meshy backs. It ranks eligible sale films by audience score and repeats the assortment for small libraries. Each case is individually browsable.
+
+Fitting the existing 3 ft square browsing footprint gives a 4.29 ft overall height. The imported mesh includes the plinth, angled trays with retaining lips, post and frame. Its two separate house-printed header faces reuse the existing promotion artwork.

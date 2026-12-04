@@ -358,3 +358,11 @@ Texture prompt: plain bright cardboard display, glossy foil booster packets in a
 Prompt: A black tiered sale table for a video rental store: a long rectangular stepped carcass about 6 feet long and 3 feet deep with two tiers rising from front to back, black laminate sides and a recessed toe kick, clear acrylic divider fins standing upright between merchandise bays on each tier, and small metal clip-strip mounts along the front lip. Empty, no products, no text, no logos, 1990s retail fixture, clean hard-surface game asset.
 
 Texture prompt: black laminate carcass, clear glossy acrylic fins, brushed metal clip strips, no text, no logos
+
+### Previously viewed sale pyramid
+
+`sale-pyramid.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-527b-726f-a074-c481fd9cb32e`. The runtime copy preserves the delivered mesh and UVs with its 1024-pixel texture. Store stock and header lettering are separate from the model.
+
+Prompt: A freestanding retail video-store sale display, a four-sided stepped pyramid merchandiser about 4.5 feet square at the base and 4.5 feet tall: a stable black laminate plinth base, four ascending tiers of angled shelf steps with a front retaining lip on every side, narrow risers, and a small square topper sign post at the apex. Empty, no products, no text, no logos. Matte black and grey laminate with chrome corner trim, 1990s big-box retail fixture, symmetrical, clean hard-surface game asset.
+
+Texture prompt: matte black laminate, grey laminate steps, chrome corner trim, clean plain retail fixture, no text, no logos
