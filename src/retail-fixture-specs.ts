@@ -37,3 +37,13 @@ export function retailFixtureFootprint(kind: RetailFixtureKind, placement: Fixtu
   return { label: `fixture:${placement.id}`, kind: 'fixture',
     cx: placement.position.x, cz: placement.position.z, w, d, yaw: placement.yaw, clearance };
 }
+
+// The shell spans one wall bay, with room for its end panels on both sides.
+// Meshy datum is the center of the shell, with the brackets at negative Z.
+export const DOME_CANOPY = { width: 4.12, scale: 4.12 / 1.90315, minY: -.28228, rearZ: -.3234 } as const;
+export interface DomeMount { x: number; y: number; z: number; yaw: number; dvd: boolean }
+
+export function domeCanopyPlacement(theme: string, wood: boolean, bays: DomeMount[]): FixturePlacement | null {
+  if (theme !== 'bb-2000' || wood || !bays.length) return null;
+  return { id: 'wall-dome-canopies', kind: 'dome-canopy', position: { x: 0, z: 0 }, yaw: 0, options: { bays } };
+}

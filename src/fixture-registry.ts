@@ -1,3 +1,4 @@
+import { domeCanopies } from './fixtures/dome-canopy';
 import { TwinCrtTower } from './twin-crt-tower';
 import { GumballMachine } from './fixtures/gumball-machine';
 import { Clubhouse } from './fixtures/clubhouse';
@@ -60,6 +61,7 @@ import { TapeCleanerSidekick } from './fixtures/tape-cleaner-sidekick';
 
 // Statically register standard/default fixture kinds
 registerFixtureKind('four-sided-display', (placement, ctx) => new FourSidedDisplay(placement, ctx));
+registerFixtureKind('dome-canopy', domeCanopies);
 registerFixtureKind('sale-pyramid', (placement, ctx) => new FourSidedDisplay(placement, ctx));
 // CandyDisplay owns the optional 1993 cardboard wing and shared stock/selection.
 registerFixtureKind('candy-display', (placement, ctx) => new CandyDisplay(placement, ctx));

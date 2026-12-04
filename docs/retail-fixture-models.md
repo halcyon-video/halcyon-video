@@ -56,3 +56,9 @@ The 6 ft top gives a uniform scale of 3.153 store ft per mesh unit. At that scal
 The 1993 store uses the existing four-sided promotion position for a stepped sale pyramid. The other stand has a straight core and projecting shelves. Here each higher ledge retreats towards the center, so each face holds four, three and two cases from bottom to top. The four-sided stock and browsing adapter follows the measured ledges and the incline of the Meshy backs. It ranks eligible sale films by audience score and repeats the assortment for small libraries. Each case is individually browsable.
 
 Fitting the existing 3 ft square browsing footprint gives a 4.29 ft overall height. The imported mesh includes the plinth, angled trays with retaining lips, post and frame. Its two separate house-printed header faces reuse the existing promotion artwork.
+
+### Rounded wall-bay canopies
+
+The 2000 store mounts shallow black shells on the 8 ft top of its laminate New Releases runs. The two prints alternate along the wall. The DVD variant has a two-line face. The other print has a small attached gold crest, an interpretation of the front-view reference. The larger wall medallions have their own mounts. Each fixture takes its position from a complete bay, including on rotated walls and runs cut around the TV bank.
+
+A uniform 4.12 ft shell width gives a 1.22 ft rise and 1.40 ft projection. The back of the bracket sits at the mounting plane. The case rows remain below the shell and the 9.4 ft sign datum stays above its crown. The store batches the imported shell, rim and brackets across the wall, and owns the separate printed inserts and crest. Shelf stocking and picking continue to use the existing bay slots.

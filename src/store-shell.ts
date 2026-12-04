@@ -68,7 +68,7 @@ import { buildFrontSoffit, frontSoffitLidPolygon, frontSoffitPolygon, frontSoffi
 import { createFixture } from './fixture-registry';
 import { CandyDisplay } from './fixtures/period-fixtures';
 import { TipJar } from './fixtures/tip-jar';
-import { departmentArchPlacements, DEFAULT_FIXTURE_PLACEMENTS, SELL_THROUGH_TABLE, gameSectionPlacements, counterAnchoredPlacements, promoStandPlacements, admitFixturePlacements, curtainedAlcovePlacements, momAndPopPlantPlacements } from './store-fixtures-config';
+import { domeCanopyPlacement, departmentArchPlacements, DEFAULT_FIXTURE_PLACEMENTS, SELL_THROUGH_TABLE, gameSectionPlacements, counterAnchoredPlacements, promoStandPlacements, admitFixturePlacements, curtainedAlcovePlacements, momAndPopPlantPlacements } from './store-fixtures-config';
 import { activeStoreFormat } from './store-format';
 import { resolveOverviewVantage } from './scene-shared';
 import { formatCarpetTextures, formatCarpetHex, formatWallTextures, formatWallIsPrefinished, formatShelfWood } from './format-surfaces';
@@ -92,6 +92,7 @@ import { buildSummerSequelsShelfStrips } from './fixtures/summer-sequels-shelf-s
 import { buildGameRentals2For10Signs } from './fixtures/game-rentals-2for10-signs';
 import { buildPreownedPreorderGamesSigns } from './fixtures/preowned-preorder-games-signs';
 import { buildNewReleaseToppers, type NrTopperRun } from './fixtures/new-release-toppers';
+import { domeMounts } from './fixtures/dome-canopy';
 import { installStoreCustomers } from './store-customer-flow';
 import { StoreClerk, ClerkDest } from './clerk';
 import { ClerkNavGrid, NavRect } from './clerk-nav';
@@ -2252,6 +2253,14 @@ export function buildStore(scene: StoreScene) {
   // the blue/gold stripe on that theme). No-ops on every other era, which name
   // the same wall through fixtures/signage.ts instead.
   buildNewReleaseToppers(nrTopperRuns).forEach((card) => scene.shelves.push(card));
+  if (theme.id === 'bb-2000' && !shelfWood) {
+    const placement = domeCanopyPlacement(theme.id, !!shelfWood, domeMounts(nrTopperRuns));
+    if (placement) {
+      const fixture = createFixture(placement, scene.fixtureContext());
+      fixture.build();
+      scene.retailFixtures.push(fixture);
+    }
+  }
 
   // 4. Freestanding aisle gondolas: structure + signage for every planned
   // unit (see shelving.ts — swap buildAisleShelving for a different

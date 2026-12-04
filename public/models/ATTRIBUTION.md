@@ -366,3 +366,11 @@ Texture prompt: black laminate carcass, clear glossy acrylic fins, brushed metal
 Prompt: A freestanding retail video-store sale display, a four-sided stepped pyramid merchandiser about 4.5 feet square at the base and 4.5 feet tall: a stable black laminate plinth base, four ascending tiers of angled shelf steps with a front retaining lip on every side, narrow risers, and a small square topper sign post at the apex. Empty, no products, no text, no logos. Matte black and grey laminate with chrome corner trim, 1990s big-box retail fixture, symmetrical, clean hard-surface game asset.
 
 Texture prompt: matte black laminate, grey laminate steps, chrome corner trim, clean plain retail fixture, no text, no logos
+
+### Rounded wall-bay canopy
+
+`dome-canopy.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52d4-7159-b277-55bb6790f50f`. The runtime model preserves the original curved shell, integral brackets, UVs and a 1024-pixel texture. Its fascia prints and optional crest are separate store parts.
+
+Prompt: A shallow rounded black dome canopy shell that mounts above a retail wall shelving bay: a wide curved arched fascia about 4 feet wide, 1 foot deep and 1.2 feet tall, smooth glossy black shell with a slim lighter rim edge, a visible concave underside, and two small metal mounting brackets at the rear. No text, no logos, symmetrical, 2000s video store fixture, clean hard-surface game asset.
+
+Texture prompt: glossy black shell, light grey rim, dull metal brackets, no text, no logos
