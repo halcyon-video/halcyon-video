@@ -18,6 +18,11 @@ import { deskGroundPlan } from './entrance/desk-plan';
 // lives with the config that declares its rectangles.
 registerFixtureKind('structure-footprint', (placement) => new StructureFootprint(placement));
 
+export const SELL_THROUGH_TABLE: FixturePlacement = {
+  id: 'sell-through-table', kind: 'sell-through-table', position: { x: -11, z: 6 }, yaw: 0,
+  options: { noRentalCase: true },
+};
+
 // #280 has no confirmed hinge/base or floor/counter anchor. Tooling may inspect
 // this crop-relative asset, but it MUST NOT enter DEFAULT_FIXTURE_PLACEMENTS.
 export const CUSTOMER_INFORMATION_TERMINAL_PREVIEW: FixturePlacement = {
@@ -407,6 +412,7 @@ const FLOOR_DISPLAY_KINDS = new Set([
   'twin-crt-tower',
   'four-sided-display',      // promo floor stands
   'bargain-bin',             // dump tub
+  'sell-through-table',      // 1993 tiered sale assortment
   'pv-drape-table',          // previously-viewed drape table
   'mirror-column',           // clad structural pillar
   'previously-viewed-bin',

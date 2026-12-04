@@ -44,3 +44,9 @@ The authoring scripts and editable Blender sources reproduce the public exports.
 The 1993 checkout places the card promotion on the customer-facing band when the game department has stock. The angled pocket holds the foil packets. The original promotion prints on a separate plane on the folded header. The band owns the floor clearance and the registration follows the counter's signage lifecycle. A small built-in display occupies the same slot while the textured model waits for nearby detail loading.
 
 The original band reservation was 0.66 × 0.46 ft. Fitting its depth uniformly gives a display 0.48 ft wide, 0.77 ft high and 0.46 ft deep. The delivered mesh combines the board, support, pocket and seated packets in one UV-mapped material. Local +Z faces the shopper. The mount lifts the mesh’s center origin to seat the base on the band.
+
+### 1993 sell-through table
+
+Two fixed black laminate tiers face the shopper, with individual dividers and front clip mounts. The later draped banquet table uses a separate wire rack and serves previously viewed stock. The 1993 table draws its sale assortment from eligible horror titles, falling back to other films in the library. Six full-width bays per tier each support one browsable case.
+
+The 6 ft top gives a uniform scale of 3.153 store ft per mesh unit. At that scale the carcass is 2.49 ft deep and 3.02 ft high, with +Z toward the shopper. The same placement search as the draped table reserves 6.2 × 2.7 ft plus 3 ft of approach clearance. Stores without stocked movies or an available floor pocket omit it.

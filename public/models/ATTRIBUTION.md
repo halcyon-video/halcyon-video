@@ -350,3 +350,11 @@ marks or textures. See `docs/now-showing-lightbox-model.md`.
 Prompt: A small countertop cardboard merchandiser for trading card booster packs: a folded display board standing on a flat base with a slanted back support leg, an angled front pocket tray holding a neat row of sealed foil booster packets, and a blank flat header panel. About 10 inches wide, 12 inches tall and 5 inches deep. Generic packaging, no text, no logos, plain bright colors, checkout counter promo display, clean game asset.
 
 Texture prompt: plain bright cardboard display, glossy foil booster packets in assorted plain colors, blank header panel, no text, no logos
+
+### Black tiered sell-through table
+
+`sell-through-table.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52cc-71c6-a557-c04c174124be`. The delivered 1024-pixel textured mesh retains its vertices and UVs. The divider-fin triangles are indexed separately and assigned a transparent acrylic material. The stocked cases are live store inventory.
+
+Prompt: A black tiered sale table for a video rental store: a long rectangular stepped carcass about 6 feet long and 3 feet deep with two tiers rising from front to back, black laminate sides and a recessed toe kick, clear acrylic divider fins standing upright between merchandise bays on each tier, and small metal clip-strip mounts along the front lip. Empty, no products, no text, no logos, 1990s retail fixture, clean hard-surface game asset.
+
+Texture prompt: black laminate carcass, clear glossy acrylic fins, brushed metal clip strips, no text, no logos

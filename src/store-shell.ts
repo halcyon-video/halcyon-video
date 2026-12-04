@@ -68,7 +68,7 @@ import { buildFrontSoffit, frontSoffitLidPolygon, frontSoffitPolygon, frontSoffi
 import { createFixture } from './fixture-registry';
 import { CandyDisplay } from './fixtures/period-fixtures';
 import { TipJar } from './fixtures/tip-jar';
-import { departmentArchPlacements, DEFAULT_FIXTURE_PLACEMENTS, gameSectionPlacements, counterAnchoredPlacements, promoStandPlacements, admitFixturePlacements, curtainedAlcovePlacements, momAndPopPlantPlacements } from './store-fixtures-config';
+import { departmentArchPlacements, DEFAULT_FIXTURE_PLACEMENTS, SELL_THROUGH_TABLE, gameSectionPlacements, counterAnchoredPlacements, promoStandPlacements, admitFixturePlacements, curtainedAlcovePlacements, momAndPopPlantPlacements } from './store-fixtures-config';
 import { activeStoreFormat } from './store-format';
 import { resolveOverviewVantage } from './scene-shared';
 import { formatCarpetTextures, formatCarpetHex, formatWallTextures, formatWallIsPrefinished, formatShelfWood } from './format-surfaces';
@@ -2322,6 +2322,7 @@ export function buildStore(scene: StoreScene) {
   // open floor for floor displays and no counter band to mount a letterboard
   // on, so those never reach the build loop at all (see admitFixturePlacements).
   const fixturePlacements = admitFixturePlacements([
+    ...(scene.activeTheme.id === 'bb-1993' ? [SELL_THROUGH_TABLE] : []),
     ...DEFAULT_FIXTURE_PLACEMENTS.map(p => ['coming-soon-letterboard-counter-end', 'wall-track-board-registers'].includes(p.id)
       ? {...p, position:{...p.position,z:p.position.z+counterDatumShift(scene.storefrontSpec)}} : p),
     ...(scene.plan.clubhouse ? [
@@ -2407,7 +2408,7 @@ export function buildStore(scene: StoreScene) {
         cx: STORE_CENTER_X - storeWidth / 2 + 10, cz: backWallZ + 10, w: 20, d: 20, yaw: 0 }] : []),
     ];
   // Admit movable furniture after game shelves and other fixed fixtures.
-  const placementOrder = (p: typeof fixturePlacements[number]) => p.kind === 'release-cart' ? 2 : p.id === 'pv-drape-table-front' || p.id === 'bargain-bin-1' ? 1 : 0;
+  const placementOrder = (p: typeof fixturePlacements[number]) => p.kind === 'release-cart' ? 2 : p.id === 'pv-drape-table-front' || p.kind === 'sell-through-table' || p.id === 'bargain-bin-1' ? 1 : 0;
   fixturePlacements.sort((a,b) => placementOrder(a)-placementOrder(b));
   const buildFixture = (placement: typeof fixturePlacements[number]) => {
     if (placement.kind === 'release-cart') {
@@ -2419,7 +2420,7 @@ export function buildStore(scene: StoreScene) {
       if (!chosen) return;
       placement = chosen;
     }
-    if (placement.id === 'pv-drape-table-front') {
+    if (placement.id === 'pv-drape-table-front' || placement.kind === 'sell-through-table') {
       const chosen = placeFloorSaleTable(placement,
         [...scene.plan.getUnitFootprints(), ...fixtureFootprints, ...reserved],
         {minX:STORE_CENTER_X-storeWidth/2,maxX:STORE_CENTER_X+storeWidth/2,minZ:backWallZ,maxZ:FRONT_GLASS_Z});

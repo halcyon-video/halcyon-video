@@ -15,6 +15,8 @@ export function cardMerchandiserPlacement(theme: string, games: number,
   };
 }
 
+export const SELL_THROUGH_TABLE_SPEC = { w: 6.2, h: 3.1, d: 2.7, clearance: 3 } as const;
+
 // Conservative envelopes include both the exported models and loading fallbacks.
 // Feet; floor origin, X across and local +Z toward the customer.
 export const RETAIL_FIXTURE_SPECS = {
