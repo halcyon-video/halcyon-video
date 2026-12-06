@@ -1,3 +1,4 @@
+import { domeCanopies } from './fixtures/dome-canopy';
 import { TwinCrtTower } from './twin-crt-tower';
 import { GumballMachine } from './fixtures/gumball-machine';
 import { Clubhouse } from './fixtures/clubhouse';
@@ -5,6 +6,8 @@ import { ChildrenChair } from './fixtures/children-chair';
 import { DepartmentArch } from './fixtures/department-arch';
 import { QueueVitrine } from './fixtures/queue-vitrine';
 import { CatalogPodium } from './fixtures/catalog-podium';
+import { SellThroughTable } from './fixtures/sell-through-table';
+import { cardMerchandiser } from './fixtures/card-merchandiser';
 import { CounterApparel } from './fixtures/counter-apparel';
 import { RopeStanchions } from './fixtures/rope-stanchions';
 import { ReleaseCart } from './fixtures/release-cart';
@@ -58,6 +61,8 @@ import { TapeCleanerSidekick } from './fixtures/tape-cleaner-sidekick';
 
 // Statically register standard/default fixture kinds
 registerFixtureKind('four-sided-display', (placement, ctx) => new FourSidedDisplay(placement, ctx));
+registerFixtureKind('dome-canopy', domeCanopies);
+registerFixtureKind('sale-pyramid', (placement, ctx) => new FourSidedDisplay(placement, ctx));
 // CandyDisplay owns the optional 1993 cardboard wing and shared stock/selection.
 registerFixtureKind('candy-display', (placement, ctx) => new CandyDisplay(placement, ctx));
 registerFixtureKind('previously-viewed-bin', (placement, ctx) => new PreviouslyViewedBin(placement, ctx));
@@ -81,6 +86,8 @@ registerFixtureKind('customer-information-terminal', (placement, ctx) => new Cus
 
 registerFixtureKind('rope-stanchions', (placement, ctx) => new RopeStanchions(placement, ctx));
 
+registerFixtureKind('sell-through-table', (placement, ctx) => new SellThroughTable(placement, ctx));
+registerFixtureKind('card-merchandiser', cardMerchandiser);
 registerFixtureKind('counter-apparel', (placement, ctx) => new CounterApparel(placement, ctx));
 
 registerFixtureKind('catalog-podium', (placement, ctx) => new CatalogPodium(placement, ctx));

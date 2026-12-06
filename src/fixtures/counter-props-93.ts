@@ -24,6 +24,8 @@ import { seededRandom01 } from '../store-layout';
 import { loadProp } from '../props';
 import { buildImpactPrinter93 } from './impact-printer-93';
 import { installCounterTelephone } from './counter-telephone';
+import { createFixture } from '../fixture-registry';
+import { cardMerchandiserPlacement } from '../store-fixtures-config';
 import { installCounterScanner } from './counter-scanner';
 import { installCounterCashHousing } from './counter-cash-housing';
 
@@ -389,7 +391,12 @@ export function buildCounterProps93(scene: StoreScene): void {
     installCounterTelephone(scene, group, phoneFallback, pOrigin, pYaw);
   }
 
-  // Pin 185: the trading-card promotion is retired.
+  const cardPlacement = cardMerchandiserPlacement(scene.activeTheme.id, scene.gameMovies.length, bandLeft);
+  if (cardPlacement) {
+    const cards = createFixture(cardPlacement, scene.fixtureContext());
+    cards.build();
+    group.addEventListener('removed', () => cards.dispose());
+  }
   buildPreviouslyViewedTub(scene, group);
   const surfaceTextures = finishEquipmentSurfaces(group);
   const releaseSurfaces = () => {

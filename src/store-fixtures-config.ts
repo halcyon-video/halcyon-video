@@ -1,3 +1,4 @@
+export { cardMerchandiserPlacement, domeCanopyPlacement } from './retail-fixture-specs';
 import { popKitVisible } from './pop-period';
 import { counterDatumShift } from './vestibule-layout.ts';
 import { fitDepartmentArch, type DepartmentArchHost } from './fixtures/department-arch-layout';
@@ -16,6 +17,11 @@ import { deskGroundPlan } from './entrance/desk-plan';
 // layout validator (see StructureFootprint in period-fixtures.ts) — so it
 // lives with the config that declares its rectangles.
 registerFixtureKind('structure-footprint', (placement) => new StructureFootprint(placement));
+
+export const SELL_THROUGH_TABLE: FixturePlacement = {
+  id: 'sell-through-table', kind: 'sell-through-table', position: { x: -11, z: 6 }, yaw: 0,
+  options: { noRentalCase: true },
+};
 
 // #280 has no confirmed hinge/base or floor/counter anchor. Tooling may inspect
 // this crop-relative asset, but it MUST NOT enter DEFAULT_FIXTURE_PLACEMENTS.
@@ -269,7 +275,7 @@ export const DEFAULT_FIXTURE_PLACEMENTS: FixturePlacement[] = [
 // side window bays), not dead code.
 const THIRD_STAND_MIN_DEPTH_Z = -34.5;
 
-export function promoStandPlacements(backWallZ: number): FixturePlacement[] {
+export function promoStandPlacements(backWallZ: number, theme?: string): FixturePlacement[] {
   const stands: FixturePlacement[] = [
     // MOVED 2026-08-07 (owner: "the previously viewed display near the back
     // of the store needs to be next to the front counter on the right
@@ -321,7 +327,7 @@ export function promoStandPlacements(backWallZ: number): FixturePlacement[] {
     // --yaw 0` (stand still builds all 4 faces, 9/9 each).
     {
       id: 'promo-stand-back',
-      kind: 'four-sided-display',
+      kind: theme === 'bb-1993' ? 'sale-pyramid' : 'four-sided-display',
       // Keep the three-foot browsing clearance beside the denser shelf wings.
       position: { x: 26.0, z: -3.0 },
       yaw: 0,
@@ -404,8 +410,10 @@ const FLOOR_DISPLAY_KINDS = new Set([
   'queue-vitrine',
   'catalog-podium',
   'twin-crt-tower',
+  'sale-pyramid',            // 1993 previously-viewed stand
   'four-sided-display',      // promo floor stands
   'bargain-bin',             // dump tub
+  'sell-through-table',      // 1993 tiered sale assortment
   'pv-drape-table',          // previously-viewed drape table
   'mirror-column',           // clad structural pillar
   'previously-viewed-bin',

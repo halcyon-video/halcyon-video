@@ -342,3 +342,35 @@ the repository license: moulded frame, bulb sockets, hollow box, rods and header
 plaque. Editable source `tools/models/now-showing-lightbox.blend`, reproducible
 script `tools/models/now-showing-lightbox.py`. No downloaded geometry, imagery,
 marks or textures. See `docs/now-showing-lightbox-model.md`.
+
+### Trading-card countertop merchandiser
+
+`card-merchandiser.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52eb-7159-914f-4913881bdb78`. The runtime copy uses the supplied mesh and UVs with a 1024-pixel JPEG texture. The promotion on the header is applied in the store.
+
+Prompt: A small countertop cardboard merchandiser for trading card booster packs: a folded display board standing on a flat base with a slanted back support leg, an angled front pocket tray holding a neat row of sealed foil booster packets, and a blank flat header panel. About 10 inches wide, 12 inches tall and 5 inches deep. Generic packaging, no text, no logos, plain bright colors, checkout counter promo display, clean game asset.
+
+Texture prompt: plain bright cardboard display, glossy foil booster packets in assorted plain colors, blank header panel, no text, no logos
+
+### Black tiered sell-through table
+
+`sell-through-table.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52cc-71c6-a557-c04c174124be`. The delivered 1024-pixel textured mesh retains its vertices and UVs. The divider-fin triangles are indexed separately and assigned a transparent acrylic material. The stocked cases are live store inventory.
+
+Prompt: A black tiered sale table for a video rental store: a long rectangular stepped carcass about 6 feet long and 3 feet deep with two tiers rising from front to back, black laminate sides and a recessed toe kick, clear acrylic divider fins standing upright between merchandise bays on each tier, and small metal clip-strip mounts along the front lip. Empty, no products, no text, no logos, 1990s retail fixture, clean hard-surface game asset.
+
+Texture prompt: black laminate carcass, clear glossy acrylic fins, brushed metal clip strips, no text, no logos
+
+### Previously viewed sale pyramid
+
+`sale-pyramid.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-527b-726f-a074-c481fd9cb32e`. The runtime copy preserves the delivered mesh and UVs with its 1024-pixel texture. Store stock and header lettering are separate from the model.
+
+Prompt: A freestanding retail video-store sale display, a four-sided stepped pyramid merchandiser about 4.5 feet square at the base and 4.5 feet tall: a stable black laminate plinth base, four ascending tiers of angled shelf steps with a front retaining lip on every side, narrow risers, and a small square topper sign post at the apex. Empty, no products, no text, no logos. Matte black and grey laminate with chrome corner trim, 1990s big-box retail fixture, symmetrical, clean hard-surface game asset.
+
+Texture prompt: matte black laminate, grey laminate steps, chrome corner trim, clean plain retail fixture, no text, no logos
+
+### Rounded wall-bay canopy
+
+`dome-canopy.glb` was generated on 2026-12-04 with Meshy `meshy-7.1`, task `01a24167-52d4-7159-b277-55bb6790f50f`. The runtime model preserves the original curved shell, integral brackets, UVs and a 1024-pixel texture. Its fascia prints and optional crest are separate store parts.
+
+Prompt: A shallow rounded black dome canopy shell that mounts above a retail wall shelving bay: a wide curved arched fascia about 4 feet wide, 1 foot deep and 1.2 feet tall, smooth glossy black shell with a slim lighter rim edge, a visible concave underside, and two small metal mounting brackets at the rear. No text, no logos, symmetrical, 2000s video store fixture, clean hard-surface game asset.
+
+Texture prompt: glossy black shell, light grey rim, dull metal brackets, no text, no logos

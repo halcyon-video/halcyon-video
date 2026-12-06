@@ -10,7 +10,7 @@ import { dressing93Active } from './genre-colors';
 import { registerBrandRepaint } from './brand-live';
 import {
   drawLogo, getLogoFontString, logoFontFamily, buildLogoShapePath, logoShapeInnerBox,
-  logoShapeFitRect,
+  logoShapeFitRect, drawBrandBorderLayers,
 } from './logo-renderer';
 import agencyFontUrl from './assets/sairasemicondensed-medium.woff2';
 import { BB_ARCHIVO_BLACK, bundledFontsReady } from './bundled-fonts';
@@ -296,9 +296,11 @@ function drawTicketSign(
   const bw = ib && fit ? ib.w * fit.w : fw;
   const bh = ib && fit ? ib.h * fit.h : fh;
 
-  // 3. The rules — a closed frame on all four sides. Clipped to the field, so
-  //    on a die-cut board a rule stops at the edge of the shape instead of
-  //    running out across the card.
+  // 3. The rules — clipped to the field, so on a die-cut board a rule stops
+  //    flush at the edge of the shape instead of running out across the card.
+  //    When the brand pack authored its own border art layer (such as an open
+  //    pinstripe that coterminates with a torn edge), paint that instead of
+  //    imposing a closed four-sided house box.
   c.save();
   if (fieldPath) {
     c.translate(fx0, fy0);
@@ -306,20 +308,22 @@ function drawTicketSign(
     c.setTransform(1, 0, 0, 1, 0, 0);
   }
   const ri = HB_RULE_INSET * H;
-  c.strokeStyle = rule;
-  c.lineJoin = 'round';
-  c.lineWidth = HB_RULE_W * H;
-  c.beginPath();
-  c.roundRect(bx0 + ri, by0 + ri, bw - 2 * ri, bh - 2 * ri, HB_RULE_RADIUS * H);
-  c.stroke();
   let inner = ri;
-  if (!asBlade) {
-    inner = ri + HB_HAIRLINE_INSET * H;
-    c.lineWidth = HB_HAIRLINE_W * H;
+  if (!(outline && drawBrandBorderLayers(c, outline, fx0, fy0, fw, fh, rule))) {
+    c.strokeStyle = rule;
+    c.lineJoin = 'round';
+    c.lineWidth = HB_RULE_W * H;
     c.beginPath();
-    c.roundRect(bx0 + inner, by0 + inner, bw - 2 * inner, bh - 2 * inner,
-      Math.max(1, HB_RULE_RADIUS * H - HB_HAIRLINE_INSET * H));
+    c.roundRect(bx0 + ri, by0 + ri, bw - 2 * ri, bh - 2 * ri, HB_RULE_RADIUS * H);
     c.stroke();
+    if (!asBlade) {
+      inner = ri + HB_HAIRLINE_INSET * H;
+      c.lineWidth = HB_HAIRLINE_W * H;
+      c.beginPath();
+      c.roundRect(bx0 + inner, by0 + inner, bw - 2 * inner, bh - 2 * inner,
+        Math.max(1, HB_RULE_RADIUS * H - HB_HAIRLINE_INSET * H));
+      c.stroke();
+    }
   }
 
   // 4. The caps, centred in the ink-safe box both ways. Size is dynamic per

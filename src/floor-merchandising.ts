@@ -1,4 +1,4 @@
-import { RETAIL_FIXTURE_SPECS, type RetailFixtureKind } from './retail-fixture-specs.ts';
+import { RETAIL_FIXTURE_SPECS, SELL_THROUGH_TABLE_SPEC, type RetailFixtureKind } from './retail-fixture-specs.ts';
 import { buildPromoCampaign } from './promo-campaigns.ts';
 import { validateLayout, type Footprint } from './layout-validator.ts';
 import type { FixturePlacement } from './store-layout.ts';
@@ -212,7 +212,8 @@ export function frontRefreshmentPlacements(obstacles: Footprint[], bounds: Bound
 export function placeFloorSaleTable(placement: FixturePlacement, obstacles: Footprint[], bounds: Bounds): FixturePlacement | null {
   for (let z = 6; z >= Math.max(-18, bounds.minZ + 6); z -= 1.5) {
     for (const x of [-11, 33, -18, 40, 11]) {
-      const fp: Footprint = {label: placement.id,kind:'fixture',cx:x,cz:z,w:6.2,d:2.7,yaw:0,clearance:3};
+      const { w, d, clearance } = SELL_THROUGH_TABLE_SPEC;
+      const fp: Footprint = {label: placement.id,kind:'fixture',cx:x,cz:z,w,d,yaw:placement.yaw,clearance};
       if (fits(fp,obstacles,bounds)) return {...placement,position:{x,z}};
     }
   }

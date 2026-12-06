@@ -38,3 +38,27 @@ have sealed ends and bulged profiles rather than solid cartons. Runtime original
 product wraps distinguish soda, candy and popcorn; clear acrylic/glass keeps
 stock visible. Existing object scale, origin and collision envelopes are retained.
 The authoring scripts and editable Blender sources reproduce the public exports.
+
+### Trading-card counter display
+
+The 1993 checkout places the card promotion on the customer-facing band when the game department has stock. The angled pocket holds the foil packets. The original promotion prints on a separate plane on the folded header. The band owns the floor clearance and the registration follows the counter's signage lifecycle. A small built-in display occupies the same slot while the textured model waits for nearby detail loading.
+
+The original band reservation was 0.66 × 0.46 ft. Fitting its depth uniformly gives a display 0.48 ft wide, 0.77 ft high and 0.46 ft deep. The delivered mesh combines the board, support, pocket and seated packets in one UV-mapped material. Local +Z faces the shopper. The mount lifts the mesh’s center origin to seat the base on the band.
+
+### 1993 sell-through table
+
+Two fixed black laminate tiers face the shopper, with individual dividers and front clip mounts. The later draped banquet table uses a separate wire rack and serves previously viewed stock. The 1993 table draws its sale assortment from eligible horror titles, falling back to other films in the library. Six full-width bays per tier each support one browsable case.
+
+The 6 ft top gives a uniform scale of 3.153 store ft per mesh unit. At that scale the carcass is 2.49 ft deep and 3.02 ft high, with +Z toward the shopper. The same placement search as the draped table reserves 6.2 × 2.7 ft plus 3 ft of approach clearance. Stores without stocked movies or an available floor pocket omit it.
+
+### Previously viewed sale pyramid
+
+The 1993 store uses the existing four-sided promotion position for a stepped sale pyramid. The other stand has a straight core and projecting shelves. Here each higher ledge retreats towards the center, so each face holds four, three and two cases from bottom to top. The four-sided stock and browsing adapter follows the measured ledges and the incline of the Meshy backs. It ranks eligible sale films by audience score and repeats the assortment for small libraries. Each case is individually browsable.
+
+Fitting the existing 3 ft square browsing footprint gives a 4.29 ft overall height. The imported mesh includes the plinth, angled trays with retaining lips, post and frame. Its two separate house-printed header faces reuse the existing promotion artwork.
+
+### Rounded wall-bay canopies
+
+The 2000 store mounts shallow black shells on the 8 ft top of its laminate New Releases runs. The two prints alternate along the wall. The DVD variant has a two-line face. The other print has a small attached gold crest, an interpretation of the front-view reference. The larger wall medallions have their own mounts. Each fixture takes its position from a complete bay, including on rotated walls and runs cut around the TV bank.
+
+A uniform 4.12 ft shell width gives a 1.22 ft rise and 1.40 ft projection. The back of the bracket sits at the mounting plane. The case rows remain below the shell and the 9.4 ft sign datum stays above its crown. The store batches the imported shell, rim and brackets across the wall, and owns the separate printed inserts and crest. Shelf stocking and picking continue to use the existing bay slots.

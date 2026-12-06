@@ -18,6 +18,7 @@ import { getActiveLogoSpec } from './logo-spec';
 import { registerBrandRepaint } from './brand-live';
 import {
   getLogoFontString, buildLogoShapePath, logoShapeInnerBox, logoShapeFitRect,
+  drawBrandBorderLayers,
 } from './logo-renderer';
 
 export const NEW_RELEASES_CURSOR_LIB = -1;
@@ -93,7 +94,8 @@ function paintTicketLabel(ctx: CanvasRenderingContext2D, text: string): void {
   const bh = ib && fit ? ib.h * fit.h : fh;
 
   // Single trim rule inside the field edge, clipped to the shape so it stops
-  // at a ragged edge instead of closing across it.
+  // at a ragged edge instead of closing across it. Respect a brand pack's own
+  // authored border path when present.
   ctx.save();
   if (fieldPath) {
     ctx.translate(fx, fy);
@@ -101,11 +103,13 @@ function paintTicketLabel(ctx: CanvasRenderingContext2D, text: string): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
   const ri = H * 0.055;
-  ctx.strokeStyle = theme.palette.secondary;
-  ctx.lineWidth = H * 0.018;
-  ctx.beginPath();
-  ctx.roundRect(bx + ri, by + ri, bw - 2 * ri, bh - 2 * ri, H * 0.06);
-  ctx.stroke();
+  if (!(outline && drawBrandBorderLayers(ctx, outline, fx, fy, fw, fh, theme.palette.secondary))) {
+    ctx.strokeStyle = theme.palette.secondary;
+    ctx.lineWidth = H * 0.018;
+    ctx.beginPath();
+    ctx.roundRect(bx + ri, by + ri, bw - 2 * ri, bh - 2 * ri, H * 0.06);
+    ctx.stroke();
+  }
 
   // Category name in the brand's own typography, shrunk to fit inside the rule.
   const maxTextW = (bw - 2 * ri) * 0.84;
