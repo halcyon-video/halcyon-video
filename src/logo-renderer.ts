@@ -627,6 +627,52 @@ function drawWordmarkPath(
   ctx.fill(path);
 }
 
+/** Border-only art layers from a brand pack's traced outline, or empty. */
+export function borderArtLayers(spec: LogoSpec): LogoArtLayer[] {
+  if (spec.shape !== 'path' || !spec.pathD || !spec.artLayers?.length) return [];
+  return spec.artLayers.filter((l) => l.paint === 'border' && Boolean(l.d));
+}
+
+/**
+ * Paint a brand pack's authored border layers (e.g. an open-ended pinstripe
+ * that coterminates with a torn edge) into the `fw×fh` field at `(fx, fy)`.
+ * Callers that clip to the silhouette get flush termination along the edge.
+ * Returns true when at least one border layer was painted.
+ */
+export function drawBrandBorderLayers(
+  ctx: CanvasRenderingContext2D, spec: LogoSpec, fx: number, fy: number, fw: number, fh: number,
+  colorOverride?: string, strokeScale = 1,
+): boolean {
+  const layers = borderArtLayers(spec);
+  if (!layers.length) return false;
+  const fit = logoShapeFitRect(spec, fw, fh);
+  const m = pathSourceMatrix(spec.pathD!, spec.pathTiltDeg ?? 0, fit.w, fit.h);
+  // Use the smaller axis scale so wide hangers keep the same rule weight
+  // relative to card height as standard toppers instead of doubling thickness.
+  const sx = Math.hypot(m.a, m.b);
+  const sy = Math.hypot(m.c, m.d);
+  const scale = (sx > 0 && sy > 0 ? Math.min(sx, sy) : sx || sy || 1);
+  ctx.save();
+  ctx.translate(fx + fit.x, fy + fit.y);
+  ctx.lineJoin = 'miter';
+  ctx.lineCap = 'square';
+  for (const layer of layers) {
+    const path = new Path2D();
+    path.addPath(new Path2D(layer.d), m);
+    const col = colorOverride ?? layer.color ?? spec.borderColor;
+    if (layer.stroke) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (layer.strokeWidth ?? 5) * scale * strokeScale;
+      ctx.stroke(path);
+    } else {
+      ctx.fillStyle = col;
+      ctx.fill(path);
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
 /**
  * Paint a traced emblem's extra vector layers (wordmark / pinstripe / ®) into
  * the ew×eh emblem box, through the SAME transform the body silhouette got —
@@ -771,18 +817,28 @@ function drawGeneric(ctx: CanvasRenderingContext2D, spec: LogoSpec, opts: DrawLo
   if (wantText) {
     if (artLayers) drawArtLayers(ctx, spec, artLayers, ew, eh);
     // Inner pinstripe rides the text layer (like the builtin ticket's, whose
-    // border path lives on the yellow board of the double-layered signs). A
-    // same-seed shrunk copy of the outline stays parallel to the body edge.
+    // border path lives on the yellow board of the double-layered signs). When
+    // a label reuses a brand pack's outline and that pack authored its own
+    // border layer, paint that layer clipped to the silhouette instead of
+    // closing a shrunk copy across open/torn edges.
     if (spec.innerBorder && shapePath && !artLayers) {
-      const inset = 0.055;
-      const iw = ew * (1 - 2 * inset);
-      const ih = eh * (1 - 2 * inset);
-      ctx.save();
-      ctx.translate(-iw / 2, -ih / 2);
-      ctx.strokeStyle = spec.borderColor;
-      ctx.lineWidth = Math.max(2.5, eh * 0.018) * ((opts.pinstripeWidth ?? 5) / 5);
-      ctx.stroke(buildLogoShapePath(spec, iw, ih));
-      ctx.restore();
+      if (isLabel && borderArtLayers(spec).length > 0) {
+        ctx.save();
+        ctx.translate(-ew / 2, -eh / 2);
+        ctx.clip(shapePath);
+        drawBrandBorderLayers(ctx, spec, 0, 0, ew, eh, spec.borderColor, (opts.pinstripeWidth ?? 5) / 5);
+        ctx.restore();
+      } else {
+        const inset = 0.055;
+        const iw = ew * (1 - 2 * inset);
+        const ih = eh * (1 - 2 * inset);
+        ctx.save();
+        ctx.translate(-iw / 2, -ih / 2);
+        ctx.strokeStyle = spec.borderColor;
+        ctx.lineWidth = Math.max(2.5, eh * 0.018) * ((opts.pinstripeWidth ?? 5) / 5);
+        ctx.stroke(buildLogoShapePath(spec, iw, ih));
+        ctx.restore();
+      }
     }
 
     ctx.textAlign = 'center';
