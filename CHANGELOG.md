@@ -5,6 +5,35 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.30.4] — 2026-12-05
+
+### CHANGELOG
+- V0.30.3
+
+### General
+- Prepare 0.30.4 release
+- Honor brand-pack border art layers on die-cut ticket signs and cursors
+- Mount rounded printed canopies over the 2000 New Releases bays (Closes [#173](https://github.com/halcyon-video/halcyon-video/issues/173))
+- Keep both shelf rows on the stocked face of the sell-through table (Closes [#172](https://github.com/halcyon-video/halcyon-video/issues/172))
+- Seat the 1993 sale assortment on all four faces of the stepped pyramid (Closes [#171](https://github.com/halcyon-video/halcyon-video/issues/171))
+- Stock the 1993 tiered sell-through table between its acrylic fins (Closes [#172](https://github.com/halcyon-video/halcyon-video/issues/172))
+- Seat the trading-card promotion on the 1993 game counter (Closes [#184](https://github.com/halcyon-video/halcyon-video/issues/184))
+- Stop the walking eye at a standing shopper instead of inside them
+- Keep each New Releases title inside its own shelf bays
+- Stock New Releases with the latest library additions
+- Keep VHS covers full width: bars above and below only, never at the sides
+- Prepare depth-of-field programs for late-arriving models after entry (Closes [#432](https://github.com/halcyon-video/halcyon-video/issues/432))
+- Warm the cube-mirror program at boot instead of on the first probe bake
+- Name the untested half of the MENU handling in the tvOS notes
+- Test the Siri Remote map, and fold what it taught back into the protocol doc
+- TvOS client: build instructions and an honest unverified list
+- TvOS client: the SwiftUI app, the Siri Remote map and first-run setup
+- TvOS client: the WebRTC session and the connection loop
+- TvOS client: the HTTP signaling mailbox
+- TvOS client: XcodeGen project spec and the address parser
+- Seat rubber gasket strips in the cooler door openings (issue #197)
+- Seed environment bakes with black, not with no environment (issue #373)
+
 ## [v0.30.3] — 2026-11-09
 
 ### CHANGELOG
