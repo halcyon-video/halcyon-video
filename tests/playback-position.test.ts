@@ -45,3 +45,12 @@ test('quick playback setting skips return animation while normal mode retains it
     }
   } finally {if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else Reflect.deleteProperty(globalThis,'localStorage');}
 });
+test('a film launched from the front counter returns to the entrance index, not the shelf the tape came from', () => {
+  const s=scene();let overview=0,snapped=0;
+  s.enterOverview=()=>{overview++;s.mode='overview';};s.snapCamera=()=>{snapped++;};
+  rememberPlaybackPosition(s);                 // tape picked up from a shelf
+  s.mode='checkout';rememberPlaybackPosition(s); // film launched from the counter
+  s.mode='overview';restorePlaybackPosition(s);
+  assert.equal(s.mode,'overview');assert.equal(overview,1);assert.equal(snapped,1);
+  restorePlaybackPosition(s);assert.equal(s.mode,'library-select','the saved position is consumed');
+});

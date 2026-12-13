@@ -3,7 +3,8 @@ import type { StoreScene } from './three-scene';
 export function quickPlayback(): boolean {
   return typeof localStorage !== 'undefined' && localStorage.getItem('bb_quick_playback') === '1';
 }
-const positions = new WeakMap<StoreScene, ReturnType<typeof snapshot>>();
+/** Where a finished film puts the shopper back: the shelf they took it from, or the entrance index. */
+const positions = new WeakMap<StoreScene, ReturnType<typeof snapshot> | 'entrance'>();
 function snapshot(scene: StoreScene) {
   return {
     selectedLibraryIdx: scene.selectedLibraryIdx, selectedUnitIdx: scene.selectedUnitIdx,
@@ -15,6 +16,11 @@ function snapshot(scene: StoreScene) {
   };
 }
 export function rememberPlaybackPosition(scene: StoreScene): void {
+  // A film launched from the front counter starts with the shopper at the
+  // entrance index (the floating section pointer is up behind the player), so
+  // that is where it ends. The shelf snapshot taken when the tape was picked
+  // up must not drag them back into an aisle with no pointer.
+  if (scene.mode === 'checkout') { positions.set(scene, 'entrance'); return; }
   if (scene.mode === 'browse' || scene.mode === 'inspect' || scene.isWalkAroundMode) positions.set(scene, snapshot(scene));
 }
 export function restorePlaybackPosition(scene: StoreScene, returnHeld = true): void {
@@ -32,6 +38,13 @@ export function restorePlaybackPosition(scene: StoreScene, returnHeld = true): v
   }
   if (!quickPlayback() && returned.length && scene.entrance?.hasReturnSlot()) {
     scene.entrance.dropReturnedTapes(returned, performance.now());
+  }
+  if (position === 'entrance') {
+    scene.isFlipped = false; scene.heroSpine = false;
+    scene.enterOverview(); // the jump index, floating pointer included
+    scene.snapCamera();
+    scene.requestRender();
+    return;
   }
   Object.assign(scene, position);
   scene.isFlipped = false; scene.heroSpine = false;
