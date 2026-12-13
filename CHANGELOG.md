@@ -5,6 +5,17 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.30.5] — 2026-12-13
+
+### CHANGELOG
+- V0.30.4
+
+### General
+- Prepare 0.30.5 release
+- Remove the four text-generated retail props pending real references
+- Land at the entrance index after a film started from the counter
+- Rewrite the remote's mpv key map before every local playback
+
 ## [v0.30.4] — 2026-12-05
 
 ### CHANGELOG
