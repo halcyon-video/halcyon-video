@@ -3299,7 +3299,7 @@ function finishPlayback(movie: Movie, fromCouch: boolean): void {
   storeScene?.resumeAmbientTvs();
   if (storeScene) restorePlaybackPosition(storeScene);
   updateMovieHUD(storeScene?.getSelectedMovie() || null);
-  logToConsole(`[Video] Stopped "${movie.title}". Returned to the shelf.`, 'video');
+  logToConsole(`[Video] Stopped "${movie.title}". Back in the store.`, 'video');
 }
 
 export async function launchVideoPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion) {
