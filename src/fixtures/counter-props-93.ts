@@ -3,9 +3,7 @@ import { finishEquipmentSurfaces } from './equipment-surfaces';
 import { selfLit } from '../material-lighting';
 // 1993 checkout-counter dressing, straight from the store footage: the
 // customer-facing VFD pole display, a cluster of latex balloons tied to the
-// band, a dot-matrix receipt printer with fanfold paper, and the "RENT A GAME
-// / GET A CARD" trading-card counter display (only when the store actually
-// has a game department).
+// band, and a dot-matrix receipt printer with fanfold paper.
 //
 // The stack of preview-guide cartons that used to sit on the inner counter's
 // far end was pulled at the owner's request (2026-08-06) — the numbered
@@ -24,8 +22,6 @@ import { seededRandom01 } from '../store-layout';
 import { loadProp } from '../props';
 import { buildImpactPrinter93 } from './impact-printer-93';
 import { installCounterTelephone } from './counter-telephone';
-import { createFixture } from '../fixture-registry';
-import { cardMerchandiserPlacement } from '../store-fixtures-config';
 import { installCounterScanner } from './counter-scanner';
 import { installCounterCashHousing } from './counter-cash-housing';
 
@@ -391,12 +387,6 @@ export function buildCounterProps93(scene: StoreScene): void {
     installCounterTelephone(scene, group, phoneFallback, pOrigin, pYaw);
   }
 
-  const cardPlacement = cardMerchandiserPlacement(scene.activeTheme.id, scene.gameMovies.length, bandLeft);
-  if (cardPlacement) {
-    const cards = createFixture(cardPlacement, scene.fixtureContext());
-    cards.build();
-    group.addEventListener('removed', () => cards.dispose());
-  }
   buildPreviouslyViewedTub(scene, group);
   const surfaceTextures = finishEquipmentSurfaces(group);
   const releaseSurfaces = () => {
