@@ -257,14 +257,14 @@ function mpvPlayerPlugin() {
   const sessions = new Map<string, { position: number; exited: boolean; error?: string }>();
   let nextId = 1;
 
-  // Written once at startup; merged with mpv's builtin bindings (see --input-conf).
+  // Merged with mpv's builtin bindings (see --input-conf).
   // Tuned for a TV remote, which only reaches us as arrows / OK / Back:
   // Up cycles subtitle tracks (ending on "off"), Down cycles audio languages
   // (both replace the default 60-second seeks — Left/Right still scrub), and
   // OK pauses (mpv's default Enter is "next playlist entry", which on a
   // single film just quits). Each cycle names the track it landed on via OSD.
   const inputConf = path.join(os.tmpdir(), "halcyon-mpv-input.conf");
-  fs.writeFileSync(inputConf, [
+  const inputBindings = [
     "ESC quit",
     "BS quit",
     "ENTER cycle pause",
@@ -272,7 +272,19 @@ function mpvPlayerPlugin() {
     "UP cycle sub",
     "DOWN cycle audio",
     "",
-  ].join("\n"));
+  ].join("\n");
+  // Rewritten before EVERY launch, not once at startup: the server runs for
+  // weeks and the system's temp cleaner deletes files older than ten days.
+  // Without the file mpv silently keeps its builtin keys, where ESC only
+  // leaves fullscreen, so Back shrinks the window and the film can't be
+  // closed. A failed write must not block playback, so it is only logged.
+  function writeInputConf() {
+    try {
+      fs.writeFileSync(inputConf, inputBindings);
+    } catch (err: any) {
+      console.warn(`[mpv] could not write ${inputConf}: ${err?.message ?? err}`);
+    }
+  }
 
   function launch(file: string, startSeconds: number, prefs?: { alang?: string; slang?: string; subsOff?: boolean }): string {
     const id = String(nextId++);
@@ -321,6 +333,7 @@ function mpvPlayerPlugin() {
     if (prefs?.subsOff) args.push("--sid=no");
     args.push("--", file);
 
+    writeInputConf();
     const child = spawn("mpv", args, { stdio: ["ignore", "pipe", "pipe"] });
 
     const onData = (buf: any) => {
