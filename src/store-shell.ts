@@ -381,21 +381,13 @@ export function buildStore(scene: StoreScene) {
   };
 
   // The baked scene.environment is an INTERIOR capture (mid-store, troffers
-  // and all) and at night its display gain rises to 2.6 — every exterior
-  // surface it touches was rendering noon-bright brick under a starry sky.
-  // Exterior dressing takes only a whisper of it (real night facades are lit
-  // by sign glow, window spill and the lamp pools, all of which are separate
-  // meshes/decals). Day loses almost nothing: the sun dominates out there.
-  const dimEnvOutside = (root: THREE.Object3D) => {
+  // and all). Exterior building surfaces take the outdoor rig's sky dome
+  // instead (exterior-sky-light.ts): sky above, lot below, so the sun by day
+  // and the lot, sign, entrance and awning lamps by night are what light them.
+  // Set before the first compile so the lit programs are prepared with it.
+  const lightFromSky = (root: THREE.Object3D) => {
     scene.exteriorEnvRoots.push(root);
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = 0.22;
-      }
-    });
+    scene.outdoor.exteriorSky?.apply(scene.exteriorEnvRoots, scene.scene);
   };
 
   const KNEE_EXT_H = 2.0; // matches createWindowSection's knee-wall height
@@ -416,7 +408,7 @@ export function buildStore(scene: StoreScene) {
     if (!isShopFacade) mapFacadeUV(veneer.geometry, veneer.position);
     veneer.castShadow = true;
     veneer.receiveShadow = true;
-    dimEnvOutside(veneer);
+    lightFromSky(veneer);
     if (coneSlateHandle) veneer.addEventListener('removed', () => coneSlateHandle.dispose());
     scene.scene.add(veneer);
   });
@@ -456,12 +448,12 @@ export function buildStore(scene: StoreScene) {
         sideRibbon: scene.sideRibbon,
         frontCornerMargin: actualFrontCornerMargin,
       });
-  dimEnvOutside(facade.group);
+  lightFromSky(facade.group);
   scene.scene.add(facade.group);
   setFacadeEntryLighting(scene.scene, scene.outdoor.outsideMode);
   if (!isShopFacade && localStorage.getItem('bb_window_awnings') !== '0') {
     const awnings = buildWindowAwnings(scene.fixtureContext(), extVestibuleGapHalf);
-    dimEnvOutside(awnings);
+    lightFromSky(awnings);
     scene.scene.add(awnings);
     setWindowAwningLighting(scene.scene, scene.outdoor.outsideMode);
   }
@@ -517,7 +509,8 @@ export function buildStore(scene: StoreScene) {
   scene.exterior.setOutsideMode(scene.outdoor.outsideMode);
   scene.exterior.setGroundColor(scene.outdoor.getGroundColor());
   scene.outdoor.setGroundColorListener((color, panorama) => scene.exterior?.setGroundColor(color, panorama));
-  dimEnvOutside(scene.exterior.group);
+  // The lot, cars and walks are not sky-lit roots: their paint and tones are
+  // matched to the photograph under the room's environment (GH #398).
 
   // Initialize 3D wall signage textures and materials
   scene.nrTextTex = createNewReleasesSignTexture();

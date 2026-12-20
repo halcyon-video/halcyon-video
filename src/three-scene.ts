@@ -511,31 +511,17 @@ export class StoreScene {
     },
     onModeLighting: (mode) => this.applyModeLighting(mode),
   });
-  // Exterior dressing roots (facade, lot, cars, sidewalk furniture) whose
-  // materials must NOT be lit by the interior-baked environment at full
-  // strength — see applyExteriorEnvClamp().
+  // Exterior building roots (masonry, facade, awnings) that are lit by the
+  // sky and lot instead of the interior-baked environment — see
+  // applyExteriorEnvClamp().
   public exteriorEnvRoots: THREE.Object3D[] = [];
 
-  // The baked scene.environment is an INTERIOR capture, and its display gain
-  // is per-mode (night runs at 2.6 so the troffers can carry the room). A
-  // static material envMapIntensity would therefore make the facade BRIGHTER
-  // at night than day (0.22 × 2.6 vs 0.22 × 0.95). Retarget on every rebake
-  // so the exterior's effective env contribution stays a constant faint fill
-  // (~0.2), whatever the interior gain is doing. Re-traverses the roots each
-  // time, which also catches the async-loaded car GLBs.
+  // The baked scene.environment is an INTERIOR capture. Outside surfaces take
+  // the outdoor rig's own sky dome instead (exterior-sky-light.ts); re-applied
+  // on every rebake so late-built exterior parts and indoor sharing are caught.
   private applyExteriorEnvClamp() {
     const gain = Math.max(0.2, this.scene.environmentIntensity);
-    const intensity = 0.2 / gain;
-    for (const root of this.exteriorEnvRoots) {
-      root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = intensity;
-        }
-      });
-    }
+    this.outdoor.exteriorSky?.apply(this.exteriorEnvRoots, this.scene);
     // Architectural glass (userData.envGainTarget): near-mirror surfaces where
     // the env term IS the material. The per-mode display gain exists to scale
     // the room's DIFFUSE light (night runs it at 3.0 so the troffers can carry
