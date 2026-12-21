@@ -54,7 +54,6 @@ export function createFixture(placement: FixturePlacement, ctx: FixtureContext):
   return factory(clonedPlacement, ctx);
 }
 
-import { TapeCleanerSidekick } from './fixtures/tape-cleaner-sidekick';
 
 // Statically register standard/default fixture kinds
 registerFixtureKind('four-sided-display', (placement, ctx) => new FourSidedDisplay(placement, ctx));
@@ -63,7 +62,6 @@ registerFixtureKind('candy-display', (placement, ctx) => new CandyDisplay(placem
 registerFixtureKind('previously-viewed-bin', (placement, ctx) => new PreviouslyViewedBin(placement, ctx));
 registerFixtureKind('tape-rewinder', (placement, ctx) => new TapeRewinder(placement, ctx));
 registerFixtureKind('tape-cleaner-display', (placement, ctx) => new TapeCleanerDisplay(placement, ctx));
-registerFixtureKind('tape-cleaner-sidekick', (placement, ctx) => new TapeCleanerSidekick(placement, ctx));
 registerFixtureKind('game-section', (placement, ctx) => new GameSection(placement, ctx));
 registerFixtureKind('bargain-bin', (placement, ctx) => new BargainBin(placement, ctx));
 registerFixtureKind('collection-endcap', (placement, ctx) => new CollectionEndcap(placement, ctx));
