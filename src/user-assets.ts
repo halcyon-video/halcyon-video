@@ -13,14 +13,19 @@ import { tryLoadShippedSurfaceKtx2 } from './surface-textures';
 
 // A shared download is independent of each material's repeat, color space and disposal.
 const imageLoads = new Map<string, Promise<HTMLImageElement>>();
+// The kept image holds its own handlers for good, so they are made where no
+// caller's callback is in scope: one closure here would pin a retired store.
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image(); image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image); image.onerror = reject; image.src = url;
+  });
+}
 function loadOne(urlPath: string, onLoad: (tex: THREE.Texture) => void, srgb: boolean, onMiss: () => void): void {
   const url = assetUrl(urlPath);
   let load = imageLoads.get(url);
   if (!load) {
-    load = new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image(); image.crossOrigin = 'anonymous';
-      image.onload = () => resolve(image); image.onerror = reject; image.src = url;
-    });
+    load = loadImage(url);
     imageLoads.set(url, load);
   }
   load.then(image => {

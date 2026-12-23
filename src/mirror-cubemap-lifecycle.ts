@@ -35,12 +35,25 @@ export class MirrorCubemapLifecycle {
   pending = false;
   ready = false;
   probe: Texture | null = null;
+  /** The pending capture may reuse the room environment: it was baked under this light, fully stocked. */
+  environmentCurrent = false;
   private target: WebGLCubeRenderTarget | null = null;
+  private capturedMode: string | null = null;
 
-  beginStockBuild() { this.version++; this.ready = false; this.pending = false; }
-  finishStockBuild() { this.version++; this.pending = true; }
-  stockChanged() { this.version++; this.ready = false; this.pending = true; }
-  settled() { this.ready = true; this.pending = false; }
+  beginStockBuild() { this.version++; this.ready = false; this.pending = false; this.environmentCurrent = false; }
+  finishStockBuild() { this.version++; this.pending = true; this.environmentCurrent = false; }
+  stockChanged() { this.version++; this.ready = false; this.pending = true; this.environmentCurrent = false; }
+  settled(mode: string | null = null) {
+    this.ready = true; this.pending = false; this.environmentCurrent = false; this.capturedMode = mode;
+  }
+  /** The room was relit for another time of day: the case probes and the mirror
+   * panorama still show the old one. The last capture stays up until replaced. */
+  relit(mode: string) {
+    if (!this.pending && this.capturedMode === mode) return;
+    this.version++;
+    this.environmentCurrent = !this.pending;
+    this.pending = true;
+  }
   replace(target: WebGLCubeRenderTarget) {
     const previous = this.target;
     this.target = target;
