@@ -135,6 +135,7 @@ export function buildExteriorEnvironment(scene: THREE.Scene, storeWidth: number,
     // but their pools barely register against the remaining daylight.
     const dusk = mode === 'sunset';
     spillMat.opacity = night ? 0.55 : dusk ? 0.12 : 0.0;
+    spillMat.visible = spillMat.opacity > 0; // By day it is an empty draw and a program of its own.
   }
   setOutsideMode('day');
 

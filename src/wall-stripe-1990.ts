@@ -45,6 +45,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { getActiveTheme, type StoreTheme } from './themes';
 import { formatWallIsPrefinished } from './format-surfaces';
 import { tryLoadUserAssetTexture } from './user-assets';
+import { bandUvOnWall, followThrough } from './wall-relief-uv';
 import { markSignMesh } from './sign-builders';
 import { CORNICE_DROP } from './store-shell';
 import { STORE_CENTER_X, FRONT_GLASS_Z, vestibuleHalfWidth } from './store-layout';
@@ -189,17 +190,6 @@ export function buildWallStripe1990(scene: StoreScene): void {
       centerY,
       run.cz + Math.cos(run.yaw) * WALL_STANDOFF,
     );
-    const surface = scene.wallSurface;
-    if (surface) {
-      const uv = geo.getAttribute('uv');
-      const relief = new Float32Array(uv.count * 2);
-      const pos = geo.getAttribute('position');
-      for (let i = 0; i < uv.count; i++) {
-        relief[i * 2] = (uv.getX(i) / repeat * run.len) / surface.storeWidth;
-        relief[i * 2 + 1] = pos.getY(i) / surface.roomHeight;
-      }
-      geo.setAttribute('uv1', new THREE.BufferAttribute(relief, 2));
-    }
     parts.push(geo);
   }
 
@@ -222,12 +212,15 @@ export function buildWallStripe1990(scene: StoreScene): void {
   if (wall instanceof THREE.MeshStandardMaterial) {
     let previousNormal: THREE.Texture | null = null, previousRoughness: THREE.Texture | null = null;
     const copies: THREE.Texture[] = [];
+    const onWall = bandUvOnWall({ tileLength: TILE_LEN_FT, height: BAND_H_FT, bottomY: bandTopY - BAND_H_FT }, scene.wallSurface!);
     const syncRelief = () => {
       if (wall.normalMap === previousNormal && wall.roughnessMap === previousRoughness) return;
       copies.splice(0).forEach(t => t.dispose());
       const relief = (source: THREE.Texture | null) => {
         if (!source) return null;
-        const texture = source.clone(); texture.channel = 1; texture.needsUpdate = true; copies.push(texture); return texture;
+        const texture = source.clone();
+        followThrough(texture, source, onWall);
+        texture.needsUpdate = true; copies.push(texture); return texture;
       };
       mat.normalMap = relief(wall.normalMap); mat.roughnessMap = relief(wall.roughnessMap);
       mat.normalScale.copy(wall.normalScale); mat.roughness = wall.roughness;
