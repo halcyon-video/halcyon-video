@@ -5,6 +5,7 @@
 // file is actually installed; the 404 when it isn't is the normal case and
 // stays silent. Surface PBR sets additionally fall back to the CC0 scans
 // shipped at public/textures/surfaces/ before the procedural maps win.
+import { roomFile } from './entry-files.ts';
 import * as THREE from 'three';
 import { assetUrl, HOSTED_BUILD } from './asset-url';
 import { brandPackDir } from './brand-pack';
@@ -26,6 +27,7 @@ function loadOne(urlPath: string, onLoad: (tex: THREE.Texture) => void, srgb: bo
   let load = imageLoads.get(url);
   if (!load) {
     load = loadImage(url);
+    if (urlPath.startsWith('textures/surfaces/')) roomFile(load);
     imageLoads.set(url, load);
   }
   load.then(image => {

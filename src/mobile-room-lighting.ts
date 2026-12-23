@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from './asset-url';
 import { compactAssets } from './mobile-assets';
+import { roomFile } from './entry-files';
 import { getActiveTheme } from './themes';
 
 type Room = {
@@ -67,7 +68,7 @@ export function loadMobileRoomLighting(scene: THREE.Scene, signal: AbortSignal, 
   scene.environment = pending;
   const room: Room = {bake, fallback: null, drawn: false, texture: null, intensity: .55};
   rooms.set(scene, room);
-  void Promise.all([
+  void roomFile(Promise.all([
     fetch(assetUrl(`lighting/${era}/store-environment.json`), {signal}).then(r => { if (!r.ok) throw Error('Lighting metadata unavailable'); return r.json(); }),
     fetch(assetUrl(`lighting/${era}/store-environment.planes.gz`), {signal}).then(async r => {
       if (!r.ok) throw Error('Lighting map unavailable');
@@ -79,7 +80,7 @@ export function loadMobileRoomLighting(scene: THREE.Scene, signal: AbortSignal, 
         ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
         : bytes;
     }),
-  ]).then(([meta, buffer]) => {
+  ])).then(([meta, buffer]) => {
     if (disposed || signal.aborted || (scene.environment !== pending && scene.environment !== room.fallback)) return;
     if (!Number.isInteger(meta.width) || !Number.isInteger(meta.height) || meta.width * meta.height * 8 !== buffer.byteLength) throw Error('Invalid baked lighting');
     if (meta.height !== 4 * BAKED_ROOM_CUBE_SIZE) console.warn('[lighting] Baked map size differs from the bootstrap; lit programs will recompile');

@@ -23,7 +23,7 @@ import puppeteer from 'puppeteer';
 import { serveEntry } from './entry-link.mjs';
 
 /** Lower it with every step that removes something; never raise it for a feature. */
-const CEILING_MB = 12.2;
+const CEILING_MB = 9;
 
 const args = process.argv.slice(2);
 const opt = (key, fallback) => { const i = args.indexOf('--' + key); return i < 0 ? fallback : args[i + 1]; };
@@ -55,11 +55,12 @@ function instrument(noDraw) {
 }
 
 try {
-  const page = await browser.newPage(), cdp = await page.createCDPSession(), askers = new Map();
+  const page = await browser.newPage(), cdp = await page.createCDPSession(), askers = new Map(), asked = new Map();
   await page.setViewport({ width: 411, height: 800, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   await cdp.send('Network.enable');
   cdp.on('Network.requestWillBeSent', ({ request, initiator }) => {
     const name = request.url.replace(host.url, '') || 'index.html', frames = [];
+    asked.set(name, [...asked.get(name) ?? [], performance.now()]);
     for (let stack = initiator.stack; stack; stack = stack.parent) frames.push(...stack.callFrames.map(f => f.functionName).filter(Boolean));
     if (!askers.has(name)) askers.set(name, frames.slice(0, 7).join(' < ') || initiator.type);
   });
@@ -89,13 +90,14 @@ try {
     { timeout: Number(opt('limit', 120)) * 1000, polling: 50 }).catch(() => { opens = false; });
   const walking = performance.now(), requests = host.log.map(r => ({ ...r }));
   // The door opens on what has arrived; the rest of the room fills in behind it.
-  for (let seen = -1, still = 0; opens && still < 16 && performance.now() - walking < 60000; ) {
+  for (let seen = -1, still = 0; opens && still < 4 && performance.now() - walking < 60000; ) {
     const open = host.log.some(r => !r.end);
     still = open || host.log.length !== seen ? 0 : still + 1;
     seen = host.log.length;
     await new Promise(done => setTimeout(done, 250));
   }
-  const full = Math.max(walking, ...host.log.map(r => r.end));
+  const firstRoom = host.log.filter(r => r.start < walking), full = Math.max(...firstRoom.map(r => r.end));
+  const light = host.log.find(r => /^lighting\/.*gz$/.test(r.name))?.end ?? 0;
   const busy = (await page.evaluate(from => window.__tasks.filter(t => t[0] + t[1] > from).reduce((sum, t) => sum + t[1], 0), tapPage)) / 1e3;
   const s = at => at ? ((at - tapped) / 1e3).toFixed(2).padStart(7) : '      -';
   // Time during which at least one asked-for file was still on its way.
@@ -104,14 +106,17 @@ try {
   for (const [a, b] of spans) { moving += Math.max(0, b - Math.max(a, reach)); reach = Math.max(reach, b); }
   const sum = list => list.reduce((total, r) => total + r.bytes, 0);
   const repeats = host.log.filter((r, i) => r.status === 200 && host.log.findIndex(o => o.name === r.name) < i && !/worker/.test(r.name));
-  const result = { opens, full: (full - tapped) / 1e3, inRoomKB: sum(host.log) / 1e3, inHandKB: sum(requests) / 1e3, repeats: repeats.length, wait: (walking - tapped) / 1e3, page: (offered - opened) / 1e3, busy, moving: moving / 1e3,
+  const result = { opens, full: (full - tapped) / 1e3, light: (light - tapped) / 1e3, inRoomKB: sum(firstRoom) / 1e3, inHandKB: sum(requests) / 1e3, repeats: repeats.length, wait: (walking - tapped) / 1e3, page: (offered - opened) / 1e3, busy, moving: moving / 1e3,
     beforeTapKB: sum(requests.filter(r => r.start < tapped)) / 1e3, afterTapKB: sum(requests.filter(r => r.start >= tapped)) / 1e3, requests: requests.length,
     list: host.log.map(r => ({ ...r, start: (r.start - tapped) / 1e3, end: r.end ? (r.end - tapped) / 1e3 : null, asker: askers.get(r.name) ?? 'worker or preload' })) };
   if (!args.includes('--quiet')) for (const r of requests)
     console.log(`${(r.bytes / 1e3).toFixed(1).padStart(8)} kB ${r.raw && r.bytes < r.raw ? `of ${(r.raw / 1e3).toFixed(0)}`.padEnd(8) : '        '} ${s(r.start)} ${s(r.end)}  ${r.status === 200 ? '' : r.status + ' '}${r.name}\n${' '.repeat(38)}${askers.get(r.name) ?? 'worker or preload'}`);
   console.log(`${opens ? '' : 'NOT OPEN: '}entry page after ${result.page.toFixed(1)} s, walking ${result.wait.toFixed(1)} s after the tap; main thread in long tasks ${busy.toFixed(1)} s, files on their way during ${result.moving.toFixed(1)} s`);
   console.log(`${((result.beforeTapKB + result.afterTapKB) / 1e3).toFixed(2)} MB in ${requests.length} requests, asked for before the tap ${(result.beforeTapKB / 1e3).toFixed(2)} MB, after it ${(result.afterTapKB / 1e3).toFixed(2)} MB`);
-  console.log(`the last file of the room in ${result.full.toFixed(1)} s after the tap, ${(result.inRoomKB / 1e3).toFixed(2)} MB altogether (ceiling ${CEILING_MB} MB), sent twice: ${repeats.map(r => r.name).join(', ') || 'none'}`);
+  console.log(`the room's own light in ${result.light.toFixed(1)} s after the tap, the last file asked for before walking in ${result.full.toFixed(1)} s, ${(result.inRoomKB / 1e3).toFixed(2)} MB altogether (ceiling ${CEILING_MB} MB), sent twice: ${repeats.map(r => r.name).join(', ') || 'none'}`);
+  // The page asks twice for what it fetched ahead; the second time the cache answers. The clerk's worker is out of sight.
+  const early = [...asked].filter(([name, at]) => at[0] < tapped && /^(mobile|textures|models|lighting|environments)\//.test(name));
+  console.log(`${early.length} files fetched ahead, not used by the room: ${early.filter(([name, at]) => at.length < 2 && !/clerk/.test(name)).map(([name]) => name).join(', ') || 'none'}`);
   if (!hold && result.inRoomKB / 1e3 > CEILING_MB) { console.error('More bytes for the first room than allowed.'); process.exitCode = 1; }
   if (args.includes('--steps')) for (const [at, value, detail] of await page.evaluate(() => window.__steps)) console.log(`${at.toFixed(2).padStart(7)} s  ${value.toFixed(0)}% ${detail}`);
   if (opt('json')) writeFileSync(opt('json'), JSON.stringify(result));

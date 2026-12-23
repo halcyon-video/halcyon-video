@@ -53,6 +53,7 @@ import { SlottedFixture } from './fixtures';
 import { AmbientTvs } from './ambient-tvs';
 import { EntranceCheckout } from './entrance';
 import { installHalloween } from './entrance/halloween';
+import { afterRoomFiles } from './entry-files';
 import { prefetchCounterModel } from './entrance/counter-model';
 import { installHalloweenEndcapCutouts } from './halloween-endcap-cutouts';
 import { HALLOWEEN_PUMPKIN_COUNTER_U, HALLOWEEN_PUMPKIN_DESK_U, halloweenPumpkinCounterPosition } from './entrance/halloween-layout';
@@ -320,10 +321,11 @@ export function buildStore(scene: StoreScene) {
   scene.storefrontSpec = { ...getStorefrontSpec(storeWidth), ...(angularFrontEra(getActiveTheme().id) ? { frontPlan: 'angular' as const } : {}) };
   // The entrance below holds the startup splash for its counter model; start
   // that download ahead of the decorative fixtures built in between. On phone
-  // and hosted entry their model downloads wait for its bytes, rather than
+  // and hosted entry their model downloads wait for its bytes (and a phone's
+  // for the room's light and surfaces, src/entry-files.ts), rather than
   // splitting a slow connection two dozen ways (src/model-download-gate.ts).
   const counterBytes = prefetchCounterModel(scene.storefrontSpec);
-  if (isPublicDemo || mobileStoreActive()) holdModelDownloads(counterBytes);
+  if (isPublicDemo || mobileStoreActive()) holdModelDownloads(Promise.all([counterBytes, afterRoomFiles()]));
   const panoramaWalkDepth = activeStoreFormat().facadeStyle === 'storefront' ? 4.7
     : facadeDimensions(scene.ceilingY, vestibuleHalfWidth(scene.storefrontSpec), facadeStyle()).sidewalkDepth;
   const sky = buildExteriorPanorama(storeWidth, scene.backWallZ, scene.ceilingY, panoramaWalkDepth, scene.effectiveQuality === 'high');
