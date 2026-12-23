@@ -1,0 +1,110 @@
+# Compiles the Apple TV client (tvos/) and runs its unit tests on a tvOS
+# simulator. Nothing is signed and nothing is shipped: this exists because the
+# client is written on machines without a Swift compiler, and a file nobody has
+# compiled is a guess (tvos/README.md).
+#
+# Runs only when the client or this file changes.
+name: Build Apple TV client
+
+on:
+  push:
+    branches: [master, dev, 'cloud/**']
+    paths: ['tvos/**', '.github/workflows/build-tvos.yml']
+  pull_request:
+    paths: ['tvos/**', '.github/workflows/build-tvos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older build pointless. A branch's push and its pull
+# request share one group, so one change never holds two Macs.
+concurrency:
+  group: build-tvos-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Named rather than `macos-latest`, so the Xcode major only changes when
+    # somebody changes it here.
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: tvos
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+
+      # Booted now, so it is warm by the time the compiler is done with it.
+      - name: Pick and boot a simulator
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[]
+              | select(.key | contains("SimRuntime.tvOS"))
+              | (.key | capture("tvOS-(?<a>[0-9]+)-(?<b>[0-9]+)")) as $v
+              | .value[] | select(.name | startswith("Apple TV 4K"))
+              | {udid, v: [($v.a | tonumber), ($v.b | tonumber)]}]
+            | sort_by(.v) | last | .udid // empty')
+          if [ -z "$udid" ]; then
+            echo '::error::No Apple TV 4K simulator on this image'
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl boot "$udid"
+          echo "DESTINATION=platform=tvOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: Generate the project
+        run: xcodegen generate
+
+      - name: Fetch the WebRTC package
+        run: |
+          mkdir -p build
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project HalcyonRemote.xcodeproj -scheme HalcyonRemote \
+            -clonedSourcePackagesDirPath build/packages 2>&1 | tee build/resolve.log
+
+      # Carries on past the first broken file: one run should report every
+      # error there is, not one per push.
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project HalcyonRemote.xcodeproj -scheme HalcyonRemote \
+            -destination "$DESTINATION" \
+            -derivedDataPath build/derived -clonedSourcePackagesDirPath build/packages \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/compile.log | xcbeautify
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project HalcyonRemote.xcodeproj -scheme HalcyonRemote \
+            -destination "$DESTINATION" \
+            -derivedDataPath build/derived -clonedSourcePackagesDirPath build/packages \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build/test.log | xcbeautify
+
+      - name: What the compiler said about our own files
+        if: always()
+        run: |
+          grep -hE '/tvos/Halcyon[^:]*:[0-9]+:[0-9]+: (error|warning):' build/*.log \
+            | sed "s|$GITHUB_WORKSPACE/||" | sort -u || echo 'Nothing.'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: tvos-build-log
+          path: tvos/build/*.log
+          retention-days: 5
+          if-no-files-found: ignore
