@@ -225,11 +225,13 @@ export class VideoPlayer {
   // replacement.
   private currentPlaySessionId: string | undefined;
   // video.currentTime (seconds) to restore once a fresh HLS source becomes
-  // playable. Set by the two paths that swap the underlying stream out from
-  // under the playhead: the audio-restore in-place reload, and a track/quality
-  // change. A seek that lands while one of these is in flight redirects its
+  // playable. Set whenever the <video> cannot say where the film is: from
+  // open() until the first stream arrives, across an in-place reload, a
+  // track/quality change, and a fallback to the next source. A seek that lands while one of these is in flight redirects its
   // target here (see seekTo) instead of racing the torn-down media element.
   private pendingLocalSeekSeconds: number | null = null;
+  /** Where this showing begins: the resume point, or 0. */
+  private startSeconds = 0;
   // Wall clock when the latch above was armed, so a swap that never becomes
   // playable can't disable seeking permanently (see seekTo).
   private pendingLocalSeekSetAtMs = 0;
@@ -354,11 +356,14 @@ export class VideoPlayer {
     this.sourceIndex = 0;
     this.log(`[Player] media: ${opts.mediaInfoSummary} → ${opts.directPlayable ? 'direct play' : 'HLS transcode (direct play unsafe)'}`);
 
-    // New title: no reload/track-change history yet, and any pending seek
-    // restore from a previous title is meaningless now.
+    // New title: no reload/track-change history yet. Until the stream arrives
+    // the film is at its resume point, not at the 0:00 the <video> reads —
+    // which would otherwise be reported to the server and wipe that point.
     this.knownDurationSeconds = 0;
     this.currentPlaySessionId = undefined;
-    this.pendingLocalSeekSeconds = null;
+    this.startSeconds = (opts.startPositionTicks ?? 0) / TICKS_PER_SECOND;
+    this.pendingLocalSeekSeconds = this.startSeconds;
+    this.pendingLocalSeekSetAtMs = Date.now();
     // A stale flag from a previous title's in-flight reload must not get
     // misattributed to this new title's first onMediaReady().
     this.pendingAudioRestoreCompletionLog = false;
@@ -425,8 +430,9 @@ export class VideoPlayer {
     this.video.volume = this.preHiddenVolume;
     this.video.muted = this.preHiddenVolume <= 0;
 
-    // Seek back to start so they don't miss the beginning of the movie
-    this.video.currentTime = 0;
+    // Back to where this showing begins, so what played behind the animation
+    // isn't missed. A stream still on its way goes there by itself.
+    if (this.pendingLocalSeekSeconds === null) this.video.currentTime = this.startSeconds;
 
     this.updateVolumeUI();
     this.overlay.classList.add('visible');
@@ -522,17 +528,15 @@ export class VideoPlayer {
   // position for onMediaReady() to restore.
   private reloadCurrentSource(): void {
     if (!this.opts || this.sources.length === 0) return;
-    const entry = this.sources[this.sourceIndex];
-    if (entry?.isHls) {
-      this.pendingLocalSeekSeconds = this.video.currentTime || 0;
-      this.pendingLocalSeekSetAtMs = Date.now();
-      this.setSpinner(true);
-      this.tryCurrentSource();
-      return;
-    }
-    this.opts.startPositionTicks = this.currentPositionTicks();
+    this.holdPosition();
     this.setSpinner(true);
     this.tryCurrentSource();
+  }
+
+  /** Keep the film's place while the stream under it is replaced. */
+  private holdPosition(): void {
+    this.pendingLocalSeekSeconds = this.currentAbsoluteSeconds();
+    this.pendingLocalSeekSetAtMs = Date.now();
   }
 
   // ── Stop-watching confirmation ─────────────────────────────────────────────
@@ -915,6 +919,7 @@ export class VideoPlayer {
   /** Advance to the next playback source, or give up if there are none left. */
   private tryNextSource(): void {
     if (!this.opts || !this._isOpen) return;
+    this.holdPosition();
     this.sourceIndex++;
     this.sourcePlayed = false;
     const entry = this.sources[this.sourceIndex];
@@ -1091,17 +1096,13 @@ export class VideoPlayer {
       // change can tell the server to stop it before starting the replacement.
       this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, entry.src);
     }
-    // Restore the playhead once the fresh source is playable. This runs for a
-    // full stream swap (audio-restore reload or track/quality change, which
-    // stash the position in pendingLocalSeekSeconds) and for a plain resume
-    // (opts.startPositionTicks). It's a NATIVE seek: the stream is a full VOD
+    // Restore the playhead once the fresh source is playable: the resume point
+    // on a first load, the held position after a stream swap. It's a NATIVE seek: the stream is a full VOD
     // playlist from 0:00, so hls.js just fetches the target segment — Jellyfin
     // serves it (restarting the transcode server-side at that point if the
     // encoder hasn't reached it yet) in ~1s. No client-side rebuild, so the
     // movie can never bounce back to 0:00.
-    const restoreTo =
-      this.pendingLocalSeekSeconds ??
-      (this.opts?.startPositionTicks ? this.opts.startPositionTicks / TICKS_PER_SECOND : 0);
+    const restoreTo = this.pendingLocalSeekSeconds ?? 0;
     this.pendingLocalSeekSeconds = null;
     if (restoreTo > 0.5 && Math.abs((this.video.currentTime || 0) - restoreTo) > 0.5) {
       this.video.currentTime = restoreTo;
@@ -1542,7 +1543,7 @@ export class VideoPlayer {
     // Adopt the new session id immediately: a second change before this stream
     // goes live must stop THIS job, not the one before it.
     this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, src);
-    this.pendingLocalSeekSeconds = resumeAt > 0.5 ? resumeAt : null;
+    this.pendingLocalSeekSeconds = resumeAt;
     this.pendingLocalSeekSetAtMs = Date.now();
     this.sources = [{ src, isHls: true }];
     this.sourceIndex = 0;
@@ -1577,11 +1578,13 @@ export class VideoPlayer {
     // returned, with the movie frozen behind the spinner. Past the deadline we
     // assume the swap is dead and drive the element directly; the watchdog is
     // separately working to get a live stream back under it.
-    if (this.pendingLocalSeekSeconds !== null && Date.now() - this.pendingLocalSeekSetAtMs < PENDING_SEEK_MAX_MS) {
-      this.pendingLocalSeekSeconds = target;
-      this.updateProgressUI();
-      this.reportProgressNow();
-      return;
+    if (this.pendingLocalSeekSeconds !== null) {
+      this.pendingLocalSeekSeconds = target; // a stream that arrives late still lands here
+      if (Date.now() - this.pendingLocalSeekSetAtMs < PENDING_SEEK_MAX_MS) {
+        this.updateProgressUI();
+        this.reportProgressNow();
+        return;
+      }
     }
     this.log(`[Player] seek → ${target.toFixed(1)}s (native)`);
     this.video.currentTime = target;
