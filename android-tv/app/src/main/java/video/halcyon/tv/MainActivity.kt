@@ -2,6 +2,7 @@ package video.halcyon.tv
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.net.http.SslError
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,9 +10,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -300,10 +303,30 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError
             ) {
                 // Sub-resource failures are the page's problem, not ours.
+                if (request.isForMainFrame) fail("${error.description} — ${request.url}")
+            }
+
+            /** Something is there, but not the store: its error page is no place for a remote. */
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse
+            ) {
                 if (!request.isForMainFrame) return
+                // 403 is what the store itself says to a name it was not told about.
+                val text = if (errorResponse.statusCode == 403) R.string.error_name else R.string.error_not_store
+                fail(getString(text, errorResponse.statusCode, request.url.toString()))
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                if (!pageLoaded) fail(getString(R.string.error_certificate, error.url))
+            }
+
+            private fun fail(detail: String) {
                 pageLoaded = false
                 loadFailed = true
-                showError("${error.description} — ${request.url}")
+                showError(detail)
             }
         }
 
