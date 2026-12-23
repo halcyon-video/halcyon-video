@@ -114,7 +114,8 @@ export class OutdoorLightingRig {
   setGroundColorListener(fn: (color: THREE.Color, panorama: HTMLImageElement | null) => void) { this.groundColorListener = fn; }
   private sampleGround(tex: THREE.Texture) {
     const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 8;
-    const ctx = canvas.getContext('2d');
+    // Read back at once: a GPU-backed canvas would wait behind the store's shaders.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const image = tex.image as HTMLImageElement;
     if (!ctx || !image?.width) return;
     // A complete panorama is sampled where visitors actually look across the

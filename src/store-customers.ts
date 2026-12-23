@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assetUrl } from './asset-url';
+import { loadDecodedTexture } from './decoded-texture';
 import { selfLit } from './material-lighting';
 import { customerRoster, customerAtlasRows, customerSpriteFacing } from './cast-catalog';
 import { customerPreference } from './customer-preferences';
@@ -40,7 +41,7 @@ export class StoreCustomers {
       const shadow=new THREE.Mesh(this.shadowGeometry,this.shadowMaterial);shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;shadow.renderOrder=1;group.add(shadow);
       group.userData.excludeFromSSAO=true;group.userData.aoBlendMask=true;this.group.add(group);
       const person:Browser={id,group,mesh,texture:null,state:null,time:i*.23};this.people.push(person);
-      new THREE.TextureLoader().load(assetUrl(`textures/cast/${id}/color.webp`),texture=>{
+      loadDecodedTexture(assetUrl(`textures/cast/${id}/color.webp`),texture=>{
         if(this.disposed){texture.dispose();return;}
         const rows=customerAtlasRows(id);
         if(texture.image.width!==2048||texture.image.height!==rows*384){texture.dispose();return;}
@@ -49,11 +50,12 @@ export class StoreCustomers {
         person.state=this.simulation.add(id,customerPreference(id));
         if(!person.state){texture.dispose();return;}
         texture.colorSpace=THREE.SRGBColorSpace;texture.generateMipmaps=false;texture.minFilter=texture.magFilter=THREE.LinearFilter;
-        texture.repeat.set(1/8,1/rows);texture.offset.set(0,1-1/rows);
+        // Rows run top-down, so v climbs from a cell's lower edge back to its upper one.
+        texture.repeat.set(1/8,-1/rows);texture.offset.set(0,1/rows);
         person.texture=texture;material.map=texture;material.needsUpdate=true;
         group.position.set(person.state.x,0,person.state.z);group.visible=true;
         this.vehicles.sync();this.wake();
-      },undefined,()=>{/* Optional missing art admits no invisible customer. */});
+      },()=>{/* Optional missing art admits no invisible customer. */});
     }
   }
   update(dt:number,camera:THREE.Camera,awake:boolean,animate=true):void {
@@ -74,7 +76,7 @@ export class StoreCustomers {
       const octant=Math.round(angle/(Math.PI/4))%8;
       const {row,flip}=customerSpriteFacing(p.id,octant),rows=customerAtlasRows(p.id);
       const col=state.moving?2+Math.floor(p.time*3.16)%4:6+Math.floor(p.time/1.5)%2;
-      const x=(col+(flip?1:0))/8,y=1-(row+1)/rows;
+      const x=(col+(flip?1:0))/8,y=(row+1)/rows;
       if(p.texture.offset.x!==x||p.texture.offset.y!==y||p.texture.repeat.x!==(flip?-1:1)/8){p.texture.repeat.x=(flip?-1:1)/8;p.texture.offset.set(x,y);this.wake();}
       this.active ||= state.moving&&animate;
     }
