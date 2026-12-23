@@ -2,6 +2,7 @@ import type Hls from 'hls.js';
 import { isStreamCopyUrl } from './jellyfin.ts';
 import { currentTranscodeSessionId, stopTranscodeSession } from './playback-routing.ts';
 import { keyboardOwnedByControl } from './text-entry-focus.ts';
+import { fetchText } from './fetch-text.ts';
 import { getSegmentFixLoader } from './hls-segment-fix.ts';
 
 let HlsMod: typeof import('hls.js').default | null = null;
@@ -31,6 +32,8 @@ const STALL_RUNG_WAIT_MS = [
 // A source that has not shown a frame yet is starting, not stalled: a cold 4K
 // transcode on a small server can take most of a minute to its first segment.
 const STALL_STARTUP_PATIENCE = 3;
+// Extracting a subtitle from a large file can take the server a good while.
+const SUBTITLE_SILENCE_MS = 60_000;
 // Playhead progress that counts as "this stream is genuinely healthy again",
 // clearing the recovery budget.
 const STALL_RECOVERY_CLEAR_SECONDS = 10;
@@ -1334,8 +1337,13 @@ export class VideoPlayer {
    * The element is recreated rather than re-`src`'d because a <track> that has
    * already loaded keeps its cues when only the src changes in some engines —
    * leaving the old language's captions on screen under the new one's name.
+   *
+   * The text is fetched here and handed over as a blob, because a <track> may
+   * only load from the page's own origin unless the whole <video> is switched
+   * to CORS mode, and a media server is never the page's own origin.
    */
   private setSubtitleSidecar(url: string | null): void {
+    if (this.subtitleTrackEl?.src) URL.revokeObjectURL(this.subtitleTrackEl.src);
     this.subtitleTrackEl?.remove();
     this.subtitleTrackEl = null;
     if (!url) {
@@ -1348,15 +1356,21 @@ export class VideoPlayer {
     el.kind = 'subtitles';
     el.label = 'Subtitles';
     el.default = true;
-    el.src = url;
     // A sidecar that 404s (wrong index, server without the converter) must not
     // take the film down with it — log and leave the picture playing.
-    el.addEventListener('error', () => {
+    const failed = () => {
+      if (this.subtitleTrackEl !== el) return;
       this.opts?.log?.('[Video] Subtitle track failed to load; playing without captions.');
       this.subtitlesBtn.setAttribute('hidden', '');
-    });
+    };
+    el.addEventListener('error', failed);
     this.video.appendChild(el);
     this.subtitleTrackEl = el;
+    fetchText(url, {}, SUBTITLE_SILENCE_MS).then(({ response, text }) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (this.subtitleTrackEl !== el) return; // another pick, or closed, meanwhile
+      el.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+    }).catch(failed);
     // The TextTrack behind a freshly-appended <track> only becomes usable once
     // the browser has registered it, hence the deferred hookup.
     setTimeout(() => this.setupSubtitlesIfAvailable(), 0);
@@ -1643,6 +1657,7 @@ export class VideoPlayer {
     if (this.progressTimer !== null) { clearInterval(this.progressTimer); this.progressTimer = null; }
     this.stopStallWatchdog();
     this.pendingLocalSeekSeconds = null;
+    this.setSubtitleSidecar(null);
     this.video.pause();
     this.disposeHls();
     this.removeNativeListener();
