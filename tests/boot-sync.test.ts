@@ -66,6 +66,24 @@ test('RETRY NOW while an attempt is still running does not start a second one', 
   assert.equal(launches, 2, 'and the stocked one, opened once');
 });
 
+test('a server that comes back before the empty store is shown does not leave its notice in the stocked one', async (t) => {
+  page.storage.set('bb_render_mode', '3d');
+  const setup = await loadStoreModule('store-setup-flow');
+  setup.closeSetupTerminal();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const flush = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
+  launches = 0;
+  answerViews = async () => { throw new Error('connection refused'); };
+  await boot.checkCredentialsAndLoad();
+  for (let s = 0; s < 8; s++) { t.mock.timers.tick(1000); await flush(); }
+  assert.equal(launches, 1, 'the empty store, still being built');
+  assert.equal(boot.isSetupPending(), true);
+  answerViews = async () => {};
+  for (let s = 0; s < 20 && launches < 2; s++) { t.mock.timers.tick(1000); await flush(); }
+  assert.equal(launches, 2, 'the stocked one, which takes its place');
+  assert.equal(boot.isSetupPending(), false);
+});
+
 test('a slow answer the server is allowed to take does not count as a dead server', async (t) => {
   page.storage.set('bb_render_mode', '3d');
   answerViews = async () => {};
