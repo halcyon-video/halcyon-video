@@ -56,4 +56,5 @@ try {
   }
   const last = rows.at(-1);
   assert.equal(last.liveContexts, 0, `${last.liveContexts} retired WebGL contexts are still alive`);
+  assert.equal(last.liveScenes, 0, `${last.liveScenes} retired stores are still reachable`);
 } finally { await browser?.close(); await server.close(); unlinkSync(html); }

@@ -6,11 +6,13 @@ import { retireRenderer } from '../src/retire-renderer.ts';
 test('a retired store gives its graphics context back, after its canvas has left the page', () => {
   const order: string[] = [];
   retireRenderer({
+    setRenderTarget() {},
+    render: (scene: any) => order.push(`last frame, ${scene.children.length} objects`),
     dispose: () => order.push('dispose'),
     domElement: { remove: () => order.push('canvas removed') },
     forceContextLoss: () => order.push('context released'),
   } as any);
-  assert.deepEqual(order, ['dispose', 'canvas removed', 'context released']);
+  assert.deepEqual(order, ['last frame, 0 objects', 'dispose', 'canvas removed', 'context released']);
 });
 
 test('the store retires its renderer that way, and the recovery handler lets it go', () => {

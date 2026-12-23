@@ -82,9 +82,16 @@ function install(): void {
     window, document, localStorage, sessionStorage: localStorage,
     location: { search: '', hash: '', href: 'http://store.test/', origin: 'http://store.test', hostname: 'store.test', pathname: '/', protocol: 'http:', reload() {} },
     HTMLElement: FakeElement, HTMLCanvasElement: FakeElement, HTMLVideoElement: FakeElement, HTMLImageElement: FakeElement,
-    Image: class extends FakeElement { onload: null | (() => void) = null; onerror: null | (() => void) = null; src = ''; constructor() { super('img'); } },
+    Image: class extends FakeElement {
+      onload: null | (() => void) = null; onerror: null | (() => void) = null;
+      constructor() { super('img'); }
+      set src(_url: string) { setTimeout(() => this.onerror?.(), 0); }
+    },
     Path2D: class { moveTo() {} lineTo() {} quadraticCurveTo() {} bezierCurveTo() {} arc() {} rect() {} ellipse() {} closePath() {} addPath() {} },
     Worker: class extends FakeTarget { postMessage() {} terminate() {} },
+    // The store's own files (models, sounds) are simply not installed here.
+    Request: class { url: string; headers = new Headers(); constructor(input: any) { this.url = String(input?.url ?? input); } },
+    fetch: async (input: any) => { throw new Error(`no such file in tests: ${input?.url ?? input}`); },
     requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
   };
   for (const [name, value] of Object.entries(globals)) {

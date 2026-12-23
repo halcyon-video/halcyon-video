@@ -127,11 +127,13 @@ export function bundledFontReady(family: string): boolean {
 /**
  * Register one bundled face and run `onReady` when it has loaded (immediately
  * if it already has, and also on failure — a painter must never hang on a
- * font). Idempotent: the FontFace is created at most once per family.
+ * font). A family nobody registered is the host's own: there is nothing to
+ * wait for, and a queued painter would never be called or let go.
+ * Idempotent: the FontFace is created at most once per family.
  */
 export function ensureBundledFont(family: string, onReady?: () => void): void {
   if (onReady) {
-    if (ready.has(family)) { onReady(); return; }
+    if (ready.has(family) || !FACES[family]) { onReady(); return; }
     const q = waiting.get(family);
     if (q) q.push(onReady);
     else waiting.set(family, [onReady]);
