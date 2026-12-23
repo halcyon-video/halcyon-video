@@ -47,3 +47,21 @@ test('a library the server would not give out is named on screen when the store 
   boot.hideBootOverlay();
   assert.match(shown(), /Films/);
 });
+
+test('RETRY NOW while an attempt is still running does not start a second one', async () => {
+  page.storage.set('bb_render_mode', '3d');
+  viewsAsked = launches = 0;
+  let answer = () => {};
+  answerViews = () => new Promise((r) => { answer = r; });
+  await boot.checkCredentialsAndLoad();
+  page.document.dispatchEvent({ type: 'keydown', key: 'Escape' } as any); // "paused by you"
+  boot.maybeOpenSetupTerminal();
+  assert.equal(launches, 1, 'the empty store');
+  const setup = await loadStoreModule('store-setup-flow');
+  void setup.setupTerminalInput('ok'); // RETRY NOW is the first row
+  await settle();
+  assert.equal(viewsAsked, 1);
+  answer();
+  await settle();
+  assert.equal(launches, 2, 'and the stocked one, opened once');
+});

@@ -928,8 +928,13 @@ export async function checkCredentialsAndLoad() {
     let currentDelay = 10_000; // starts at 10s
     const MAX_DELAY = 5 * 60 * 1000; // 5min cap
 
+    // The timer below, RETRY NOW and a paused first try can all ask for an
+    // attempt while one is running. Two would both open the store, the second
+    // one over whoever is already walking around in it.
+    let attempting = false;
     const attemptSync = async () => {
-      if (escaped) return;
+      if (escaped || attempting) return;
+      attempting = true;
 
       // The token/user id below are only for the PRIMARY source's stale-session
       // re-auth in the retry tail; the sync itself reads each source's own
@@ -1065,6 +1070,8 @@ export async function checkCredentialsAndLoad() {
 
           attemptSync();
         }, currentDelay);
+      } finally {
+        attempting = false;
       }
     };
 
