@@ -552,7 +552,8 @@ export function seededRandom01(seed: string): number {
 // fine here: this is app-runtime code (only the workflow-script sandbox forbids
 // it), and the value only needs day granularity.
 export function dailySeed(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date(); // the store's own midnight, not UTC's
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 }
 
 // STAGGER_OFFSET is the leftmost a stacked copy can peek out to (matching the front
