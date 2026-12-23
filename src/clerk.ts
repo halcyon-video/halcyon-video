@@ -688,9 +688,11 @@ export class StoreClerk {
       return;
     }
     if (this.wasChatting) {
-      // Resume normal life once the player walks off.
+      // Resume normal life once the player walks off: finish an interrupted
+      // walk first, or she would work the spot she never reached, mid-aisle.
       this.wasChatting = false;
       this.idleTimeAccum = 0;
+      this.state = this.currentWaypointIdx < this.waypoints.length ? 'WALKING' : 'IDLE';
     }
 
     // ── Navigation + activity (Phase B) ──
