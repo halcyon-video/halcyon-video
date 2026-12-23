@@ -601,7 +601,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
           // except for a title whose only layer IS the full-res one (an
           // overflowed catalog, see poster-textures.ts POSTER_BANKS), where
           // skipping it means the case never paints at all.
-          if ((priority >= 1 || textureArrayManager.usesHighResOnly(slot.movie.id)) && highResBitmap) {
+          if (textureArrayManager.needsHighRes(slot.movie.id, priority) && highResBitmap) {
             textureArrayManager.queueHighRes(scene.renderer, slot.movie.id, highResBitmap);
           }
         }
@@ -641,7 +641,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
       // Check whichever resolution THIS call actually needs: background
       // priority only needs low-res on screen, full priority needs high-res
       // specifically (matches the priority gate above).
-      const needsHighRes = priority >= 1 || textureArrayManager.usesHighResOnly(slot.movie.id);
+      const needsHighRes = textureArrayManager.needsHighRes(slot.movie.id, priority);
       const alreadyOnGPU = needsHighRes
         ? textureArrayManager.hasHighRes(slot.movie.id)
         : textureArrayManager.hasArt(slot.movie.id);
@@ -667,7 +667,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
           if (lowResBitmap) {
             textureArrayManager.queueLowRes(scene.renderer, slot.movie.id, lowResBitmap);
           }
-          if (priority >= 1 || textureArrayManager.usesHighResOnly(slot.movie.id)) {
+          if (textureArrayManager.needsHighRes(slot.movie.id, priority)) {
             textureArrayManager.queueHighRes(scene.renderer, slot.movie.id, pixels);
           }
         }

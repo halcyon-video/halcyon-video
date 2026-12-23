@@ -962,6 +962,11 @@ class TextureArrayManager {
     return idx !== undefined && idx < this.bankSize;
   }
 
+  /** Must a decoded poster go up in full: it is wanted sharp, or it has no smaller layer to show meanwhile. */
+  public needsHighRes(movieId: string, priority: number): boolean {
+    return priority >= 1 || this.usesHighResOnly(movieId);
+  }
+
   // Layers whose low-res pixels are on the GPU or already queued for upload
   // (issue #98) — marked at queue time so updateLOD()'s per-keypress re-runs
   // dedupe before enqueueing. Cleared by init() only when it genuinely

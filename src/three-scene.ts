@@ -1165,12 +1165,12 @@ export class StoreScene {
     {
       // Shelve them among the plain-movie stock: the library with the most
       // non-series, non-game titles (gaps/suggestions excluded so a huge gap
-      // count can't outvote the real catalog).
+      // count can't outvote the real catalog, nor a streaming aisle).
       let shelfLib: JellyfinLibrary | null = null;
       let best = -1;
       for (const lib of this.libraries) {
         if (lib.id === ABOVE_R_LIBRARY_ID) continue;
-        const n = lib.movies.filter((m) => !m.isSeries && !m.game && !m.collectionGap).length;
+        const n = lib.movies.filter((m) => !m.isSeries && !m.game && !m.collectionGap && !m.streaming).length;
         if (n > best) { best = n; shelfLib = lib; }
       }
       if (shelfLib) {
