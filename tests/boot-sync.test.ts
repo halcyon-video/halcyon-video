@@ -65,3 +65,17 @@ test('RETRY NOW while an attempt is still running does not start a second one', 
   await settle();
   assert.equal(launches, 2, 'and the stocked one, opened once');
 });
+
+test('a slow answer the server is allowed to take does not count as a dead server', async (t) => {
+  page.storage.set('bb_render_mode', '3d');
+  answerViews = async () => {};
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const flush = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
+  launches = 0;
+  answerViews = () => new Promise((r) => { setTimeout(r, 55_000); }); // the client waits 60 s
+  await boot.checkCredentialsAndLoad();
+  await flush();
+  for (let s = 0; s < 58; s++) { t.mock.timers.tick(1000); await flush(); }
+  assert.equal(launches, 1);
+  assert.ok(stocked.length > 0, 'the stocked store, not the empty one for a server that is gone');
+});

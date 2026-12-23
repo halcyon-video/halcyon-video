@@ -1,7 +1,7 @@
 import { operatorDefault } from './operator-defaults';
 import { mobileStoreActive } from './mobile-store';
 import { resetStoreLoading, updateStoreLoading } from './store-loading';
-import { catalogLoadingReporter, shouldPauseStoreConnection, requiresStoreSignIn } from './boot-loading';
+import { CATALOG_STALL_MS, catalogLoadingReporter, shouldPauseStoreConnection, requiresStoreSignIn } from './boot-loading';
 // The boot / credentials flow — every path from "the app just loaded" to "the
 // store is stocked and revealed": saved-session auto-connect with its stall
 // watchdog and backoff retry, the membership-card picker hand-off, the classic
@@ -369,7 +369,7 @@ async function syncForSetup(
 ): Promise<void> {
   if (!deps) throw new Error('Boot flow not initialized.');
   const d = deps;
-  const LOGIN_STALL_MS = 45_000;
+  const LOGIN_STALL_MS = CATALOG_STALL_MS;
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
   let onStall: (() => void) | null = null;
   const armStall = () => {
@@ -511,7 +511,7 @@ async function finishLoginAndLaunch(
   deps.log('[System] Downloading movie libraries and catalog metadata...', 'system');
   // Stall watchdog, not a deadline — see the auto-login path for why a fixed
   // cap on total sync duration is unsurvivable for a large enough library.
-  const LOGIN_STALL_MS = 45_000;
+  const LOGIN_STALL_MS = CATALOG_STALL_MS;
   let loginStallTimer: ReturnType<typeof setTimeout> | null = null;
   let onLoginStall: (() => void) | null = null;
   let lastLoginStage = 'Contacting server';
@@ -924,7 +924,7 @@ export async function checkCredentialsAndLoad() {
     // Sync duration scales with library size and is not a fault; silence is.
     // The watchdog therefore fires only when the server has sent nothing at
     // all for this long, and every page resets it.
-    const STALL_MS = 45_000;
+    const STALL_MS = CATALOG_STALL_MS;
     let currentDelay = 10_000; // starts at 10s
     const MAX_DELAY = 5 * 60 * 1000; // 5min cap
 
