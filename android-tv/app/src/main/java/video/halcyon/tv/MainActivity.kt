@@ -3,6 +3,8 @@ package video.halcyon.tv
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.webkit.ConsoleMessage
@@ -39,6 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private lateinit var errorCard: LinearLayout
+    private lateinit var errorTitle: TextView
     private lateinit var errorDetail: TextView
 
     /** The URL currently loaded, so onResume can notice the address changed. */
@@ -54,12 +57,26 @@ class MainActivity : AppCompatActivity() {
      */
     private var loadFailed = false
 
+    /** What to do if nothing has come by then: say so, or try again. */
+    private val clock = Handler(Looper.getMainLooper())
+    private val sayWaiting = Runnable {
+        showCard(getString(R.string.waiting_title), StoreAddress.origin(loadedUrl).orEmpty())
+    }
+    private var onScreen = false
+    private val tryAgain = Runnable { loadedUrl?.let { load(it, keepCard = true) } }
+
     /** Guards one BACK press so the long press and the release do not both fire. */
     private var backHandled = false
 
     private companion object {
         /** Hold BACK this long to reach the address screen. */
         const val LONG_PRESS_MS = 700L
+
+        /** A store on the same network is there sooner than this. */
+        const val SAY_WAITING_MS = 1500L
+
+        /** After a failed load: a store that is starting, or a box that woke first. */
+        const val TRY_AGAIN_MS = 10_000L
 
         /**
          * The keys a WebView will not hand to the page, mapped to the names
@@ -98,6 +115,7 @@ class MainActivity : AppCompatActivity() {
 
         web = findViewById(R.id.web)
         errorCard = findViewById(R.id.errorCard)
+        errorTitle = findViewById(R.id.errorTitle)
         errorDetail = findViewById(R.id.errorDetail)
 
         findViewById<Button>(R.id.retry).setOnClickListener { loadedUrl?.let { load(it) } }
@@ -125,8 +143,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         web.onResume()
+        onScreen = true
         if (url != loadedUrl) load(url)
-        web.requestFocus() // keys only reach the page while the WebView holds focus
+        else if (!pageLoaded) load(url, keepCard = true)
+        // Keys only reach the page while the WebView holds focus, and the
+        // card's buttons only while it does not.
+        if (errorCard.visibility != View.VISIBLE) web.requestFocus()
     }
 
     override fun onPause() {
@@ -137,6 +159,9 @@ class MainActivity : AppCompatActivity() {
         // onStart: an Activity that is merely paused (something translucent
         // over it) never sees onStart again, and would come back frozen.
         web.onPause()
+        onScreen = false // onResume tries again itself
+        clock.removeCallbacks(sayWaiting)
+        clock.removeCallbacks(tryAgain)
     }
 
     // ---- the BACK key ------------------------------------------------------
@@ -264,6 +289,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 if (loadFailed) return // this is the error page finishing, not the store
                 pageLoaded = true
+                clock.removeCallbacks(sayWaiting)
                 errorCard.visibility = View.GONE
                 view.requestFocus()
             }
@@ -302,17 +328,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun load(url: String) {
+    /** keepCard: leave what the card says until the store is there. */
+    private fun load(url: String, keepCard: Boolean = false) {
         loadedUrl = url
         pageLoaded = false
         loadFailed = false
-        errorCard.visibility = View.GONE
+        clock.removeCallbacks(sayWaiting)
+        clock.removeCallbacks(tryAgain)
+        if (!keepCard) errorCard.visibility = View.GONE
         web.loadUrl(url)
-        web.requestFocus()
+        if (errorCard.visibility != View.VISIBLE) {
+            web.requestFocus()
+            clock.postDelayed(sayWaiting, SAY_WAITING_MS)
+        }
     }
 
     private fun showError(detail: String) {
+        showCard(getString(R.string.error_title), detail)
+        clock.removeCallbacks(sayWaiting)
+        clock.removeCallbacks(tryAgain)
+        if (onScreen) clock.postDelayed(tryAgain, TRY_AGAIN_MS)
+    }
+
+    private fun showCard(title: String, detail: String) {
+        errorTitle.text = title
         errorDetail.text = detail
+        if (errorCard.visibility == View.VISIBLE) return // whoever is on a button stays there
         errorCard.visibility = View.VISIBLE
         findViewById<Button>(R.id.retry).requestFocus()
     }

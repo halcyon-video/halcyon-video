@@ -9,6 +9,7 @@
     <string name="setup_empty">Type an address first.</string>
     <string name="setup_footnote">Long-press BACK at any time to come back here.</string>
 
+    <string name="waiting_title">Looking for the store…</string>
     <string name="error_title">Can\'t reach the store</string>
     <string name="error_retry">Try again</string>
     <string name="error_change">Change address</string>
