@@ -15,6 +15,7 @@
 // custom properties (never a hardcoded house color — see CLAUDE.md signage
 // rule 2), each with a fallback for the case where the theme never applied.
 import { getSetting, setSetting } from './settings';
+import { graphicsJustCrashed } from './loss-count';
 
 /** Remembered answer, so a returning visitor is never asked twice. */
 const ANSWER_KEY = 'bb_device_gate';
@@ -24,6 +25,8 @@ export type GateReason = 'no-webgl2';
 
 /** How long to wait before asking a browser that refused once more, twice. */
 const ASK_AGAIN_MS = [400, 1200];
+/** After a crash the card itself keeps asking, this often. */
+const ASK_WAITING_MS = 3000;
 
 /**
  * Can this browser build the 3D store at all? A throwaway probe context, freed
@@ -76,6 +79,15 @@ const COPY: Record<GateReason, GateCopy> = {
         + 'same movies, and it works on this device.',
     primary: { label: 'Open the 2D store', mode: 'flat' },
   },
+};
+
+/** The same refusal just after a crash. This browser can draw the store, and will be allowed to again. */
+const AFTER_A_CRASH: GateCopy = {
+  head: 'The 3D store needs a minute',
+  body: 'The graphics crashed, and this browser has switched 3D off for a while. '
+      + 'The store opens by itself when 3D is back. The flat catalog has the same '
+      + 'movies, and it’s open now.',
+  primary: { label: 'Open the 2D store', mode: 'flat' },
 };
 
 function styleTag(): HTMLStyleElement {
@@ -152,7 +164,10 @@ export async function runDeviceGate(): Promise<void> {
   // A WebGL2-less browser carries real information the visitor cannot otherwise get
   // (their browser provably cannot run the 3D store), so there is nothing to offer
   // alongside 2D except the tour, as consolation.
-  const { head, body, primary, secondary } = COPY[reason];
+  // Unless its graphics crashed a moment ago: browsers hold 3D back from a page
+  // after that, and saying it can't draw the store would be untrue.
+  const crashed = graphicsJustCrashed();
+  const { head, body, primary, secondary } = crashed ? AFTER_A_CRASH : COPY[reason];
   return new Promise<void>((resolve) => {
     const root = document.createElement('div');
     root.id = 'device-gate';
@@ -174,11 +189,19 @@ export async function runDeviceGate(): Promise<void> {
     (card.querySelector('h1') as HTMLElement).textContent = head;
     (card.querySelector('p') as HTMLElement).textContent = body;
 
-    const finish = (mode: 'flat' | '3d') => {
-      setSetting('bb_render_mode', mode);
-      try { localStorage.setItem(ANSWER_KEY, mode); } catch { /* private mode */ }
+    let waiting = 0;
+    const leave = () => {
+      window.clearTimeout(waiting);
       root.remove();
       resolve();
+    };
+    const keepAsking = () => { waiting = window.setTimeout(() => { if (detectGateReason()) keepAsking(); else leave(); }, ASK_WAITING_MS); };
+    if (crashed) keepAsking();
+    const finish = (mode: 'flat' | '3d') => {
+      setSetting('bb_render_mode', mode);
+      // A choice made while waiting is not this device's last word on 3D.
+      if (!crashed) { try { localStorage.setItem(ANSWER_KEY, mode); } catch { /* private mode */ } }
+      leave();
     };
 
     const primaryBtn = document.createElement('button');

@@ -34,3 +34,22 @@ test('a browser that keeps refusing gets the card with the 2D store', async () =
   assert.equal(asked, 3);
   assert.equal(page.document.body.children[0]?.id, 'device-gate');
 });
+
+test('after a graphics crash the card says so, and the 3D store opens by itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pass = async (ms: number) => { t.mock.timers.tick(ms); await new Promise((r) => setImmediate(r)); };
+  page.storage.set('bb_boot_context_loss_attempts', '1');
+  answers = [false, false, false, false, true];
+  let inside = false;
+  void gate.runDeviceGate().then(() => { inside = true; });
+  for (const ms of [0, 400, 1200]) await pass(ms);
+  const card = page.document.body.children[0]?.children.find((c) => c.className === 'dg-card');
+  assert.equal(card?.querySelector('h1').textContent, 'The 3D store needs a minute');
+  await pass(3000);
+  assert.deepEqual([asked, inside], [4, false], 'the browser still refuses');
+  await pass(3000);
+  assert.deepEqual([asked, inside], [5, true], 'and then it does not');
+  assert.equal(page.storage.has('bb_render_mode'), false, 'nobody chose the 2D store');
+  await pass(9000);
+  assert.equal(asked, 5, 'the card has stopped asking');
+});
