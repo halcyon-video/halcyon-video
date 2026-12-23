@@ -87,3 +87,17 @@ test('closing the kiosk browser stops the server and frees the launch lock', { s
   assert.ok(existsSync(lock));
   execFileSync('flock', ['-n', lock, 'true']); // throws while anything still holds it
 });
+
+test('the kiosk launcher installs what a fresh clone or a pull is missing', { skip }, async (t) => {
+  const { dir, port, run } = await checkout(t, 'launch.sh', { installed: false });
+  run();
+  assert.ok(await until(() => answers(port), 8000), 'the store came up');
+  assert.ok(existsSync(join(dir, 'node_modules')));
+});
+
+test('the kiosk launcher says so when the server dies, instead of waiting for it', { skip }, async (t) => {
+  const { run } = await checkout(t, 'launch.sh');
+  const child = run({ FAKE_DIES: '1' });
+  assert.ok(await until(() => child.exitCode !== null, 8000), 'the launcher ended');
+  assert.notEqual(child.exitCode, 0);
+});

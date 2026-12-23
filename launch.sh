@@ -35,6 +35,11 @@ fi
 
 git fetch
 git pull
+# As in start.sh: a fresh clone has no dependencies yet, and a pull may bring
+# new ones. If the install fails (no network at boot), go on with what is here.
+if [ ! -d node_modules ] || [ package-lock.json -nt node_modules ]; then
+  npm install && touch node_modules
+fi
 npm run build
 # A previous serve (or a crashed launch) may still hold :1420. vite's
 # --strictPort makes OUR serve die silently then, and the readiness poll below
@@ -54,6 +59,10 @@ trap 'kill "$DEV_PID" 2>/dev/null || true' EXIT
 
 # Wait for Vite to be ready
 until curl -s http://localhost:1420 > /dev/null 2>&1; do
+  if ! kill -0 "$DEV_PID" 2>/dev/null; then
+    echo "The server exited before it came up; the error is above." >&2
+    exit 1
+  fi
   sleep 0.5
 done
 
