@@ -22,6 +22,22 @@ export function contextLossReloadPending(): boolean { return pendingReload; }
 /** A boot got past every upload: a later loss is a separate matter. */
 export function contextSurvivedBoot(): void { sessionStorage.removeItem(BOOT_KEY); }
 
+/** The built-in player asks contextLossReloadPending() as it closes. Local mpv,
+ *  a game, the demo card and a film that never started do not, and handed back
+ *  a dead picture. Three quiet looks in a row, so the pause between two
+ *  episodes is not taken for the end. */
+function reloadAfterPlayback(host: ContextLossHost): void {
+  let quiet = 0;
+  const look = setInterval(() => {
+    quiet = host.isPlaying() ? 0 : quiet + 1;
+    if (quiet < 3) return;
+    clearInterval(look);
+    host.log('[System] Applying deferred context-loss reload...');
+    rememberVisit(true);
+    location.reload();
+  }, 1000);
+}
+
 export interface ContextLossHost {
   hasStore(): boolean;
   isPlaying(): boolean;
@@ -62,6 +78,7 @@ export function installContextLossRecovery(canvas: HTMLCanvasElement, host: Cont
     if (host.isPlaying()) {
       pendingReload = true;
       host.log('[System] WebGL context lost during playback — reload deferred to playback end.');
+      reloadAfterPlayback(host);
       return;
     }
     // A boot that succeeds clears its own count, so a phone that opens the
