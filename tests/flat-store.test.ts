@@ -1,10 +1,12 @@
 // The 2.5D store: every film can be found, and a film's own words are only words.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { closeStoreModules, FakeElement, loadStoreModule } from './scene-modules.ts';
 
 const { buildLibraryRows } = await loadStoreModule('flat/flat-rows');
 const { openDetailsOverlay } = await loadStoreModule('flat/flat-detail');
+const { buildAwning } = await loadStoreModule('flat/flat-store');
 after(closeStoreModules);
 Object.assign(FakeElement.prototype, { toDataURL: () => 'data:,', scrollTo() {} });
 
@@ -30,4 +32,27 @@ test('what a server says about a film is shown, never run', () => {
   assert.doesNotMatch(html, /onerror="/);
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /Tom &amp; Jerry &lt;img/);
+});
+
+test('the name over the door is whole on a phone, and as large as ever on a desk', () => {
+  const css = readFileSync(new URL('../src/flat/flat.css', import.meta.url), 'utf8');
+  const rule = /\.flat-awning-text \{([^}]*)\}/.exec(css)![1];
+  const lettering = (name: string, screen: number) => {
+    const text = all(buildAwning(name)).find((el) => el.className === 'flat-awning-text');
+    const px = (property: string, em = 0): number => Function('min', `return ${new RegExp(`${property}:([^;]+);`).exec(rule)![1]
+      .replace(/var\(--awning-letters, \d+\)/, text.style['--awning-letters']).replace('calc', '')
+      .replace(/([\d.]+)(rem|vw|em|px)/g, (_, n, unit) => `(${n} * ${{ rem: 16, vw: screen / 100, em, px: 1 }[unit as 'px']})`)}`)(Math.min);
+    const size = px('font-size');
+    return { size, spacing: px('letter-spacing', size) };
+  };
+  // What each name takes in the face, in em: the sum of Archivo Black's own widths.
+  for (const [name, em] of [['HALCYON', 5.5], ['MOVIE PALACE VIDEO', 12.28]] as const) {
+    for (const screen of [320, 360, 390, 430]) {
+      const { size, spacing } = lettering(name, screen);
+      assert.ok(em * size + name.length * spacing <= screen, `${name} at ${screen}: ${size}px`);
+    }
+  }
+  const desk = lettering('HALCYON', 1280);
+  assert.equal(desk.size, 60.8);
+  assert.equal(Math.round(desk.spacing), 12);
 });
