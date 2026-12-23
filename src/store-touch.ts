@@ -85,7 +85,7 @@ export function touchHUDText(mode: string, canHoldToCheckout: boolean, carryMode
         ? 'TAP TAKE TO COUNTER'
         : 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
     case 'walk-around':
-      return 'DRAG TO LOOK  •  TAP A MOVIE';
+      return 'THUMBSTICK TO WALK  •  DRAG TO LOOK  •  TAP A MOVIE';
     case 'checkout':
       return 'TAP CHECK OUT';
     case 'backroom':
@@ -139,7 +139,10 @@ const CSS = `
   text-transform: uppercase; opacity: 1; transition: transform 90ms;
   -webkit-tap-highlight-color: transparent;
 }
-.st-label { color: #fff; font-style: normal; text-shadow: 0 2px 3px #000; }
+.st-label { color: #fff; font-style: normal; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 2px 3px #000; }
+/* Read at arm's length over white shelving: solid ink with a hard edge, not the
+   couch store's faint line. */
+body #browse-hint { color: #fff; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 8px #000, 0 2px 3px #000; }
 .st-btn { font: 700 15px/1 var(--font-title, sans-serif), sans-serif; letter-spacing: .06em; }
 .st-btn:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 .st-btn.st-pressed .st-label { color: #ddd; }
@@ -189,7 +192,7 @@ body:has(.clerk-dialog.visible) #browse-hint { visibility: hidden; }
 body:has(#store-touch-controls[data-mode="inspect"]) #browse-locator { display: none; }
 #browse-locator { top: max(86px, calc(env(safe-area-inset-top) + 72px)); max-width: calc(100vw - 48px); }
 .browse-locator-name { white-space: normal; text-align: center; font-size: 18px; letter-spacing: 1px; }
-body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 40px; left: auto; right: 16px; transform: none; max-width: calc(100vw - 180px); font: 700 15px/1.4 sans-serif; letter-spacing: .04em; text-shadow: 0 2px 3px #000; }
+body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 40px; left: auto; right: 16px; transform: none; max-width: calc(100vw - 180px); font: 700 15px/1.4 sans-serif; letter-spacing: .04em; }
 
 /* #browse-hint (styles.css) sits bottom-center, nowrap, exactly where the OK
    button now lives — lift it clear and let it wrap. Phone viewports are

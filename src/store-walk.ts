@@ -1,6 +1,7 @@
 import { keyboardOwnedByControl } from './text-entry-focus';
 import { OVERVIEW_POS } from './scene-shared';
 import { mobileStoreActive } from './mobile-store';
+import { answerMissedTap } from './walk-tap';
 import { constrainWalkObstacles, constrainWalkPeople } from './walk-collision';
 import { vestibuleSide, vestibuleStraightSide, clampVestibuleSide, vestibuleBackHalf } from './vestibule-layout';
 // First-person walk-around mode — extracted from StoreScene (three-scene.ts
@@ -29,7 +30,7 @@ export function requestWalkPointerLock(scene: StoreScene) {
   } catch { /* pointer lock unsupported — movement-delta fallback covers it */ }
 }
 
-export function handleWalkClick(scene: StoreScene) {
+export function handleWalkClick(scene: StoreScene): boolean {
   if (scene.walkPressStartedLocked && scene.isPointerLocked) {
     scene._mouse.set(0, 0);
   } else {
@@ -43,7 +44,8 @@ export function handleWalkClick(scene: StoreScene) {
     );
   }
   scene._raycaster.setFromCamera(scene._mouse, scene.camera);
-  resolveWalkRaycastHit(scene, scene._raycaster.intersectObjects(scene.scene.children, true));
+  const hits = scene._raycaster.intersectObjects(scene.scene.children, true);
+  return resolveWalkRaycastHit(scene, hits) || (mobileStoreActive() && answerMissedTap(scene, hits, WALK_INTERACT_RANGE));
 }
 
 // Shared tail of a walk-mode raycast pick, regardless of where the ray came
