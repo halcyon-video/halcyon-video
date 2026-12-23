@@ -13,8 +13,9 @@ import { resolve } from 'node:path';
 import puppeteer from 'puppeteer';
 import { preview } from 'vite';
 
-/** Lower this with every step that removes a program; never raise it for a feature. */
-const CEILING = { programs: 50 };
+/** Lower this with every step that removes a program; never raise it for a feature.
+ * A shopper in the doorway or not makes a difference of one. */
+const CEILING = { programs: 49 };
 
 const args = process.argv.slice(2);
 const opt = (key, fallback) => { const i = args.indexOf('--' + key); return i < 0 ? fallback : args[i + 1]; };
