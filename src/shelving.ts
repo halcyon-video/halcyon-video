@@ -1,3 +1,4 @@
+import { standStill } from './stand-still';
 import { finishedPanelGeometry, plaqueGeometry } from './joinery-model';
 // Freestanding aisle shelving (the double-sided gondola islands): white
 // shelves with pricing strips, trapezoid section dividers, centre backing
@@ -808,6 +809,8 @@ export function buildAisleShelving(deps: AisleShelvingDeps): void {
     aisleParent.add(strips);
     deps.addCollider(strips);
     deps.shelfModels.add(strips, railModels);
+    // Everything of the unit so far; the end caps below may still be moved.
+    standStill(aisleParent.parent!);
 
     // Skeuomorphic End Caps. A run is a chain of units joined short-end to
     // short-end, so caps only belong at the TWO true ends of the chain: the blue

@@ -13,6 +13,17 @@ export async function yieldForPrograms(signal: AbortSignal, pauseMs = 16): Promi
   } while (typeof document !== 'undefined' && document.hidden);
 }
 
+/** What renderer.compile asks a lighting scene for, already gathered. Three walks
+ * every visible object of that scene once per call to find its lamps; asked for one
+ * drawable at a time, a store of N objects was walked N times. */
+function litOnlyBy(scene: THREE.Scene, lamps: readonly THREE.Object3D[], work: () => void): void {
+  const walk = scene.traverseVisible;
+  scene.traverseVisible = visit => lamps.forEach(visit);
+  // Put back, not deleted: an object that loses a property is slow to read from
+  // then on, and every draw call reads the scene.
+  try { work(); } finally { scene.traverseVisible = walk; }
+}
+
 /** Three's compiler with cooperative batches and cancellable completion polling.
  * compileAsync polls materials that may already have been disposed on teardown.
  * Poll the submitted GL handles instead, checking cancellation before every query.
@@ -61,6 +72,8 @@ export async function compileProgramsInStages(
   const batchSize = extension ? Math.max(1, Math.floor(maxBatchSize)) : 1;
   let submitted = 0;
   let lastYield = -Infinity;
+  // Held only until the next yield: whatever runs in between may add or hide a lamp.
+  let lamps: THREE.Object3D[] | null = null;
   for (let i = 0; i < objects.length; i += batchSize) {
     // Background material warmups can submit one drawable at a time. Cached programs can
     // share a short task; a driver operation that exhausts the budget yields
@@ -68,6 +81,7 @@ export async function compileProgramsInStages(
     if ((extension && maxBatchSize > 1) || performance.now() - lastYield >= turnMs) {
       await beforeWork();
       lastYield = performance.now();
+      lamps = null;
     }
     signal.throwIfAborted();
     if (gl.isContextLost()) return;
@@ -94,7 +108,11 @@ export async function compileProgramsInStages(
         view.children = [];
         return view;
       });
-      renderer.compile(batch, camera, scene);
+      if (!lamps) {
+        const found: THREE.Object3D[] = lamps = [];
+        scene.traverseVisible(object => { if ((object as THREE.Light).isLight) found.push(object); });
+      }
+      litOnlyBy(scene, lamps, () => renderer.compile(batch, camera, scene));
       submitted = Math.min(objects.length, i + batchSize);
       progress?.((extension ? .5 : .9) * submitted / objects.length, `Preparing materials · ${Math.min(i + batchSize, objects.length)} of ${objects.length}`);
     } finally {
@@ -110,12 +128,13 @@ export async function compileProgramsInStages(
     // Background work must also drain each submitted family: some drivers
     // defer uniform reflection until first use even after parallel completion.
     // Queuing the room first makes that first query wait on the entire batch.
-    if (!extension || maxBatchSize === 1) await prepareBindings();
+    if ((!extension || maxBatchSize === 1) && await prepareBindings()) lamps = null;
   }
   await prepareBindings();
   progress?.(1, 'Graphics ready');
 
-  async function prepareBindings() {
+  /** True when it had work, and so may have yielded. */
+  async function prepareBindings(): Promise<boolean> {
     const programs = (renderer.info.programs ?? []).filter(program => !preparedPrograms.has(program));
     // Keep the Three owner, not just its GL handle: an asynchronous model swap
     // can dispose its last material while this scene remains alive.
@@ -124,7 +143,7 @@ export async function compileProgramsInStages(
       while (pending.length) {
         await beforeWork();
         signal.throwIfAborted();
-        if (gl.isContextLost()) return;
+        if (gl.isContextLost()) return true;
         for (let j = pending.length - 1; j >= 0; j--) {
           if (!pending[j].program || gl.getProgramParameter(pending[j].program as WebGLProgram, extension.COMPLETION_STATUS_KHR)) pending.splice(j, 1);
         }
@@ -138,7 +157,7 @@ export async function compileProgramsInStages(
         await beforeWork(); bindingYield = performance.now();
       }
       signal.throwIfAborted();
-      if (gl.isContextLost()) return;
+      if (gl.isContextLost()) return true;
       if (!program.program) continue; // Retired during a yielded completion/binding step.
       if (!extension) gl.getProgramParameter(program.program as WebGLProgram, gl.LINK_STATUS);
       // Drivers also defer uniform/attribute reflection until first use. Prime
@@ -150,6 +169,7 @@ export async function compileProgramsInStages(
       bound++;
       progress?.(extension ? .75 + .25 * bound / programs.length : .9 * submitted / Math.max(1, objects.length), `Preparing graphics · ${bound} of ${programs.length}`);
     }
+    return programs.length > 0;
   }
 }
 

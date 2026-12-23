@@ -1,27 +1,5 @@
 import { vhsLetterboxRect } from './vhs-cover-fit.ts';
-
-// IndexedDB v2: 'posters' stores raw image bytes, 'pixels' stores pre-decoded
-// RGBA pixel data so subsequent sessions skip createImageBitmap + canvas decode.
-let dbPromise: Promise<IDBDatabase | null> | null = null;
-function getDB(): Promise<IDBDatabase | null> {
-  if (!dbPromise) {
-    dbPromise = new Promise((resolve) => {
-      if (typeof indexedDB === 'undefined') {
-        resolve(null);
-        return;
-      }
-      const req = indexedDB.open('poster-cache-v2', 2);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('posters')) db.createObjectStore('posters');
-        if (!db.objectStoreNames.contains('pixels')) db.createObjectStore('pixels');
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    });
-  }
-  return dbPromise;
-}
+import { getDB, keepPixels } from './poster-pixel-store.ts';
 
 function dbGet<T>(db: IDBDatabase, store: string, key: string): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -401,9 +379,9 @@ self.onmessage = async (e) => {
     const { highResData, lowResData, hexColor, edgeBusy, bandEnergy } =
       await decodeImageBytes(rawBytes, mode, faceAspect, scale, forceLetterbox);
 
-    // Persist decoded pixels so the next session skips decode entirely.
+    // Persist decoded pixels so the next session skips decode entirely, up to a ceiling.
     if (db && url && usePixelStore) {
-      dbPut(db, 'pixels', url, { high: highResData.slice(0), low: lowResData.slice(0), color: hexColor, edgeBusy, bandEnergy, mode, fa: faKey, v: PIXELS_VERSION });
+      keepPixels(db, 'pixels', url, { high: highResData.slice(0), low: lowResData.slice(0), color: hexColor, edgeBusy, bandEnergy, mode, fa: faKey, v: PIXELS_VERSION });
     }
 
     self.postMessage(

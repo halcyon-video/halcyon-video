@@ -1,6 +1,7 @@
 // Shared, lazy GLB geometry. Art stays in the six existing case material lanes.
 // Compact shelf meshes are opaque and instanced; detailed geometry is bounded
 // to inspected meshes. A disposed target is never resurrected by a late load.
+import { joinSides } from './material-groups';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -125,6 +126,7 @@ function hydrate(target: THREE.BufferGeometry, spec: Spec): void {
     for (const key of ['position', 'normal', 'uv']) target.setAttribute(key, next.getAttribute(key));
     target.setIndex(null); target.clearGroups();
     next.groups.forEach(g => target.addGroup(g.start, g.count, g.materialIndex));
+    if (target.userData.sidesShareFinish) joinSides(target);
     target.computeBoundingBox(); target.computeBoundingSphere();
     target.userData.caseModelLoaded = true;
     next.dispose();

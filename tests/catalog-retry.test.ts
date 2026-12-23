@@ -43,3 +43,29 @@ test('a refusal is final: it is not repeated against the server', async (t) => {
   await sync();
   assert.equal(attempts.get(0), 1);
 });
+
+test('the pages of a large library are asked for three at a time and shelved in order (issue #373)', async (t) => {
+ for (const short of [-1, 1500]) {
+  let open = 0, most = 0;
+  const starts: number[] = [];
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const u = new URL(input);
+    if (u.pathname.endsWith('/Views')) return json({ Items: [{ Id: 'films', Name: 'films', Type: 'CollectionFolder' }] });
+    if (u.searchParams.get('ParentId') !== 'films') return json({ Items: [], TotalRecordCount: 0 });
+    const start = Number(u.searchParams.get('StartIndex'));
+    starts.push(start);
+    most = Math.max(most, ++open);
+    await new Promise(resolve => setTimeout(resolve, start % 1000 ? 2 : 12)); // out of order
+    open--;
+    // One page comes back short, as a server that hides an item sends it.
+    const count = start === short ? 499 : Math.min(500, 5200 - start);
+    return json({ Items: Array.from({ length: count }, (_, i) => film(start + i)), TotalRecordCount: 5200 });
+  });
+  const [films] = await sync();
+  assert.deepEqual(films.movies.map(m => m.id), Array.from({ length: 5200 }, (_, i) => `f${i}`));
+  if (short < 0) { assert.equal(most, 3); assert.equal(starts.length, 11); }
+  else assert.ok(starts.length <= 13, `${starts.length} requests for 11 pages`);
+  t.mock.restoreAll();
+ }
+});

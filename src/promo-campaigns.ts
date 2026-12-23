@@ -544,14 +544,27 @@ function spotlightWeek(): number {
   return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / (7 * 86400000));
 }
 
+let promoOrder: { libs: JellyfinLibrary[]; films: Movie[] } | null = null;
+/** Every film once, best rated first. A dozen stands ask while one floor is
+ * planned; sorting thousands of titles for each was most of that plan's time.
+ * Kept only until the running task ends, as the libraries can change after it. */
+function filmsInPromoOrder(libs: JellyfinLibrary[]): readonly Movie[] {
+  // Every asker brings its own list of the same libraries.
+  if (!promoOrder || promoOrder.libs.length !== libs.length || promoOrder.libs.some((lib, i) => lib !== libs[i])) {
+    if (!promoOrder) queueMicrotask(() => { promoOrder = null; });
+    promoOrder = { libs, films: [...new Map(dedupedMovies(libs).filter(m => !m.isSeries && !m.game && !m.comingSoon)
+      .map(m => [m.tmdbId ? `tmdb:${m.tmdbId}` : `${m.title.trim().toLowerCase()}:${m.year}`, m])).values()]
+      .sort(byPromoOrder) };
+  }
+  return promoOrder.films;
+}
+
 /** Floor promotions use existing catalog metadata and cover art. A featured
  * film deliberately repeats on every facing; it is not a claim about stock
  * quantity, sale price, or a home-video release date the catalog does not have. */
 function floorFeature(libs: JellyfinLibrary[], rows: number, cols: number,
   kind: string, pick: number): PromoCampaign | null {
-  const films = [...new Map(dedupedMovies(libs).filter(m => !m.isSeries && !m.game && !m.comingSoon)
-    .map(m => [m.tmdbId ? `tmdb:${m.tmdbId}` : `${m.title.trim().toLowerCase()}:${m.year}`, m])).values()]
-    .sort(byPromoOrder);
+  const films = filmsInPromoOrder(libs);
   let label: string, stock: Movie[];
   if (kind === 'feature-title') {
     const film = films[pick];

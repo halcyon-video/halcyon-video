@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { standStill } from '../stand-still.ts';
 
 /** Feet, sign-local X/Z and store Y. The printed body remains independently owned. */
 export interface SignMountSpec {
@@ -24,7 +25,7 @@ export function prepareSignMount(model: THREE.Group, spec: SignMountSpec): void 
     used.add(name);
     const part = parts.get(name)!.clone();
     part.visible = true; part.position.set(x, y, 0); part.quaternion.identity();
-    part.scale.set(sx, sy, 1); model.add(part); return part;
+    part.scale.set(sx, sy, 1); standStill(part); model.add(part); return part;
   };
   const { width, topY, ceilingY } = spec;
   const rigid = spec.rigid || ceilingY - topY < .22;
