@@ -10,6 +10,7 @@ import { esConfigured, loadEsGames } from './es-library';
 import { loadSteamGames } from './providers/steam-provider';
 import { isExternalGameActive, onExternalGameChange } from './external-game-state.ts';
 import { isStoreForeground, onStoreForegroundChange, setWindowForeground } from './store-foreground';
+import { StoreBuilds } from './store-builds';
 import { rentGame } from './game-rental';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -2440,7 +2441,10 @@ async function switchRenderMode(target: 'flat' | '3d') {
   }
 }
 
-async function initializeStoreScene(preservePosterCache = false) {
+const storeBuilds = new StoreBuilds<StoreScene>(buildStoreScene);
+const initializeStoreScene = (preservePosterCache = false) => storeBuilds.request(preservePosterCache);
+
+async function buildStoreScene(preservePosterCache: boolean) {
   // Single funnel for every boot and rebuild, 3D and flat — resolve which
   // catalog this store is made of before anything reads it.
   await finishMobileEraChoice();
@@ -2451,6 +2455,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     // cache so a later swap back is fast) so the three.js render loop and GPU
     // resources don't keep running underneath the flat DOM. No-op on a cold
     // flat boot where no scene was ever built.
+    storeBuilds.discard(true);
     if (storeScene) {
       storeScene.destroy(true);
       storeScene = null;
@@ -2509,6 +2514,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     const { teardownFlatStore } = await import('./flat/flat-store');
     teardownFlatStore(flatMount);
   }
+  storeBuilds.discard(preservePosterCache);
   if (storeScene) {
     storeScene.destroy(preservePosterCache);
     storeScene = null;
@@ -2578,6 +2584,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     // that heavy startup work, so recovery must already be listening.
     installContextLossRecovery(scene.renderer.domElement);
     try { await scene.ready; } catch (error) { scene.destroy(); throw error; }
+    storeBuilds.built(scene);
     updateStoreLoading(85, 'Preparing the entrance');
     armQualityBackstop();
     let lastLoggedPct = -1;
@@ -2776,6 +2783,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     // Keep the existing splash over the counter's crude loading solids. Covers
     // still stream progressively in the public store; the model grace is bounded.
     ((isPublicDemo || mobileStoreActive()) ? Promise.resolve() : scene.texturesReadyPromise).then(async () => {
+      if (!storeBuilds.waiting(scene)) return; // thrown away for a newer store
       document.getElementById('boot-overlay')?.classList.add('preparing-models');
       await paintStoreLoading(92, 'Finishing the counter');
       await waitForStartupModel(scene.entrance?.whenCounterModelReady());
@@ -2789,6 +2797,7 @@ async function initializeStoreScene(preservePosterCache = false) {
         logToConsole('[System] Graphics context unavailable at startup completion — keeping recovery visible.', 'system');
         return;
       }
+      if (!storeBuilds.show(scene)) return;
       storeScene = scene;
       if (!isStoreForeground()) {
         scene.pauseRendering(); scene.pauseAmbientTvs(); scene.suspendChimeForIdle();
@@ -3164,6 +3173,7 @@ function expireSession(reason: string) {
   revealPendingHidden = false;
   pendingHiddenMpvLaunch = null;
 
+  storeBuilds.discard();
   if (storeScene) {
     storeScene.destroy();
     storeScene = null;
@@ -3753,6 +3763,7 @@ async function main() {
     gameCount: () => gameMovies.length,
     launchStore: () => { void waitForFontsAndInit(); },
     teardownScene: () => {
+      storeBuilds.discard();
       if (storeScene) {
         storeScene.destroy();
         storeScene = null;
