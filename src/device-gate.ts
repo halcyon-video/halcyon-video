@@ -22,6 +22,9 @@ const TOUR_URL = 'https://youtu.be/TCkEpeL8Y3w';
 
 export type GateReason = 'no-webgl2';
 
+/** How long to wait before asking a browser that refused once more, twice. */
+const ASK_AGAIN_MS = [400, 1200];
+
 /**
  * Can this browser build the 3D store at all? A throwaway probe context, freed
  * immediately: a WebGL2 context left alive here would count against the
@@ -135,9 +138,16 @@ function styleTag(): HTMLStyleElement {
  * of its boot call: the store then builds in the chosen mode first time, with
  * no reload and no 3D scene built just to tear it down.
  */
-export function runDeviceGate(): Promise<void> {
-  const reason = detectGateReason();
-  if (!reason) return Promise.resolve();
+export async function runDeviceGate(): Promise<void> {
+  // A graphics process that has just restarted refuses every context for a
+  // second or so, then works. One refusal is not enough to turn a visitor away.
+  let reason = detectGateReason();
+  for (const wait of ASK_AGAIN_MS) {
+    if (!reason) return;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    reason = detectGateReason();
+  }
+  if (!reason) return;
 
   // A WebGL2-less browser carries real information the visitor cannot otherwise get
   // (their browser provably cannot run the 3D store), so there is nothing to offer
