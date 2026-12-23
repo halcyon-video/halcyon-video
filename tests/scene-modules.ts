@@ -34,7 +34,7 @@ function fakeContext(): unknown {
 }
 
 export class FakeElement extends FakeTarget {
-  style: Record<string, string> = {}; dataset: Record<string, string> = {}; children: FakeElement[] = [];
+  style: Record<string, any> = { setProperty(name: string, value: string) { this[name] = value; } }; dataset: Record<string, string> = {}; children: FakeElement[] = [];
   className = ''; id = ''; textContent = ''; innerHTML = ''; width = 0; height = 0; scrollTop = 0;
   readonly classes = new Set<string>();
   readonly classList = {
