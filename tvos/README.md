@@ -6,19 +6,19 @@ Remote's presses go back the other way as ordinary DOM keyboard events. Tracked
 in [#81](https://github.com/halcyon-video/halcyon-video/issues/81) /
 [#149](https://github.com/halcyon-video/halcyon-video/issues/149).
 
-**Status: written, never compiled.** Every Swift file here was authored on a
-Linux machine with no Swift toolchain — no `swiftc`, no `xcodebuild`, no
-simulator. It is written against the protocol doc and the browser client rather
-than against a compiler, so treat the first `xcodegen generate && ⌘B` as part of
-the work, not as a formality. The [Could not verify](#could-not-verify) list at
-the bottom is the honest account of what that means.
+**Status: compiles, passes its tests, never run on an Apple TV.** Every change to
+this directory is built for a tvOS simulator and tested on a cloud Mac
+([`build-tvos.yml`](../.github/workflows/build-tvos.yml), Xcode 26, unsigned).
+The tests include one whole session over a real peer connection, with a stand-in
+for the store at the other end. What no simulator can answer is under
+[Could not verify](#could-not-verify).
 
 Two things still gate a shipped build, and neither is code:
 
-- An Apple Developer account (99 USD/yr) — required to build, sign, or run
-  anything on real Apple TV hardware, even for local testing.
-- A Mac with Xcode — tvOS apps can only be built and signed there; there is no
-  cross-compiling this from Linux.
+- An Apple Developer account (99 USD/yr) — required to sign and run anything on
+  real Apple TV hardware, even for local testing.
+- A Mac with Xcode — to sign it and put it on a device. The cloud Mac covers
+  compiling and testing, not that.
 
 ## Why this can't be the Fire TV app again
 
@@ -36,7 +36,7 @@ UI and the remote mapping.
 
 ## Building it on a Mac
 
-Assumes Xcode 15 or newer, an Apple TV on the same network as the Mac, and a
+Assumes Xcode 26 (what the workflow builds with), an Apple TV on the same network as the Mac, and a
 store already running with Remote Play on.
 
 1. **Install XcodeGen** (once): `brew install xcodegen`. There is no `.xcodeproj`
@@ -53,12 +53,15 @@ store already running with Remote Play on.
 
 3. **Let Swift Package Manager fetch WebRTC.** Xcode does this on first open;
    if it doesn't, *File → Packages → Resolve Package Versions*. The dependency
-   is [stasel/WebRTC](https://github.com/stasel/WebRTC), the maintained binary
+   is [webrtc-sdk/Specs](https://github.com/webrtc-sdk/Specs), a binary
    distribution of Google's libwebrtc Objective-C SDK as an XCFramework — around
-   a 200 MB download, once. `project.yml` asks for a deliberately wide version
-   range (its tags track Chromium milestones, so every milestone bumps the
-   major); **once a version builds, pin it exactly** by setting `minVersion` and
-   `maxVersion` to that tag, and say which one in the commit.
+   a 690 MB download, once, because it carries every Apple platform. It is
+   pinned to **150.7871.10**, the version that built. To move it, change
+   `exactVersion` in `project.yml` and let the workflow judge.
+
+   Check any replacement for **tvOS slices** first. The better-known
+   stasel/WebRTC, which this project named originally, has none. The simulator
+   slice here is arm64 only, so the simulator needs an Apple Silicon Mac.
 
 4. **Sign it.** Select the `HalcyonRemote` target → *Signing & Capabilities* →
    tick *Automatically manage signing* and choose your team. (Or set
@@ -81,9 +84,10 @@ store already running with Remote Play on.
    explanation — the connection just never happens. `Settings → Apps → Halcyon`
    on the Apple TV is where to undo a mistaken "Don't Allow".
 
-8. **Run the tests** with ⌘U. There is one test target, covering the address
-   parser — the only piece of this app that is pure logic and therefore the only
-   piece testable without hardware.
+8. **Run the tests** with ⌘U. They need no store, no network and no hardware:
+   the address parser, the remote mapping, the wire format, what the viewer is
+   told in each connection state, and a whole session against a stand-in store
+   that runs inside the test process.
 
 If it won't connect, open the same address in a browser with `/remote.html` on
 the end. If that works and the app doesn't, the bug is in this directory; if
@@ -108,12 +112,14 @@ and there is no remote endpoint to secure.
 | File | Job |
 | --- | --- |
 | `project.yml` | The XcodeGen spec: target, tvOS 17, the WebRTC package, Info.plist keys. |
+| `../.github/workflows/build-tvos.yml` | The cloud Mac: generate, compile, test. No signing. |
 | `StoreAddress.swift` | Turns typed text into an origin. A port of the Fire TV client's Kotlin parser, so both clients accept the same input. Pure Foundation, hence testable. |
-| `SignalingClient.swift` | The four `/__remote/*` routes: status, long-poll, send, private instance. |
+| `SignalingClient.swift` | The four `/__remote/*` routes: status, long-poll, send, private instance. The parsers take bytes, hence testable. |
 | `PeerConnectionManager.swift` | The answering peer connection, the video track, the input data channel, the audio session. |
 | `RemoteSession.swift` | The loop: who's hosting → hello → offer → answer → ICE → stay → back off → again. A port of `main()`/`session()` in `src/remote-viewer.ts`. |
 | `SiriRemoteInput.swift` | Presses → DOM keys, held-direction repeat, the MENU long-press. |
 | `VideoSurface.swift` / `StoreScreen.swift` | The stream, the status pill, the control legend. |
+| `HalcyonRemoteTests/StubStore.swift` | The stand-in store: the HTTP routes from memory, and a real offering peer connection. |
 | `SetupScreen.swift` / `SettingsScreen.swift` / `StoreSettings.swift` | First-run address entry, the in-app menu, and `UserDefaults`. |
 
 ## Siri Remote mapping
@@ -166,50 +172,60 @@ is not a secret, and the Keychain would only add a failure mode to the one
 screen that has to be foolproof. The address can be changed later from the
 in-app menu without reinstalling.
 
+## What the first compile found
+
+23 December 2026, Xcode 26.6, run
+[51259750273](https://github.com/halcyon-video/halcyon-video/actions/runs/51259750273).
+The Swift had no errors. The dependency was the thing that could not work:
+
+- **The WebRTC package had no tvOS build.** stasel/WebRTC publishes iOS, macOS
+  and Catalyst slices only, so the app could never have linked. Replaced as
+  described in step 3; the module and class names are the same.
+- **24 warnings, nearly all data races,** and some of them were bugs: a held
+  direction could repeat once more after its release, a cancelled connection loop
+  could close the next session's peer connection, and ICE candidates could reach
+  the host before the answer, where they are dropped. All fixed.
+- **`setJitterBufferMinimumDelay:` does not exist in this SDK.** The call was
+  always skipped, so it is gone. See item 1 below for what that leaves open.
+
+Three things the old list worried about are settled:
+`peerConnectionWithConfiguration:` is nullable, as written;
+`RTCAudioSessionConfiguration` is there on tvOS; and the SDK's optional delegate
+methods carry the names used here (a test holds them to it).
+
 ## Could not verify
 
-Nothing below was run. These are the specific places where a Linux-authored
-Swift file is most likely to be wrong, ordered by how likely and how annoying:
+These need a television, a remote or a real store. Most annoying first:
 
-1. **It has never been compiled.** Expect ordinary type and label errors on the
-   first build. None of the WebRTC API calls have been checked against a real
-   SDK header, only against its documented shape.
-2. **`peerConnectionWithConfiguration:` nullability.** It is declared `nullable`
-   in the M100-and-later ObjC SDK, which is what the version range resolves to,
-   so `PeerConnectionManager.accept` uses `guard let`. On an older SDK where it
-   is non-optional that one line will not compile — make it a plain `let`. There
-   is a comment saying so at the call site.
-3. **`RTCAudioSessionConfiguration` on tvOS.** Assumed present (tvOS defines
-   `TARGET_OS_IPHONE`). If it isn't, delete `configureAudioSession()` and its
-   call in `HalcyonRemoteApp.init` — audio will fall back to the SDK's default
-   configuration.
-4. **`setJitterBufferMinimumDelay:`.** Called through `responds(to:)` precisely
-   because it isn't in every SDK version. If the selector is missing the call is
-   skipped and the stream simply carries the SDK's default receive buffer, which
-   the protocol doc says reads as input lag. Worth checking on real hardware
-   whether it took effect.
-5. **First responder and presses.** The whole input path rests on
+1. **Input lag from the receive buffer.** The protocol doc asks clients to set it
+   to zero, and this SDK has no public call for that, so the stream carries the
+   default. If it reads as lag on hardware, the thing to try is libwebrtc's
+   `WebRTC-ForcePlayoutDelay` field trial, set before the factory is built. The
+   SDK contains it; nobody has measured it here.
+2. **First responder and presses.** The whole input path rests on
    `RemotePressView` becoming first responder inside a `UIViewRepresentable`. If
    presses never arrive, that is the first thing to check — and the fallback is
    SwiftUI's `onMoveCommand`/`onExitCommand`, which give no key-up events and
    would need the down/up pairing faked.
-6. **MENU, both ways.** The design (trap MENU on the store screen, long press
+3. **MENU, both ways.** The design (trap MENU on the store screen, long press
    for a screen where it behaves) is the same bargain every tvOS game makes, but
    it has not been through review — and the closing half is untested too: the
    app menu relies on `onExitCommand` firing once the press view has resigned
    first responder. If MENU there quits the app instead of closing the menu,
    the fix is to keep the press view as first responder and handle MENU in it
    for both screens rather than handing the button back.
-7. **The local-network prompt.** `NSLocalNetworkUsageDescription` is set and
+4. **Picture and sound.** The session test proves that a video track arrives, not
+   that frames are decoded and drawn, nor that the audio session plays.
+5. **The local-network prompt.** `NSLocalNetworkUsageDescription` is set and
    `NSBonjourServices` is deliberately absent, since nothing here browses
    Bonjour. If a fresh install turns out to need a Bonjour browse to trigger the
    prompt at all, that's the knob.
-8. **Private instances.** The client supports them (it falls back to a private
+6. **Private instances.** The client supports them (it falls back to a private
    per-visitor render when no kiosk is mirroring, and remembers the id across
-   launches), but that path has never been exercised from this app.
+   launches). The refusals are tested; joining one never has been.
 
 ## Done when
 
 A Siri Remote drives browse → inspect → play on real Apple TV hardware, and a
-TestFlight build exists — per issue #81. The Swift is written; the hardware
-half is not, and cannot be from here.
+TestFlight build exists — per issue #81. The Swift is written and compiles; the
+hardware half is still to do.

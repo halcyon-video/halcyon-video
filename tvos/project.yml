@@ -24,24 +24,23 @@ settings:
     # up interactively too). Left empty so the checked-in file names nobody's
     # private team id.
     DEVELOPMENT_TEAM: ""
-    # The WebRTC SDK is Objective-C and predates Swift concurrency, so its
-    # delegate callbacks carry no isolation. `complete` checking would turn
-    # every one of them into an error for no safety gained: this code hops to
-    # the main queue explicitly at every boundary instead (see
-    # PeerConnectionManager).
-    SWIFT_STRICT_CONCURRENCY: minimal
+    # Ask for every data-race warning. In Swift 5 mode these are warnings, not
+    # errors, and libwebrtc calls back on its own thread, so they are worth
+    # reading.
+    SWIFT_STRICT_CONCURRENCY: complete
 
 packages:
-  # stasel/WebRTC is the maintained binary distribution of Google's libwebrtc
-  # Objective-C SDK as an XCFramework. VERSION RULE: the tags track Chromium
-  # milestones (125.0.0, 130.0.0, ...) and each milestone bumps the MAJOR, so
-  # `from:` would pin us to one milestone forever. A wide range lets SPM
-  # resolve to the newest published build; pin it exactly once you have one
-  # that works.
+  # Google's libwebrtc Objective-C SDK as a prebuilt XCFramework. It has to be a
+  # distribution that contains tvOS slices, and most do not: the better-known
+  # stasel/WebRTC carries iOS, macOS and Catalyst only, so it can never link
+  # here. This one ships `tvos-arm64` and `tvos-arm64-simulator`, with the same
+  # module and class names.
+  #
+  # Pinned exactly, because each version is a new Chromium milestone. To move
+  # it, change the number and let .github/workflows/build-tvos.yml judge.
   WebRTC:
-    url: https://github.com/stasel/WebRTC.git
-    minVersion: 120.0.0
-    maxVersion: 500.0.0
+    url: https://github.com/webrtc-sdk/Specs.git
+    exactVersion: 150.7871.10
 
 targets:
   HalcyonRemote:
