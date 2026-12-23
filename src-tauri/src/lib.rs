@@ -1,3 +1,4 @@
+mod off_window;
 mod steam;
 mod steam_companion;
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -207,7 +208,6 @@ fn send_failed(e: reqwest::Error) -> String {
     format!("Request failed: {}", e)
 }
 
-#[tauri::command]
 fn jellyfin_request(
     method: String,
     url: String,
@@ -296,7 +296,6 @@ fn append_debug_log(app: tauri::AppHandle, lines: Vec<String>, truncate: bool) -
     Ok(path.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn jellyseerr_request(
     method: String,
     url: String,
@@ -338,7 +337,6 @@ fn jellyseerr_request(
 // jellyseerr_request: no CORS, and the host can reach a server the sandboxed
 // webview can't). `auth_header` is the full Authorization header value the JS
 // side computed (HTTP Basic or Bearer).
-#[tauri::command]
 fn romm_request(
     method: String,
     url: String,
@@ -525,9 +523,9 @@ pub fn run() {
             execute_cec_command,
             suspend_system,
             check_file_exists,
-            jellyfin_request,
-            jellyseerr_request,
-            romm_request,
+            off_window::jellyfin_request,
+            off_window::jellyseerr_request,
+            off_window::romm_request,
             launch_game,
             append_debug_log,
             steam::steam_connect,
@@ -606,6 +604,40 @@ mod tests {
         assert!(same("http://[fd00::1]:8096/a", "http://[fd00::1]:8096/b"));
         for (from, to) in [("https://nas/a", "http://nas/a"), ("http://nas/a", "http://nas:81/a"), ("https://nas/a", "https://nas.example/a")] {
             assert!(!same(from, to), "{from} {to}");
+        }
+    }
+
+    #[test]
+    fn a_slow_server_does_not_hold_the_window() {
+        let app = tauri::test::mock_builder()
+            .invoke_handler(tauri::generate_handler![off_window::jellyfin_request, off_window::jellyseerr_request, off_window::romm_request])
+            .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        let page = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        for command in ["jellyfin_request", "jellyseerr_request", "romm_request"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                stream.write_all(ok("[1]").as_bytes()).unwrap();
+            });
+            let (answer, answered) = std::sync::mpsc::channel();
+            let asked = std::time::Instant::now();
+            AsRef::<tauri::Webview<_>>::as_ref(&page).clone().on_message(tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: serde_json::json!({ "method": "GET", "url": url, "apiKey": "k", "authHeader": "a" }).into(),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            }, Box::new(move |_, _, response, _, _| { let _ = answer.send(response); }));
+            assert!(asked.elapsed().as_millis() < 750, "{command} held the window for {:?}", asked.elapsed());
+            match answered.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+                tauri::ipc::InvokeResponse::Ok(body) => assert_eq!(body.deserialize::<String>().unwrap(), "[1]"),
+                tauri::ipc::InvokeResponse::Err(error) => panic!("{command}: {error:?}"),
+            }
         }
     }
 
