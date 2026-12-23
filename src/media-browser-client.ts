@@ -1052,6 +1052,8 @@ async function fetchJellyfinLibrariesAndMovies(
      * toggles (Settings → Connection / the setup terminal's checkbox rows).
      */
     excludeLibraryIds?: ReadonlySet<string>;
+    /** Told about each library that is left out because it could not be read. */
+    onLibraryMissing?: (name: string, error: string) => void;
   }
 ): Promise<JellyfinLibrary[]> {
   if (!token || !jellyfinUrl || !userId) {
@@ -1081,6 +1083,7 @@ async function fetchJellyfinLibrariesAndMovies(
       : allVideoViews;
 
     const librariesList: JellyfinLibrary[] = [];
+    const missing: [name: string, error: string][] = [];
 
     let completedLibraries = 0;
     const libraryPromises = movieLibraries.map(async (lib: any) => {
@@ -1153,6 +1156,7 @@ async function fetchJellyfinLibrariesAndMovies(
       } catch (err) {
         if (dialect === "emby") throw err;
         console.error(`[Media server] Failed to sync library "${lib.Name}":`, err);
+        missing.push([lib.Name, String((err as any)?.message ?? err)]);
         return null;
       } finally {
         onProgress?.(`catalog ${++completedLibraries} of ${movieLibraries.length}`);
@@ -1187,6 +1191,9 @@ async function fetchJellyfinLibrariesAndMovies(
         throw new Error("No movies found in your Jellyfin libraries.");
       }
     }
+
+    // Not after the global fallback, which stocks the films of all of them.
+    else for (const [name, error] of missing) opts?.onLibraryMissing?.(name, error);
 
     onProgress?.('collection membership');
     await applyCollectionMembership(librariesList, url, token, userId);

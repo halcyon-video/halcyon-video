@@ -1,0 +1,49 @@
+// The saved session's catalog sync, run whole against a fake media server.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { closeStoreModules, FakeElement, loadStoreModule, page } from './scene-modules.ts';
+
+const boot = await loadStoreModule('boot-flow');
+after(closeStoreModules);
+console.log = console.info = console.error = console.warn = () => {};
+const settle = async (ms = 60) => { await new Promise((r) => setTimeout(r, ms)); };
+
+let launches = 0, viewsAsked = 0;
+const said: string[] = [];
+let stocked: string[] = [];
+let answerViews = async () => {};
+let films = () => new Response('{}', { status: 500 });
+boot.initBootFlow({
+  log: (m: string) => { said.push(m); }, ui: {}, scene: () => null, keyClick() {},
+  setLibraries: (libs: any[]) => { stocked = libs.map((l) => l.name); }, setGames() {},
+  loadComingSoon: async () => {}, loadDiscovery: async () => {}, loadGames: async () => {}, loadStreaming: async () => {},
+  mergeCollectionGaps: async () => 0, logJellyseerrStatus: async () => {}, gameCount: () => 0,
+  launchStore: () => { launches++; }, teardownScene() {},
+});
+(globalThis as any).fetch = async (input: string) => {
+  const u = new URL(input);
+  const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+  if (u.pathname.endsWith('/Views')) {
+    viewsAsked++;
+    await answerViews();
+    return json({ Items: ['Films', 'Shows'].map((n) => ({ Id: n, Name: n, Type: 'CollectionFolder' })) });
+  }
+  const parent = u.searchParams.get('ParentId');
+  if (parent === 'Films') return films();
+  if (parent === 'Shows') return json({ Items: [{ Id: '1', Name: 'Show', Type: 'Series' }], TotalRecordCount: 1 });
+  return json({ Items: [], TotalRecordCount: 0 });
+};
+for (const [k, v] of Object.entries({ jellyfin_url: 'http://media.test', jellyfin_token: 'tok', jellyfin_userid: 'u', provider_kind: 'jellyfin', bb_render_mode: 'flat' })) page.storage.set(k, v);
+
+test('a library the server would not give out is named on screen when the store opens', async () => {
+  films = () => new Response('{}', { status: 403 });
+  await boot.checkCredentialsAndLoad();
+  await settle();
+  assert.deepEqual(stocked, ['Shows']);
+  assert.equal(launches, 1);
+  assert.ok(said.some((m) => /Films/.test(m) && /403/.test(m)), `the log names it: ${said.join('\n')}`);
+  const shown = () => (page.document.body.children as FakeElement[]).map((e) => e.querySelector('.clerk-toast-body').textContent).join(' ');
+  assert.doesNotMatch(shown(), /Films/, 'not behind the loading screen, where it would be missed');
+  boot.hideBootOverlay();
+  assert.match(shown(), /Films/);
+});

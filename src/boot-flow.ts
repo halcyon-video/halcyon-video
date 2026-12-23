@@ -29,6 +29,8 @@ import {
   setupPlexSignInHandlers,
 } from './plex-signin';
 import { forgetPlexClientIdentity } from './plex';
+import { showClerkToast } from './clerk-toast';
+import { missingStockNotice } from './missing-stock';
 import { blurFocusWithin } from './text-entry-focus';
 import {
   openMembershipCardPicker,
@@ -292,6 +294,9 @@ function stallMessage(displayName: string, stallMs: number, lastStage: string): 
   );
 }
 
+/** Said once the loading screen is gone: behind it nobody could read it. */
+let stockNotice: string | null = null;
+
 async function restoreStoreSettings(onProgress?: (stage: string) => void): Promise<void> {
   // BEFORE the catalog, not after (GH #123): the carried-library choices are
   // part of the configuration being fetched, and they decide which libraries
@@ -337,6 +342,10 @@ async function syncAllSources(
   for (const failure of result.failures) {
     deps?.log(`[System] ${failure.source.name} did not answer: ${failure.error}`, 'system');
   }
+  for (const { source, library, error } of result.missing) {
+    deps?.log(`[System] ${source.name} did not give out the library "${library}": ${error}`, 'system');
+  }
+  stockNotice = missingStockNotice(result.missing.map((m) => m.library), result.failures.map((f) => f.source.name));
   if (result.synced.length > 1) {
     const names = result.synced.map((s) => s.name).join(', ');
     deps?.log(`[System] Stocked from ${result.synced.length} servers: ${names}.`, 'system');
@@ -428,6 +437,8 @@ export function hideLoginOverlay() {
 
 export function hideBootOverlay() {
   updateStoreLoading(100);
+  if (stockNotice) showClerkToast(stockNotice, 9000);
+  stockNotice = null;
   const overlay = document.getElementById('boot-overlay');
   if (overlay) {
     // Restore the stylesheet's fade for the way OUT (showBootOverlay suppresses

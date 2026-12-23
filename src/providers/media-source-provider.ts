@@ -488,7 +488,11 @@ export interface MediaSourceProvider {
     onProgress?: (stage: string) => void,
     /** Library ids this store does NOT carry (#41): skipped at sync, not
      *  fetched-and-hidden — a backend must not pay for shelves nobody sees. */
-    opts?: { excludeLibraryIds?: ReadonlySet<string> }
+    opts?: {
+      excludeLibraryIds?: ReadonlySet<string>;
+      /** A backend that leaves out a library it could not read says so here. */
+      onLibraryMissing?: (name: string, error: string) => void;
+    }
   ): Promise<Library[]>;
   fetchSeriesEpisodes(server: string, session: ProviderSession, seriesId: string): Promise<Episode[]>;
   fetchFirstEpisodeOfSeries(
