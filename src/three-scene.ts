@@ -510,6 +510,7 @@ export class StoreScene {
       this.bootstrapPmremGen = null;
       this.bootstrapRoomEnv = null;
     },
+    onTimeOfDayBaked: (mode) => this.mirrorCubemap.relit(mode),
     onModeLighting: (mode) => this.applyModeLighting(mode),
   });
   // Exterior building roots (masonry, facade, awnings) that are lit by the
@@ -2359,7 +2360,7 @@ export class StoreScene {
     // before the cases are placed (see mirrorCubemap.pending).
     (window as any).debugForceStockedRebake = () => {
       if ([...this.dirtySlots].some(slot => slot.needsInitialMatrixUpdate)) return false;
-      this.mirrorCubemap.settled();
+      this.mirrorCubemap.settled(this.outdoor.outsideMode);
       this.outdoor.rebakeEnvironment(true);
       this.requestRender();
       return true;
