@@ -21,7 +21,7 @@ import { inclusiveTimes, selfTimes } from './entry-profile.mjs';
 
 /** Lower these with every step that removes something; never raise one for a feature.
  * A shopper in the doorway or not makes a difference of one. */
-const CEILING = { programs: 49, textureMB: 105 };
+const CEILING = { programs: 49, textureMB: 75 };
 
 const args = process.argv.slice(2);
 const opt = (key, fallback) => { const i = args.indexOf('--' + key); return i < 0 ? fallback : args[i + 1]; };
