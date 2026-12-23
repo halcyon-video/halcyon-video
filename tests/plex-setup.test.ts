@@ -78,3 +78,22 @@ test('an expired code leads back to where a new one is asked for', async (t) => 
   await setup.setupTerminalInput('ok');
   assert.doesNotMatch(text(), /ABCD/);
 });
+
+test('one lost question to plex.tv does not throw the sign-in away', async (t) => {
+  const wait = await askForCode(t);
+  poll = () => { throw new TypeError('Failed to fetch'); };
+  await wait(4);
+  poll = () => json({}, 503);
+  await wait(4);
+  assert.match(text(), /ABCD/);
+  poll = () => json({ authToken: 'account' });
+  await wait(2);
+  assert.match(text(), /Own box/i);
+});
+
+test('a code plex.tv no longer knows does end it', async (t) => {
+  const wait = await askForCode(t);
+  poll = () => json({}, 404);
+  await wait(2);
+  assert.match(text(), /EXPIRED/i);
+});

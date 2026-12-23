@@ -510,11 +510,14 @@ export async function createPlexPin(): Promise<PlexPin> {
  * One poll. Returns the account token once the person has authorized, null
  * while they haven't. THROWS if the PIN is gone (expired or already consumed),
  * because "keep waiting" and "start over" are different things for the caller.
+ * A question that got lost is the first kind: there are hundreds of them in a
+ * code's lifetime, and one dropped request must not throw the sign-in away.
  */
 export async function pollPlexPin(pinId: number): Promise<string | null> {
   const res = await fetch(`${PLEX_TV}/api/v2/pins/${pinId}`, {
     headers: plexHeaders(),
-  });
+  }).catch(() => null);
+  if (!res || res.status === 429 || res.status >= 500) return null;
   if (res.status === 404) throw new Error('This sign-in code expired — start again.');
   if (!res.ok) throw new Error(`Plex PIN poll failed (HTTP ${res.status})`);
   const pin = JSON.parse(await res.text());
