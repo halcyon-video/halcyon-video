@@ -4,6 +4,7 @@
 // that runs with neither TMDB nor Jellyseerr configured. No network mocks
 // needed -- it reads the committed JSON directly, so these tests read the
 // same file to avoid hardcoding brittle title/id fixtures.
+import * as fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchStreamingMoviesFromSnapshot, getStreamingSnapshotMeta } from '../src/streaming-snapshot.ts';
@@ -29,12 +30,19 @@ async function withStorage(initial: Record<string, string>, fn: () => Promise<vo
   }
 }
 
-test('getStreamingSnapshotMeta: returns provenance, freshness policy, and watch region', () => {
-  const meta = getStreamingSnapshotMeta();
+test('getStreamingSnapshotMeta: returns provenance, freshness policy, and watch region', async () => {
+  const meta = await getStreamingSnapshotMeta();
   assert.equal(meta.watchRegion, 'US');
   assert.equal(meta.provenance, 'tmdb-watch-providers');
   assert.equal(meta.refreshPolicy, 'weekly');
   assert.ok(typeof meta.generatedAt === 'string' && meta.generatedAt.length > 0);
+});
+
+test('the page does not wait for the catalog: nothing in src imports the snapshot statically', () => {
+  for (const file of fs.readdirSync('src', { recursive: true }) as string[]) {
+    if (!file.endsWith('.ts')) continue;
+    assert.doesNotMatch(fs.readFileSync(`src/${file}`, 'utf8'), /^import\s[^(]*streaming-snapshot\.json/m, file);
+  }
 });
 
 test('the committed snapshot has all eight default services with real stock and factual metadata', () => {
