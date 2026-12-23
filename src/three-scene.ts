@@ -3977,8 +3977,10 @@ export class StoreScene {
 
     // A new visit: the outside light moves (and may flip day/night) every time
     // you come back in through the doors, and the entrance chime greets you.
+    const lightBefore = this.getOutsideMode();
     this.outdoor.rerollOutsideLighting();
     this.exterior?.setOutsideMode(this.outdoor.outsideMode);
+    if (this.getOutsideMode() !== lightBefore) refreshStoreCustomers(this);
     this.playDoorChime();
     this.onConsoleLog("[System] Welcome back — returned through the entrance.", "system");
 

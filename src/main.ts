@@ -6,11 +6,11 @@ import { beginMobileEraChoice, finishMobileEraChoice } from './mobile-era-choice
 import { isRequestTitle } from './request-title';
 import { buildSteamControls } from './steam-settings';
 import { buildEsControls, ES_GAMES_BUTTON_ID, hookUpEsGames } from './es-settings';
-import { esConfigured, isEsGame, loadEsGames } from './es-library';
+import { esConfigured, loadEsGames } from './es-library';
 import { loadSteamGames } from './providers/steam-provider';
 import { isExternalGameActive, onExternalGameChange } from './external-game-state.ts';
 import { isStoreForeground, onStoreForegroundChange, setWindowForeground } from './store-foreground';
-import { playSteamGame } from './steam-playback';
+import { rentGame } from './game-rental';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { measureDisplayHz } from './display-hz';
@@ -76,8 +76,7 @@ import {
 } from './jellyseerr';
 import { reportError } from './error-telemetry';
 import { verifySeerrCredentialsLive } from './seerr-service-status';
-import { fetchGames, launchGame, getRommConfig } from './romm';
-import { rentEsGame } from './es-player';
+import { fetchGames, getRommConfig } from './romm';
 import { storeCatalog } from './games-only';
 import { buildStreamingLibraries, resolveEnabledServices, resolveStreamingCheckoutUrl } from './streaming-catalog';
 import { showStreamingHandoff } from './streaming-handoff';
@@ -3015,37 +3014,9 @@ function handleGapDismiss() {
   }
 }
 
-// ─── T18: Renting a game -> launch the emulator ─────────────────────────────
-/**
- * Renting a game: launches configured emulator (Tauri), opens Romm browser player
- * (EmulatorJS), or shows the demo explanatory card when no game server is configured.
- * Plays checkout chime when rental goes through. Never throws.
- */
-async function handleGameLaunch(movie: Movie, startHidden = false, fromCouch = false) {
-  if (storeScene && !fromCouch) rememberPlaybackPosition(storeScene);
-  if (movie.steamAppId) { await playSteamGame(movie, (message) => logToConsole(`[Steam] ${message}`, 'system')); return; }
-  // The visitor's own EmulationStation folder plays in the browser, hosted demo included.
-  if (isEsGame(movie)) { if (await rentEsGame(movie, startHidden, fromCouch) === 'playing') retailAudio.playCheckoutChime(); return; }
-  if (isDemoMode) {
-    openDemoPlaybackOverlay(movie.title, startHidden, 'game', fromCouch);
-    return;
-  }
-  logToConsole(`[System] Renting "${movie.title}" (${movie.platform || 'game'})...`, 'system');
-  const result = await launchGame(movie);
-  if (result === 'launched') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] Launching "${movie.title}" in the emulator...`, 'system');
-  } else if (result === 'webplayer') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] "${movie.title}" is playing in the Romm browser emulator — check the new tab.`, 'system');
-  } else if (result === 'browser') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] "${movie.title}" is ready (no game server configured).`, 'system');
-    openDemoPlaybackOverlay(movie.title, startHidden, 'game', fromCouch);
-  } else {
-    logToConsole(`[System] Couldn't launch "${movie.title}" — check the Romm launch command in settings.`, 'system');
-  }
-}
+/** Renting a game (T18): see src/game-rental.ts. */
+const handleGameLaunch = (movie: Movie, startHidden = false, fromCouch = false) =>
+  rentGame(movie, { scene: () => storeScene, log: (message) => logToConsole(message, 'system') }, startHidden, fromCouch);
 
 // ─── GH #86: streaming-service titles -> hand off to the service ───────────
 /**

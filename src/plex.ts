@@ -758,12 +758,14 @@ function versionsFrom(item: any): MovieVersion[] | undefined {
   const medias: any[] = toArray(item.Media);
   if (medias.length < 2) return undefined;
   return medias
-    .map((m) => {
+    .map((m, mediaIndex) => {
       const part = toArray(m?.Part)[0];
       const w = m?.width ?? 0;
       return {
         itemId: String(item.ratingKey),
-        mediaSourceId: String(m?.id ?? ''),
+        // The transcoder addresses a version by its place in this list, not by
+        // Media.id, so the place is the id. Taken before the sort below.
+        mediaSourceId: String(mediaIndex),
         // A curator-entered edition name beats an inferred quality string —
         // this is what capabilities.namedEditions is about, and Jellyfin has
         // no equivalent field.
@@ -1045,7 +1047,7 @@ export interface PlexHlsOpts {
 function plexTranscodeParams(token: string, itemId: string, sessionId: string, opts?: PlexHlsOpts): URLSearchParams {
   const params = new URLSearchParams({
     path: `/library/metadata/${itemId}`,
-    mediaIndex: '0',
+    mediaIndex: opts?.mediaSourceId || '0', // see versionsFrom
     partIndex: '0',
     protocol: 'hls',
     directPlay: '0',
