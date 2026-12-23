@@ -1,6 +1,6 @@
 import { quickPlayback, rememberPlaybackPosition, restorePlaybackPosition } from './playback-position';
 import { installReelRecorder, refreshReelControls, toggleReelRecording, toggleReelCamera, stopReelRecording, reelRecordingActive } from './reel-recorder';
-import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure } from './store-loading';
+import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure, describeBuildFailure } from './store-loading';
 import { mobileStoreActive } from './mobile-store';
 import { beginMobileEraChoice, finishMobileEraChoice } from './mobile-era-choice';
 import { isRequestTitle } from './request-title';
@@ -124,6 +124,10 @@ import type { StoreScene } from './three-scene';
 import { waitForStartupModel } from './startup-reveal';
 import { InputManager, type InputCallbacks } from './input';
 import { configureFlatInput, flatInputTarget } from './flat/flat-input';
+import { installBrowserBack } from './browser-back';
+import { installContextLossRecovery, contextLossGaveUp, contextLossReloadPending, contextSurvivedBoot } from './context-loss';
+import { installStoreVoice } from './store-voice';
+import { isReturnVisit, resumeVisit } from './return-visit';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
 import { isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
@@ -270,94 +274,6 @@ function refreshStoreCatalog() {
 let staffPicks: StaffPicks = EMPTY_STAFF_PICKS;
 let storeScene: StoreScene | null = null;
 let videoPlayer: VideoPlayer | null = null;
-// WebGL context died during playback; reload when the player closes (issue #70).
-let pendingContextLostReload = false;
-
-// Bounded-retry bookkeeping for a context loss that hits DURING boot/rebuild
-// (storeScene is null the whole time the store is being built — see
-// installContextLossRecovery below). sessionStorage, not a module variable,
-// because the recovery for a boot-time loss IS a reload — the counter has to
-// survive that reload to ever notice a repeating cause. Cleared once a boot
-// actually finishes so an old, fully-recovered loss never eats into a later,
-// unrelated one's budget.
-const BOOT_CONTEXT_LOSS_KEY = 'bb_boot_context_loss_attempts';
-const BOOT_CONTEXT_LOSS_MAX_ATTEMPTS = 3;
-// Set once a boot-time loss exceeds the bound above and this run stops
-// retrying. texturesReadyPromise tracks DECODE, not GPU upload (see its
-// resolution in initializeStoreScene) — image decode keeps running on the CPU
-// even with the GPU context dead and preventDefault()ed, and on the demo's
-// small, browser-cached poster set it can still finish and resolve that
-// promise seconds later. Without this flag that resolution would go on to
-// call hideBootOverlay() anyway, silently swapping the give-up message for a
-// "ready" store that can't actually render anything — the exact blank-canvas
-// failure this fix exists to prevent, just delayed instead of immediate.
-let contextLossGaveUp = false;
-
-/**
- * WebGL context-loss recovery for the store canvas, wired ONCE per canvas
- * (a fresh canvas is born with every `new StoreScene(...)` — cold boot and
- * every settings rebuild alike, see initializeStoreScene). On a 24/7 kiosk
- * the GPU context can be lost (driver reset, GPU hang, VRAM pressure) at any
- * point in the store's life, including the heaviest GPU window there is: the
- * boot/rebuild texture load itself. That window used to have NO listener at
- * all (it was installed only after texturesReadyPromise resolved), so a loss
- * there left a permanently blank, dead canvas with nothing watching it and
- * nothing on screen to explain why (issue #78). Registering here, right
- * after the canvas exists, closes that gap; everything after boot keeps the
- * behaviour issue #70 already established (defer the reload past an active
- * movie), unified into this one handler instead of a second competing one.
- */
-function installContextLossRecovery(canvas: HTMLCanvasElement) {
-  canvas.addEventListener('webglcontextlost', (event) => {
-    if (!canvas.isConnected) return; // a rebuild retired this store (retire-renderer.ts)
-    // Without this, the browser treats the loss as permanent and never fires
-    // webglcontextrestored — reload is the only escape either way, but a
-    // future GPU-side recovery (or three.js's own restore path) needs this
-    // call to even be possible.
-    event.preventDefault();
-
-    if (!storeScene) {
-      // Still booting or rebuilding: texturesReadyPromise hasn't resolved
-      // (storeScene is set only once it has — see initializeStoreScene), so
-      // there is no scene to fall back on and no movie that could be
-      // playing. A transient loss here is worth a couple of automatic
-      // retries, but a DETERMINISTIC cause (a broken video decoder, a GPU
-      // that can't actually run this app) must not turn into an endless
-      // reload loop — bound it and say so on screen instead.
-      const attempts = Number(sessionStorage.getItem(BOOT_CONTEXT_LOSS_KEY) || '0') + 1;
-      sessionStorage.setItem(BOOT_CONTEXT_LOSS_KEY, String(attempts));
-      if (attempts > BOOT_CONTEXT_LOSS_MAX_ATTEMPTS) {
-        contextLossGaveUp = true;
-        showStoreLoadingFailure();
-        logToConsole(
-          `[System] WebGL context lost during startup (attempt ${attempts}) — giving up after ${BOOT_CONTEXT_LOSS_MAX_ATTEMPTS} retries. `
-          + 'Close and reopen Halcyon, or restart this device, to try again.',
-          'system'
-        );
-        return;
-      }
-      logToConsole(`[System] WebGL context lost during startup (attempt ${attempts}/${BOOT_CONTEXT_LOSS_MAX_ATTEMPTS}) — restarting...`, 'system');
-      setTimeout(() => location.reload(), 1000);
-      return;
-    }
-
-    if (ui.isPlaybackActive) {
-      // Don't interrupt the movie — but re-arm the reload so the store
-      // doesn't come back as a permanently dead context when playback
-      // ends (the player's onClose checks this flag). Issue #70.
-      pendingContextLostReload = true;
-      logToConsole('[System] WebGL context lost during playback — reload deferred to playback end.', 'system');
-      return;
-    }
-    logToConsole('[System] WebGL context lost — restarting front-end...', 'system');
-    setTimeout(() => location.reload(), 1000);
-  });
-
-  canvas.addEventListener('webglcontextrestored', () => {
-    logToConsole('[System] WebGL context restored.', 'system');
-  });
-}
-
 /**
  * Fetch Jellyseerr's coming-soon titles without ever letting a failure there
  * block Jellyfin login/sync -- the feature is purely additive.
@@ -2573,11 +2489,11 @@ async function initializeStoreScene(preservePosterCache = false) {
     // batched and offscreen shelves culled without paging away departments.
     const plannedTitles = storeLibraries.reduce((sum, lib) => sum + lib.movies.length, 0) + storeGameMovies.length;
     logToConsole(`[System] Planning the store floor for ${plannedTitles} title(s)...`, 'system');
-    contextLossGaveUp = false;
     const scene = new StoreScene(canvasContainer, storeLibraries, logToConsole, jfUrl, jfToken, storeComingSoon.slice(0, 100), storeDiscovery.slice(0, 100), storeGameMovies, staffPicks, { libraries: storeLibraries, games: storeGameMovies });
     // ready includes asynchronous stock construction. A context can die during
     // that heavy startup work, so recovery must already be listening.
-    installContextLossRecovery(scene.renderer.domElement);
+    installContextLossRecovery(scene.renderer.domElement, { hasStore: () => !!storeScene, isPlaying: () => ui.isPlaybackActive,
+      showLoadingScreen: showBootOverlay, log: message => logToConsole(message, 'system') });
     try { await scene.ready; } catch (error) { scene.destroy(); throw error; }
     updateStoreLoading(85, 'Preparing the entrance');
     armQualityBackstop();
@@ -2780,11 +2696,11 @@ async function initializeStoreScene(preservePosterCache = false) {
       document.getElementById('boot-overlay')?.classList.add('preparing-models');
       await paintStoreLoading(92, 'Finishing the counter');
       await waitForStartupModel(scene.entrance?.whenCounterModelReady());
-      if (contextLossGaveUp || scene.renderer.getContext().isContextLost()) {
+      if (contextLossGaveUp() || scene.renderer.getContext().isContextLost()) {
         document.getElementById('boot-overlay')?.classList.remove('preparing-models');
         // A lost context cannot be a successful boot or clear the retry count.
         // A boot-time context loss may already have exhausted its retries and put the
-        // give-up message on screen (see installContextLossRecovery) — decode
+        // give-up message on screen (see context-loss.ts) — decode
         // finishing later doesn't change that the GPU context is still dead,
         // so don't swap that message for a "ready" reveal nothing can render.
         logToConsole('[System] Graphics context unavailable at startup completion — keeping recovery visible.', 'system');
@@ -2799,7 +2715,7 @@ async function initializeStoreScene(preservePosterCache = false) {
       // without a context loss (or recovered from one) — a fully separate,
       // later loss shouldn't inherit whatever was left of this run's retry
       // budget. See installContextLossRecovery.
-      sessionStorage.removeItem(BOOT_CONTEXT_LOSS_KEY);
+      contextSurvivedBoot();
       // There is a canvas to capture again, so any "can never host" this store
       // reported earlier (2.5D, a renderer that threw) has stopped being true —
       // without this, switching a kiosk to 2D and back would leave Remote Play
@@ -2839,6 +2755,7 @@ async function initializeStoreScene(preservePosterCache = false) {
 
       logToConsole((isPublicDemo || mobileStoreActive()) ? '[System] Store ready. Artwork continues loading.' : '[System] All textures loaded. Store ready.', 'system');
       initSharedPlace(scene, isSetupPending(), () => storeScene, () => ui.isLoginOpen || textEntryHasFocus(), showClerkToast);
+      resumeVisit(scene);
       // Opening day (#41): dock the counter CRT's NEW STORE SETUP before the
       // overlay drops, so the player wakes already at the terminal.
       maybeOpenSetupTerminal();
@@ -2879,7 +2796,11 @@ async function initializeStoreScene(preservePosterCache = false) {
     if (isRemoteInstance()) {
       reportRemoteFatal(`The store server couldn’t start its 3D renderer: ${err?.message || err}`);
     }
-    hideBootOverlay();
+    // Lowering the boot screen here left the visitor an empty page.
+    const failure = describeBuildFailure(err);
+    showBootOverlay();
+    showStoreLoadingFailure(failure.message, failure.retry ? undefined
+      : { label: 'OPEN THE 2D STORE', run: () => { setSetting('bb_render_mode', 'flat'); location.reload(); } });
   }
 }
 
@@ -3639,7 +3560,7 @@ async function openPlayback(movie: Movie, overrideItemId?: string, overridePath?
     },
     onClose: (positionTicks, endedNaturally) => {
       ui.isPlaybackActive = false;
-      if (pendingContextLostReload) {
+      if (contextLossReloadPending()) {
         // The WebGL context died while the movie played; the store behind the
         // player is a dead canvas. Report the stop, then take the reload we
         // deferred instead of "resuming" a frozen scene. Issue #70.
@@ -4339,6 +4260,8 @@ async function main() {
   // but a touch-primary device. See src/store-touch.ts for why this calls
   // `inputCallbacks` directly rather than synthesizing key events.
   installStoreTouchControls(inputCallbacks, () => inputManager.poke(), () => storeScene);
+  if (!isTauri && !isRemoteInstance()) installBrowserBack(ui, () => storeScene, () => inputCallbacks.onToggleWalkAround?.());
+  installStoreVoice(() => storeScene);
 
   // Remote Play: stream the store to /remote.html viewers when the option is
   // on (Connection settings, or ?remote=1). The getter tracks storeScene
@@ -4545,7 +4468,7 @@ async function main() {
   // shelves as an unconfigured one. One short request, capped at 4s, and every
   // failure mode — static host, Tauri, no operator config — resolves to "none"
   // rather than throwing, so this can't hold up a boot it doesn't apply to.
-  if (!isRemoteInstance() && mobileStoreActive()) beginMobileEraChoice();
+  if (!isRemoteInstance() && mobileStoreActive() && !isReturnVisit()) beginMobileEraChoice();
   await loadOperatorDefaults();
 
   // Check saved credentials and try connection in background (demo mode

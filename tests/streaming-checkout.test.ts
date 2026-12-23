@@ -741,7 +741,7 @@ test('service taps require the printed row width in a cropped back panel', () =>
   const ctx: any = {save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){},fillText(){}};
   drawStreamingChoiceOverlays(ctx, {imgW: 1024, imgH: 683, back: [.1,.05,.6,.95],
     window: {x: 160, y: 140, width: 300, bottom: 389}}, movie);
-  const y = 1 - (250 / 683 - .05) / .9;
+  const y = 1 - (300 / 683 - .05) / .9;
   for (const x of [0, (159 / 1024 - .1) / .5, (461 / 1024 - .1) / .5, 1]) {
     assert.equal(handleStreamingBackTap(scene, {x, y} as any), false);
     assert.equal(getStreamingChoiceState(scene)?.selectedIndex, 0);

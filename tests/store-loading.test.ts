@@ -7,7 +7,7 @@ function rig() {
  const element=(id:string)=>{ if(!elements.has(id))elements.set(id,{style:{},attributes:{},textContent:'',classList:{contains:()=>true},setAttribute(k:string,v:string){this.attributes[k]=v},removeAttribute(k:string){delete this.attributes[k]}});return elements.get(id)};
  const paint={fillStyle:'',fillRect(){}};
  element('store-loading-fill').getContext=()=>paint;
- const window:any={};let tick:Function=()=>{};
+ const window:any={addEventListener(){}};let tick:Function=()=>{};
  const document={getElementById:element,currentScript:{src:'https://example.test/store/loading-screen.js'},querySelectorAll:()=>[{src:'https://example.test/store/main.js'}]};
  const context={window,document,URL,Set,Number,Math,performance:{getEntriesByType:()=>[]},PerformanceObserver:class{observe(){}disconnect(){}},MutationObserver:class{observe(){}},setTimeout:(fn:Function)=>{tick=fn;return 1},clearTimeout:()=>{}};
  runInNewContext(readFileSync(new URL('../public/loading-screen.js',import.meta.url),'utf8'),context);
@@ -22,7 +22,7 @@ test('loading reports actual monotonic work, preserves early downloads, resets a
  assert.equal(r.element('store-loading-percent').textContent,'0%');
 });
 test('failed graphics stay visible even if background work completes',()=>{
- const r=rig();r.ui.fail();r.ui.update(100,'Done');assert.equal(r.element('store-loading-label').attributes.role,'alert');assert.match(r.element('store-loading-label').textContent,/Unable/);
+ const r=rig();r.ui.fail();r.ui.update(100,'Done');assert.equal(r.element('store-loading-retry').hidden,false,'there is a way out');assert.equal(r.element('store-loading-label').attributes.role,'alert');assert.match(r.element('store-loading-label').textContent,/Unable/);
 });
 test('slideshow waits for image load, uses subpath-safe assets and changes tips',()=>{
  const r=rig();r.next();const back=r.element('store-loading-view-b');assert.equal(back.src,'https://example.test/store/loading/store-shelves.webp');assert.notEqual(back.style.opacity,'1');back.onload();assert.equal(back.style.opacity,'1');assert.match(r.element('store-loading-tip').textContent,/self-host/);

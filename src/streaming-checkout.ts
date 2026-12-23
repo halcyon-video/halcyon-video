@@ -145,6 +145,7 @@ export function startStreamingServiceChoice(scene: StoreScene, movie: Movie): bo
   try { retailAudio.playBoxFlip(); } catch {}
   scene.onConsoleLog(`[System] Checkout: select a streaming service for "${movie.title}".`, 'system');
   scene.updateBackCoverHighlight?.();
+  scene.onModeChange?.(scene.mode); // the line under the case now talks about services
   scene.requestRender();
   return true;
 }
@@ -288,9 +289,9 @@ export function drawStreamingChoiceOverlays(
   }
 
   // Header: CHECKOUT — SELECT SERVICE
-  const headerSize = L.card ? 22 : 14;
+  const headerSize = L.card ? 22 : L.window ? 18 : 14;
   ctx.font = `bold ${headerSize}px Arial, sans-serif`;
-  ctx.fillText('CHECKOUT — SELECT SERVICE', wx, y);
+  ctx.fillText('CHECKOUT — SELECT SERVICE', wx, y, wMax);
   y += headerSize + 12;
 
   // Divider line
@@ -304,15 +305,18 @@ export function drawStreamingChoiceOverlays(
 
   // Service options list (plain black text only)
   const rows: RowRegion[] = [];
-  const rowH = L.window ? Math.min(28, (L.window.bottom - y - 24) / Math.max(1, services.length)) : L.card ? 44 : 28;
+  // A held case is about 520 CSS px tall on a phone, so 56 units is a finger's
+  // width. The rows share whatever the label window has left.
+  const rowH = L.window ? Math.min(56, (L.window.bottom - y - 24) / Math.max(1, services.length)) : L.card ? 44 : 28;
   for (let i = 0; i < services.length; i++) {
     const isSelected = i === selectedIdx;
     const prefix = isSelected ? '▶  ' : '   ';
     const text = `${prefix}${services[i].name}`;
 
-    ctx.font = L.card ? `${isSelected ? 'bold ' : ''}26px Arial, sans-serif`
+    const windowSize = Math.round(Math.min(26, Math.max(15, rowH * 0.62)));
+    ctx.font = L.window ? `${isSelected ? 'bold ' : ''}${windowSize}px Arial, sans-serif` : L.card ? `${isSelected ? 'bold ' : ''}26px Arial, sans-serif`
       : isSelected ? `bold 16px Arial, sans-serif` : `15px Arial, sans-serif`;
-    ctx.fillText(text, wx, y + 4, wMax);
+    ctx.fillText(text, wx, L.window ? y + (rowH - windowSize) / 2 : y + 4, wMax);
 
     const canvasH = L.imgH ?? 768;
     const canvasW = L.imgW ?? 480;
