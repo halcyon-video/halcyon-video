@@ -1,5 +1,6 @@
 import { setChangedShelfMatrix } from './shelf-instance-matrix';
 import { releaseUploadRenderer } from './poster-textures';
+import { retireRenderer } from './retire-renderer';
 import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, updateMobileRoomLighting } from './mobile-room-lighting';
@@ -509,6 +510,7 @@ export class StoreScene {
       this.bootstrapPmremGen = null;
       this.bootstrapRoomEnv = null;
     },
+    onTimeOfDayBaked: (mode) => this.mirrorCubemap.relit(mode),
     onModeLighting: (mode) => this.applyModeLighting(mode),
   });
   // Exterior building roots (masonry, facade, awnings) that are lit by the
@@ -2358,7 +2360,7 @@ export class StoreScene {
     // before the cases are placed (see mirrorCubemap.pending).
     (window as any).debugForceStockedRebake = () => {
       if ([...this.dirtySlots].some(slot => slot.needsInitialMatrixUpdate)) return false;
-      this.mirrorCubemap.settled();
+      this.mirrorCubemap.settled(this.outdoor.outsideMode);
       this.outdoor.rebakeEnvironment(true);
       this.requestRender();
       return true;
@@ -5475,7 +5477,7 @@ export class StoreScene {
     this.ambientTvs?.pause();
   }
 
-  public resumeAmbientTvs(): void { if (!isStoreForeground()) return;
+  public resumeAmbientTvs(): void { if (!isStoreForeground() || this.backRoom) return; // home for the lockout: the store sleeps
     this.ambientTvs?.resume();
   }
 
@@ -5927,8 +5929,7 @@ export class StoreScene {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
       this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
       this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
+      retireRenderer(this.renderer);
     }
     if (this.chimeCtx) {
       this.chimeCtx.close().catch(() => {});

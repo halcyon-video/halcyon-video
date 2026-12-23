@@ -160,7 +160,7 @@ export class CarriedTapes {
     this._capacity = Math.max(1, Math.min(MAX_CARRY_CAPACITY, capacity));
   }
 
-  /** Bare item ids — for slot lookups and anything server-facing. */
+  /** Bare item ids, for slot lookups and anything server-facing. */
   ids(): string[] {
     return this.entries.map((e) => e.movie.id);
   }
@@ -183,9 +183,10 @@ export class CarriedTapes {
     return this.entries.length ? this.entries[this.entries.length - 1].slotKey : null;
   }
 
-  canTake(movieId: string): TakeVerdict {
+  canTake(movie: Movie): TakeVerdict {
     if (this.entries.length >= this.capacity) return 'full';
-    if (this.entries.some((e) => e.movie.id === movieId)) return 'duplicate';
+    const id = carryIdFor(movie);
+    if (this.entries.some((e) => carryIdFor(e.movie) === id)) return 'duplicate';
     return 'ok';
   }
 
@@ -215,7 +216,7 @@ export class CarriedTapes {
    * appears directly in the stack. Returns the verdict — only 'ok' takes.
    */
   take(movie: Movie, slotKey: string | null, startPose: CarryPose | null, now: number): TakeVerdict {
-    const verdict = this.canTake(movie.id);
+    const verdict = this.canTake(movie);
     if (verdict !== 'ok') return verdict;
 
     const mesh = new THREE.Mesh(this.caseGeometry(movie), []);
@@ -343,7 +344,7 @@ export class CarriedTapes {
       bagPhaseStart: bagStart,
       completeAt: lastBagLand + 550,
       completed: false,
-      ids: this.ids(),
+      ids: this.carryIds(),
     };
     // Bag flights are armed as the counter flights complete (see update()) so
     // each case's `from` is its actual counter resting pose. Store the shared
@@ -621,7 +622,7 @@ export class CarriedTapes {
   private persist(): void {
     if (typeof localStorage === 'undefined') return;
     try {
-      localStorage.setItem(CARRY_STORAGE_KEY, JSON.stringify(this.ids()));
+      localStorage.setItem(CARRY_STORAGE_KEY, JSON.stringify(this.carryIds()));
     } catch {
       // Storage full/unavailable — carrying still works, it just won't survive a reload.
     }

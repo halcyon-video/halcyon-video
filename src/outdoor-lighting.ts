@@ -51,6 +51,9 @@ export interface OutdoorLightingDeps {
   // After a re-bake the per-library reflection probes (case-material env maps)
   // were captured under stale lighting — the scene recaptures and re-applies.
   onEnvironmentRebaked: (captureProbes?: boolean) => void;
+  // The sliced bake for a new time of day has landed. The reflections captured
+  // under the old light are the scene's to renew, in its own idle slices.
+  onTimeOfDayBaked?: (mode: OutsideMode) => void;
   // Per-mode interior light retune (e.g. troffer key spots carry the floor at
   // night). Called from updateSkybox BEFORE the re-bake, so the change is
   // folded into the captured environment too.
@@ -632,7 +635,9 @@ export class OutdoorLightingRig {
       do { await yieldForPrograms(controller.signal); }
       while (this.deps.isInteractionActive() || performance.now() - getLastUserActivity() < 2500);
     };
-    void this.rebakeEnvironmentInSlices(wait, controller.signal).catch(error => {
+    void this.rebakeEnvironmentInSlices(wait, controller.signal).then(() => {
+      if (!controller.signal.aborted) this.deps.onTimeOfDayBaked?.(this.outsideMode);
+    }).catch(error => {
       if (!controller.signal.aborted && !this.disposed) console.warn('Exterior lighting refresh failed:', error);
     });
   }
