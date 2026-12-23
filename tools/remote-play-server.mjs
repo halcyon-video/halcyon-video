@@ -26,6 +26,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as crypto from "node:crypto";
 import { execSync, spawn } from "node:child_process";
+import { logText } from "./server-log.mjs";
 
 const MAX_BODY = 256 * 1024; // an SDP runs ~10-20KB
 const MAX_SEED = 16 * 1024 * 1024; // settings include uploaded cover wraps, ~2MB each
@@ -359,11 +360,11 @@ export function remotePlayPlugin() {
       const page = await browser.newPage();
       page.on("console", (msg) => {
         if (msg.type() === "error") {
-          console.error(`[remote-play-instance:${id}] ${msg.text()}`);
+          console.error(logText(`[remote-play-instance:${id}] ${msg.text()}`));
         }
       });
       page.on("pageerror", (err) => {
-        console.error(`[remote-play-instance:${id}] Uncaught page error: ${err?.message || err}`);
+        console.error(logText(`[remote-play-instance:${id}] Uncaught page error: ${err?.message || err}`));
       });
       // Preflight, on the blank page before the store loads: a browser with no
       // WebGL2 can never build the 3D scene, so this instance would boot to

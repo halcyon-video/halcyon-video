@@ -27,6 +27,9 @@ import {
 // @ts-expect-error plain-js server middleware
 import { integrationProxyPlugin, localEndpointGuardPlugin } from "./tools/integration-proxy.mjs";
 
+// @ts-expect-error plain-js server middleware
+import { clientErrorRelayPlugin } from "./tools/server-log.mjs";
+
 // @ts-expect-error plain-js server helper
 import { configuredHostNames } from "./tools/allowed-hosts.mjs";
 
@@ -522,57 +525,6 @@ function hostGuardPlugin() {
     name: "halcyon-host-guard",
     configureServer: attach(false),
     configurePreviewServer: attach(true),
-  };
-}
-
-// Endpoint POST /__log: receives client runtime crashes, unhandled rejections,
-// and misconfiguration reports from src/error-telemetry.ts, outputting them
-// directly to the server terminal / Docker logs.
-function clientErrorRelayPlugin() {
-  const handler = (req: any, res: any, next: any) => {
-    if (req.method !== "POST" || req.url !== "/__log") {
-      next();
-      return;
-    }
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (c: any) => {
-      total += c.length;
-      if (total <= 64 * 1024) chunks.push(c);
-    });
-    req.on("end", () => {
-      try {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-        const level = body.level === "warn" ? "WARN" : body.level === "info" ? "INFO" : "ERROR";
-        const message = String(body.message || "(no message)");
-        const source = body.source ? ` [${body.source}]` : "";
-        const details = body.details ? ` | ${typeof body.details === "string" ? body.details : JSON.stringify(body.details)}` : "";
-        const line = `[client${source}] ${level}: ${message}${details}`;
-        if (level === "ERROR") {
-          console.error(line);
-        } else if (level === "WARN") {
-          console.warn(line);
-        } else {
-          console.log(line);
-        }
-        res.statusCode = 200;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: true }));
-      } catch (err) {
-        res.statusCode = 400;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ error: String(err) }));
-      }
-    });
-  };
-  return {
-    name: "client-error-relay",
-    configureServer(server: any) {
-      server.middlewares.use(handler);
-    },
-    configurePreviewServer(server: any) {
-      server.middlewares.use(handler);
-    },
   };
 }
 
