@@ -5475,7 +5475,7 @@ export class StoreScene {
     this.ambientTvs?.pause();
   }
 
-  public resumeAmbientTvs(): void { if (!isStoreForeground()) return;
+  public resumeAmbientTvs(): void { if (!isStoreForeground() || this.backRoom) return; // home for the lockout: the store sleeps
     this.ambientTvs?.resume();
   }
 

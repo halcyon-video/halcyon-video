@@ -914,7 +914,7 @@ export class AmbientTvs implements StoreFixture {
   // that a real frame size is known, and let it run.
   private startPlayback(video: HTMLVideoElement): void {
     this.refitVideoCrop?.();
-    if (!isStoreForeground()) return;
+    if (this.held || !isStoreForeground()) return; // resume() plays what arrived meanwhile
     video.play().catch(() => {});
   }
 
@@ -1459,7 +1459,7 @@ export class AmbientTvs implements StoreFixture {
       if (isStoreForeground()) this.audioCtx?.resume().catch(() => {});
       if (this.video) {
         this.video.muted = false;
-        if (this.video.paused) this.video.play().catch(() => {});
+        if (this.video.paused && !this.held) this.video.play().catch(() => {});
       }
     };
     this.gestureUnlock = unlock;
@@ -1617,7 +1617,7 @@ export class AmbientTvs implements StoreFixture {
       if (isStoreForeground()) this.audioCtx?.resume().catch(() => {});
       if (this.video) {
         this.video.muted = false;
-        if (this.video.paused) this.video.play().catch(() => {});
+        if (this.video.paused && !this.held) this.video.play().catch(() => {});
       }
     };
     this.gestureUnlock = unlock;
@@ -1888,7 +1888,12 @@ export class AmbientTvs implements StoreFixture {
     return true;
   }
 
+  // Paused by the store. A stream can resolve long after pause() ran, so the
+  // wish is remembered rather than only applied to the element of that moment.
+  private held = false;
+
   pause(): void {
+    this.held = true;
     for (const feed of this.feeds) feed.pause();
     if (isExternalGameActive()) { this.hls?.stopLoad(); this.clearStreamWatchdog(); this.clearLivenessWatchdog(); }
     this.video?.pause();
@@ -1904,6 +1909,7 @@ export class AmbientTvs implements StoreFixture {
 
   resume(): void {
     if (!isStoreForeground()) return;
+    this.held = false;
     for (const feed of this.feeds) feed.resume();
     this.hls?.startLoad();
     this.video?.play().catch(() => {});
