@@ -11,7 +11,7 @@ final class RemoteSessionTests: XCTestCase {
         let session = RemoteSession(makeSignaling: { _ in store.client() })
         let defaults = UserDefaults(suiteName: "RemoteSessionTests")!
         defaults.removePersistentDomain(forName: "RemoteSessionTests")
-        session.connect(to: StubStore.origin, settings: StoreSettings(defaults: defaults))
+        session.connect(to: store.origin, settings: StoreSettings(defaults: defaults))
         return session
     }
 

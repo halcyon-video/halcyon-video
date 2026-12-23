@@ -6,8 +6,16 @@ import Foundation
 /// memory. No socket is opened, so no port and no permission is needed.
 final class StubStore: @unchecked Sendable {
 
-    /// The one the URL protocol answers for. Tests run one at a time.
-    nonisolated(unsafe) static var current: StubStore?
+    /// Every store has an address of its own. A session says goodbye after it has
+    /// stopped, and on a shared address that would reach the next test's store.
+    let origin = URL(string: "http://store-\(UUID().uuidString.lowercased()).invalid:1420")!
+
+    private static let directoryLock = NSLock()
+    nonisolated(unsafe) private static var directory: [String: StubStore] = [:]
+
+    fileprivate static func at(_ url: URL) -> StubStore? {
+        directoryLock.withLock { directory[url.host ?? ""] }
+    }
 
     private let lock = NSLock()
     private var outbox: [[String: Any]] = []
@@ -23,13 +31,11 @@ final class StubStore: @unchecked Sendable {
     ) {
         self.status = status
         self.instance = instance
-        Self.current = self
+        Self.directoryLock.withLock { Self.directory[origin.host ?? ""] = self }
     }
 
-    static let origin = URL(string: "http://store.invalid:1420")!
-
     func client() -> SignalingClient {
-        SignalingClient(base: Self.origin, protocolClasses: [StubStoreProtocol.self])
+        SignalingClient(base: origin, protocolClasses: [StubStoreProtocol.self])
     }
 
     /// Put a message in the client's mailbox, for its next poll.
@@ -78,7 +84,7 @@ final class StubStoreProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private func finish(_ path: String, _ body: Data) {
-        guard let store = StubStore.current, let url = request.url else { return }
+        guard let url = request.url, let store = StubStore.at(url) else { return }
         let (code, json) = store.answer(path, body)
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
