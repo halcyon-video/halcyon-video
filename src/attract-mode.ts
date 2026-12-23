@@ -273,6 +273,10 @@ export function startAttractTour(force = false): boolean {
   if (active || !s) return false;
   if (!force && (runtimeProgramsPreparing(s) || s.reflectionInteractionActive)) return false;
   if (!force && initialMirrorCapturePending(localStorage.getItem('bb_reflections'), liveMirrorsAllowed(s), s.mirrorCubemap)) return false;
+  // Reading the back of a case, or an address card, looks exactly like being idle.
+  if (!force && (s.mode === 'inspect' || document.querySelector('dialog[open]'))) return false;
+  // Someone who asked their device for less motion gets no unasked-for flight.
+  if (!force && forced !== true && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
   if (s.mode === 'backroom' || s.mode === 'checkout' || s.mode === 'person-endcap' || hasReachableFocusedControl()) return false;
   legs = buildTour(s);
   totalMs = legs.reduce((sum, l) => sum + l.ms + l.holdMs, 0);
