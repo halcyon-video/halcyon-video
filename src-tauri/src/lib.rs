@@ -375,7 +375,7 @@ fn romm_request(
 }
 
 // T18: launch an emulator for a rented game. The command `template` is
-// tokenized on whitespace into an argv array (program + args); the literal
+// split into an argv array (program + args, see command_words); the literal
 // token `{path}` is replaced by the rom `path` as a SINGLE argv element, and
 // any `{path}` embedded in a larger token has the path substituted in place.
 // Because we spawn with an argument array (never a shell string), an untrusted
@@ -454,9 +454,30 @@ fn is_allowed_emulator(program: &str) -> bool {
     ALLOWLIST.contains(&clean_name.as_str())
 }
 
+/// The words of a command: split at spaces, except inside double quotes. No
+/// shell reads it, so nothing else in it has a meaning.
+fn command_words(template: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    for c in template.chars() {
+        if c == '"' {
+            quoted = !quoted;
+            word.get_or_insert_with(String::new);
+        } else if c.is_whitespace() && !quoted {
+            words.extend(word.take());
+        } else {
+            word.get_or_insert_with(String::new).push(c);
+        }
+    }
+    if quoted { return Err("The launch command has a quotation mark that is never closed.".to_string()); }
+    words.extend(word);
+    Ok(words)
+}
+
 #[tauri::command]
 fn launch_game(template: String, path: String) -> Result<String, String> {
-    let tokens: Vec<String> = template.split_whitespace().map(|s| s.to_string()).collect();
+    let tokens = command_words(&template)?;
     if tokens.is_empty() {
         return Err("Empty launch command template.".to_string());
     }
@@ -639,6 +660,33 @@ mod tests {
                 tauri::ipc::InvokeResponse::Err(error) => panic!("{command}: {error:?}"),
             }
         }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_emulator_in_a_folder_with_a_space_starts() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("halcyon games {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (program, seen) = (dir.join("retroarch"), dir.join("seen"));
+        std::fs::write(&program, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.new'\nmv '{0}.new' '{0}'\n", seen.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = launch_game(format!("\"{}\" -L \"{}/a core.so\" {{path}}", program.display(), dir.display()), "/roms/A \"Game\".sfc".into());
+        for _ in 0..100 { if seen.exists() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        let arguments = std::fs::read_to_string(&seen);
+        std::fs::remove_dir_all(&dir).unwrap();
+        started.unwrap();
+        assert_eq!(arguments.unwrap(), format!("-L\n{}/a core.so\n/roms/A \"Game\".sfc\n", dir.display()));
+    }
+
+    #[test]
+    fn a_command_is_split_at_spaces_outside_quotes() {
+        let split = |template: &str| command_words(template).unwrap();
+        assert_eq!(split("  retroarch -L  /cores/snes.so {path} "), ["retroarch", "-L", "/cores/snes.so", "{path}"]);
+        assert_eq!(split(r#""C:\Program Files\RetroArch\retroarch.exe" "{path}""#), [r"C:\Program Files\RetroArch\retroarch.exe", "{path}"]);
+        assert_eq!(split(r#"mame --rom="{path}" """#), ["mame", "--rom={path}", ""]);
+        assert!(split("   ").is_empty());
+        assert!(command_words(r#""/opt/my games/retroarch {path}"#).is_err());
     }
 
     #[test]
