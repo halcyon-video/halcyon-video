@@ -72,6 +72,9 @@ export function buildWindowBays(
       clearcoatNormalScale: new THREE.Vector2(0.1, 0.1),
     }),
     side: THREE.DoubleSide,
+    // Each wing is one flat sheet, so no pixel ever shows both of its faces.
+    // Three's separate back and front passes would only draw it twice.
+    forceSinglePass: true,
   });
   // Constant effective reflection strength across day/night display gains
   // (1.2 x the day gain 1.3) — see StoreScene.applyExteriorEnvClamp.

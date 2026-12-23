@@ -183,7 +183,8 @@ function imageMean(image: unknown): THREE.Color {
   const mean = new THREE.Color(1, 1, 1);
   if (!image || typeof document === 'undefined') return mean;
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16;
-  const ctx = canvas.getContext('2d');
+  // Read back at once: a GPU-backed canvas would wait behind the store's shaders.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return mean;
   ctx.drawImage(image as CanvasImageSource, 0, 0, 16, 16);
   const px = ctx.getImageData(0, 0, 16, 16).data; let r = 0, g = 0, b = 0;

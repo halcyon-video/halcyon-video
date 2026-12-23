@@ -295,6 +295,8 @@ function updateTextureArrayLayerImpl(
   const properties = renderer.properties.get(arrayTexture) as any;
   let webglTexture = properties ? properties.__webglTexture : null;
   if (!webglTexture) {
+    // Never uploaded yet (see allocBank): name this layer as one with pixels.
+    if (arrayTexture.layerUpdates.size) arrayTexture.addLayerUpdate(layerIndex);
     renderer.initTexture(arrayTexture);
     webglTexture = properties ? properties.__webglTexture : null;
     if (properties) {
@@ -463,6 +465,8 @@ function updateAtlasTileImpl(
   const properties = renderer.properties.get(arrayTexture) as any;
   let webglTexture = properties ? properties.__webglTexture : null;
   if (!webglTexture) {
+    // Never uploaded yet (see allocBank): name this layer as one with pixels.
+    if (arrayTexture.layerUpdates.size) arrayTexture.addLayerUpdate(layerIndex);
     renderer.initTexture(arrayTexture);
     webglTexture = properties ? properties.__webglTexture : null;
     if (properties) {
@@ -837,6 +841,11 @@ class TextureArrayManager {
         tex.generateMipmaps = false;
       }
       tex.version = 1;
+      // A new array is all zeroes, and so is new GPU storage. With any layer
+      // named here three's first upload sends only the named ones instead of
+      // the whole backing store (140 MB for the hosted shelves), then clears
+      // the list: a scene rebuild, whose layers hold covers, still sends all.
+      tex.addLayerUpdate(0);
       return tex;
     };
     // High-res covers indices [0, bankSize), one layer per title. Only as

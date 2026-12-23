@@ -794,6 +794,33 @@ export function buildClerkSkeletons(): CellSkeleton[] {
   return out;
 }
 
+/** Scratch surfaces one figure is painted on, reused from cell to cell. */
+function cellPainter(): (dir: Dir, anim: AnimKey, frame: number, target: Ctx, ox: number, oy: number) => void {
+  const cell = document.createElement('canvas');
+  cell.width = CELL_W; cell.height = CELL_H;
+  const cctx = cell.getContext('2d')!;
+  const sil = document.createElement('canvas');
+  sil.width = CELL_W; sil.height = CELL_H;
+  const sctx = sil.getContext('2d')!;
+
+  return (dir, anim, frame, target, ox, oy) => {
+    cctx.clearRect(0, 0, CELL_W, CELL_H);
+    drawFigure(cctx, dir, poseFor(anim, frame));
+    applyLighting(cctx);
+
+    // silhouette → dark outline stamped under the figure
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.clearRect(0, 0, CELL_W, CELL_H);
+    sctx.drawImage(cell, 0, 0);
+    sctx.globalCompositeOperation = 'source-in';
+    sctx.fillStyle = PAL.outline;
+    sctx.fillRect(0, 0, CELL_W, CELL_H);
+
+    for (const [dx, dy] of OUTLINE_OFFS) target.drawImage(sil, ox + dx, oy + dy);
+    target.drawImage(cell, ox, oy);
+  };
+}
+
 /**
  * Build the full 5-direction × 14-frame sprite atlas. Pure canvas — the caller
  * wraps it in a THREE.CanvasTexture.
@@ -804,35 +831,34 @@ export function buildClerkAtlasCanvas(): HTMLCanvasElement {
   atlas.width = CELL_W * ATLAS_COLS;
   atlas.height = CELL_H * ATLAS_ROWS;
   const actx = atlas.getContext('2d')!;
-
-  const cell = document.createElement('canvas');
-  cell.width = CELL_W; cell.height = CELL_H;
-  const cctx = cell.getContext('2d')!;
-  const sil = document.createElement('canvas');
-  sil.width = CELL_W; sil.height = CELL_H;
-  const sctx = sil.getContext('2d')!;
-
+  const paint = cellPainter();
   DIRS.forEach((dirKey, row) => {
     for (const anim of ANIM_ORDER) {
       for (let f = 0; f < ANIM_DEF[anim].frames; f++) {
-        cctx.clearRect(0, 0, CELL_W, CELL_H);
-        drawFigure(cctx, dirKey, poseFor(anim, f));
-        applyLighting(cctx);
-
-        // silhouette → dark outline stamped under the figure
-        sctx.globalCompositeOperation = 'source-over';
-        sctx.clearRect(0, 0, CELL_W, CELL_H);
-        sctx.drawImage(cell, 0, 0);
-        sctx.globalCompositeOperation = 'source-in';
-        sctx.fillStyle = PAL.outline;
-        sctx.fillRect(0, 0, CELL_W, CELL_H);
-
-        const ox = (ANIM_COL[anim] + f) * CELL_W, oy = row * CELL_H;
-        for (const [dx, dy] of OUTLINE_OFFS) actx.drawImage(sil, ox + dx, oy + dy);
-        actx.drawImage(cell, ox, oy);
+        paint(dirKey, anim, f, actx, (ANIM_COL[anim] + f) * CELL_W, row * CELL_H);
       }
     }
   });
-
   return atlas;
+}
+
+/**
+ * The same figures one at a time, for the seconds before the rendered sheet
+ * arrives (or for good, if it never does). Painting all eighty held every
+ * visitor at the door for a sheet that is normally replaced before she is
+ * seen; a pose nobody looks at is now never painted. The livery is taken once,
+ * so a settings rebuild cannot recolour an outgoing clerk half way.
+ */
+export function clerkCellPainter(): (dirIdx: number, anim: AnimKey, frame: number) => HTMLCanvasElement {
+  applyClerkLivery();
+  const palette = { ...PAL };
+  let paint: ReturnType<typeof cellPainter> | null = null;
+  return (dirIdx, anim, frame) => {
+    Object.assign(PAL, palette);
+    const canvas = document.createElement('canvas');
+    canvas.width = CELL_W; canvas.height = CELL_H;
+    paint ??= cellPainter();
+    paint(DIRS[dirIdx], anim, frame, canvas.getContext('2d')!, 0, 0);
+    return canvas;
+  };
 }

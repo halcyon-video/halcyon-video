@@ -12,8 +12,11 @@
 import * as THREE from 'three';
 import { setMaterialEnvironment } from './material-environment';
 
-/** Equirect source size; the prefiltered cube faces are a quarter of its width. */
-const DOME_W = 128, DOME_H = 64;
+/** Equirect source size; the prefiltered cube faces are a quarter of its width.
+ * 512 gives the 128-texel faces of the room's own environment. Three compiles
+ * that size into every material, so any other width splits the facade's brick
+ * and paint off from the programs the rest of the store has already built. */
+const DOME_W = 512, DOME_H = 64;
 
 /** Linear radiance of the dome straight up, at the horizon and from the
  * ground, plus the lot lamps: a warm band above the lot (+Z, the storefront's
@@ -43,13 +46,20 @@ export class ExteriorSkyLight {
   /** Rebuild the dome in place. Time-of-day and panorama changes only. */
   update(dome: SkyDome): void {
     const { pixels, band } = this, half = THREE.DataUtils.toHalfFloat, one = half(1);
+    const lit = dome.lamps.r + dome.lamps.g + dome.lamps.b > 0;
     for (let y = 0; y < DOME_H; y++) {
       // Rows run bottom-up: the first is the nadir, the last the zenith.
       const elevation = ((y + .5) / DOME_H - .5) * Math.PI;
       if (elevation < 0) band.copy(dome.ground);
       else band.copy(dome.horizon).lerp(dome.zenith, Math.sqrt(Math.sin(elevation)));
       const lampRow = elevation > 0 ? Math.sin(2 * elevation) : 0;
-      for (let x = 0, i = y * DOME_W * 4; x < DOME_W; x++, i += 4) {
+      const row = y * DOME_W * 4;
+      if (!lit || !lampRow) { // One colour all the way round.
+        pixels.set([half(band.r), half(band.g), half(band.b), one], row);
+        for (let n = 4; n < DOME_W * 4; n *= 2) pixels.copyWithin(row + n, row, row + n);
+        continue;
+      }
+      for (let x = 0, i = row; x < DOME_W; x++, i += 4) {
         // Equirect longitude: u = 0.75 looks along +Z, out over the lot.
         const toward = Math.max(0, Math.sin(((x + .5) / DOME_W - .5) * 2 * Math.PI));
         const lamp = lampRow * toward * toward;
