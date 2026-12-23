@@ -19,6 +19,9 @@ object StoreAddress {
     /** The kiosk's vite preview port — what the store serves on by default. */
     const val DEFAULT_PORT = 1420
 
+    /** Eight groups, or fewer around one "::". */
+    private val BARE_IPV6 = Regex("(?=.*::|(?:[^:]*:){7}[^:]+$)[0-9a-fA-F:.]+")
+
     /**
      * Normalize typed input to a bare origin ("http://host:port"), or null if
      * there is nothing usable in it. Any path, query or fragment is dropped —
@@ -49,6 +52,11 @@ object StoreAddress {
             host = s.substring(0, close + 1)
             val rest = s.substring(close + 1)
             if (rest.startsWith(":")) port = rest.drop(1).toIntOrNull() ?: return null
+        } else if (s.count { it == ':' } > 1) {
+            // An IPv6 address without its brackets. Where it ends and a port
+            // would begin cannot be told, so all of it is the address.
+            if (!BARE_IPV6.matches(s)) return null
+            host = "[$s]"
         } else {
             val colon = s.lastIndexOf(':')
             if (colon >= 0) {
