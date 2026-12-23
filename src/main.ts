@@ -122,6 +122,7 @@ import type { StoreScene } from './three-scene';
 import { waitForStartupModel } from './startup-reveal';
 import { InputManager, type InputCallbacks } from './input';
 import { configureFlatInput, flatInputTarget } from './flat/flat-input';
+import { installBrowserBack } from './browser-back';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
 import { isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
@@ -4356,6 +4357,7 @@ async function main() {
   // but a touch-primary device. See src/store-touch.ts for why this calls
   // `inputCallbacks` directly rather than synthesizing key events.
   installStoreTouchControls(inputCallbacks, () => inputManager.poke(), () => storeScene);
+  if (!isTauri && !isRemoteInstance()) installBrowserBack(ui, () => storeScene, () => inputCallbacks.onToggleWalkAround?.());
 
   // Remote Play: stream the store to /remote.html viewers when the option is
   // on (Connection settings, or ?remote=1). The getter tracks storeScene
