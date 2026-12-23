@@ -7,9 +7,14 @@
     <string name="setup_hint">192.168.1.20:1420</string>
     <string name="setup_connect">Connect</string>
     <string name="setup_empty">Type an address first.</string>
+    <string name="setup_unusable">That is not an address. It should look like 192.168.1.20:1420</string>
     <string name="setup_footnote">Long-press BACK at any time to come back here.</string>
 
+    <string name="waiting_title">Looking for the store…</string>
     <string name="error_title">Can\'t reach the store</string>
+    <string name="error_not_store">Something else answered there (HTTP %1$d) — %2$s</string>
+    <string name="error_name">It was refused there (HTTP %1$d). If this is your store, type its IP address instead of its name, or allow the name with HALCYON_ALLOWED_HOSTS on the store\'s machine — %2$s</string>
+    <string name="error_certificate">Its security certificate is not trusted by this device — %1$s</string>
     <string name="error_retry">Try again</string>
     <string name="error_change">Change address</string>
 </resources>

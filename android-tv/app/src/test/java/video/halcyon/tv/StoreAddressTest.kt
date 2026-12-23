@@ -60,6 +60,17 @@ class StoreAddressTest {
     }
 
     @Test
+    fun `an IPv6 address typed without brackets is all address`() {
+        for (typed in listOf("fd00::1", "http://fd00::1", "http://fd00::1/remote.html", " FD00::1 ")) {
+            assertEquals(typed, "http://[fd00::1]:1420", StoreAddress.origin(typed)?.lowercase())
+        }
+        assertEquals("http://[2001:db8:0:0:0:0:0:20]:1420", StoreAddress.origin("2001:db8:0:0:0:0:0:20"))
+        assertEquals("https://[fd00::1]", StoreAddress.origin("https://fd00::1"))
+        assertNull(StoreAddress.origin("192.168.1.20:1420:1420"))
+        assertNull(StoreAddress.origin("halcyon::1420"))
+    }
+
+    @Test
     fun `nothing usable comes back null rather than a broken URL`() {
         assertNull(StoreAddress.origin(null))
         assertNull(StoreAddress.origin(""))

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,4 +100,21 @@ test('the kiosk launcher says so when the server dies, instead of waiting for it
   const child = run({ FAKE_DIES: '1' });
   assert.ok(await until(() => child.exitCode !== null, 8000), 'the launcher ended');
   assert.notEqual(child.exitCode, 0);
+});
+
+// No Windows here to run it on, so this one is read.
+test('start.cmd installs again when the dependency list is not the one it installed from', () => {
+  const lines = readFileSync(new URL('../start.cmd', import.meta.url), 'utf8').split(/\r?\n/).map((line) => line.trim());
+  const at = (line: string) => {
+    assert.equal(lines.filter((l) => l === line).length, 1, line);
+    return lines.indexOf(line);
+  };
+  const compare = at('fc /b package-lock.json "node_modules\\.halcyon-installed" >nul 2>&1');
+  assert.equal(lines[compare + 1], 'if errorlevel 1 (', 'nothing may come between the comparison and its answer');
+  const install = at('call npm install || goto failed');
+  const end = lines.indexOf(')', compare);
+  assert.ok(compare < install && install < end);
+  // Noted only after an install that worked, so a broken one is tried again.
+  assert.equal(at('copy /y package-lock.json "node_modules\\.halcyon-installed" >nul'), install + 1);
+  assert.ok(end < at('call npm run build || goto failed'));
 });

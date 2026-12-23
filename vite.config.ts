@@ -20,6 +20,7 @@ import * as net from "node:net";
 import { remotePlayPlugin } from "./tools/remote-play-server.mjs";
 import {
   OPERATOR_CONFIG_PATH,
+  operatorEnvProblems,
   publicOperatorDefaults,
   readOperatorEnv,
 } from "./src/operator-defaults";
@@ -121,7 +122,9 @@ function ownHostNames(): string[] {
 // @ts-expect-error process is a nodejs global
 const envFromFiles = loadEnv(process.env.NODE_ENV || "development", process.cwd(), "");
 // @ts-expect-error process is a nodejs global
-const operatorEnv = readOperatorEnv({ ...envFromFiles, ...process.env });
+const serverEnv = { ...envFromFiles, ...process.env };
+const operatorEnv = readOperatorEnv(serverEnv);
+for (const problem of operatorEnvProblems(serverEnv)) console.warn(`[config] ${problem}`);
 const operatorPublic = publicOperatorDefaults(operatorEnv);
 
 // @ts-expect-error process is a nodejs global
