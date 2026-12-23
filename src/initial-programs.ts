@@ -17,6 +17,8 @@ export function initialProgramObjects(
   scene.traverse(object => {
     const mesh = object as THREE.Mesh;
     if (!mesh.material) return;
+    // Click targets and unlit decals: Three will not draw them, so no program.
+    if (!(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some(material => material.visible)) return;
     if (dynamicStock.has(object)) { objects.push(object); return; }
     if (!object.layers.test(camera.layers)) return;
     for (let parent: THREE.Object3D | null = object; parent; parent = parent.parent) {
