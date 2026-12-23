@@ -1,6 +1,6 @@
 import { quickPlayback, rememberPlaybackPosition, restorePlaybackPosition } from './playback-position';
 import { installReelRecorder, refreshReelControls, toggleReelRecording, toggleReelCamera, stopReelRecording, reelRecordingActive } from './reel-recorder';
-import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure } from './store-loading';
+import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure, describeBuildFailure } from './store-loading';
 import { mobileStoreActive } from './mobile-store';
 import { beginMobileEraChoice, finishMobileEraChoice } from './mobile-era-choice';
 import { isRequestTitle } from './request-title';
@@ -2901,7 +2901,11 @@ async function initializeStoreScene(preservePosterCache = false) {
     if (isRemoteInstance()) {
       reportRemoteFatal(`The store server couldn’t start its 3D renderer: ${err?.message || err}`);
     }
-    hideBootOverlay();
+    // Lowering the boot screen here left the visitor an empty page.
+    const failure = describeBuildFailure(err);
+    showBootOverlay();
+    showStoreLoadingFailure(failure.message, failure.retry ? undefined
+      : { label: 'OPEN THE 2D STORE', run: () => { setSetting('bb_render_mode', 'flat'); location.reload(); } });
   }
 }
 
