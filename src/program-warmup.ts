@@ -5,10 +5,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 const preparedPrograms = new WeakSet<THREE.WebGLProgram>();
 
 /** Yield between driver operations, and stop promptly on teardown or context loss. */
-export async function yieldForPrograms(signal: AbortSignal): Promise<void> {
+export async function yieldForPrograms(signal: AbortSignal, pauseMs = 16): Promise<void> {
   do {
     signal.throwIfAborted();
-    await new Promise<void>(resolve => setTimeout(resolve, 16));
+    await new Promise<void>(resolve => setTimeout(resolve, typeof document !== 'undefined' && document.hidden ? 16 : pauseMs));
     signal.throwIfAborted();
   } while (typeof document !== 'undefined' && document.hidden);
 }
@@ -23,11 +23,14 @@ export async function compileProgramsInStages(
   target: THREE.WebGLRenderTarget | null, signal: AbortSignal,
   roots: THREE.Object3D = scene,
   progress?: (fraction: number, detail: string) => void,
-  options: { batchSize?: number; beforeWork?: () => Promise<void>; flatRoots?: boolean } = {},
+  options: { batchSize?: number; beforeWork?: () => Promise<void>; flatRoots?: boolean; behindScreen?: boolean } = {},
 ): Promise<void> {
   signal.throwIfAborted();
   const maxBatchSize = options.batchSize ?? 32;
-  const beforeWork = options.beforeWork ?? (() => yieldForPrograms(signal));
+  // Behind the loading screen there is no input to answer and only a bar to
+  // move: take turns of three frames and pause just long enough to paint.
+  const turnMs = options.behindScreen ? 48 : 8;
+  const beforeWork = options.beforeWork ?? (() => yieldForPrograms(signal, options.behindScreen ? 0 : 16));
   const gl = renderer.getContext();
   const extension = gl.getExtension('KHR_parallel_shader_compile');
   const objects: THREE.Object3D[] = [];
@@ -62,7 +65,7 @@ export async function compileProgramsInStages(
     // Background material warmups can submit one drawable at a time. Cached programs can
     // share a short task; a driver operation that exhausts the budget yields
     // before the next drawable, even when parallel compilation is available.
-    if ((extension && maxBatchSize > 1) || performance.now() - lastYield >= 8) {
+    if ((extension && maxBatchSize > 1) || performance.now() - lastYield >= turnMs) {
       await beforeWork();
       lastYield = performance.now();
     }
@@ -131,7 +134,7 @@ export async function compileProgramsInStages(
     }
     let bound = 0, bindingYield = -Infinity;
     for (const program of programs) {
-      if (performance.now() - bindingYield >= 8) {
+      if (performance.now() - bindingYield >= turnMs) {
         await beforeWork(); bindingYield = performance.now();
       }
       signal.throwIfAborted();
