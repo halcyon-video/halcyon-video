@@ -96,8 +96,9 @@ export function remotePlayPlugin() {
   // and plex_* are what tell a spawned instance which one it's speaking to —
   // without them it defaults to Jellyfin and a Plex-seeded instance fails every
   // request (see src/remote-play.ts's pushSeed, which filters the same way).
+  // media_sources is the full list when a store is stocked from several servers.
   const SEED_KEY = /^(bb_|jellyfin_|jellyseerr_|romm_|plex_)/;
-  const SEED_EXTRA_KEYS = new Set(["provider_kind"]);
+  const SEED_EXTRA_KEYS = new Set(["provider_kind", "media_sources"]);
   const isSeedKey = (k) => SEED_KEY.test(k) || SEED_EXTRA_KEYS.has(k);
   // Never seeded into instances: hosting flags (an instance must not become a
   // second shared host), the kiosk's rental-lockout state, and credentials

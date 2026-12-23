@@ -265,26 +265,28 @@ async function startHost(token: number): Promise<void> {
  * harness and demo mode stay silent, leaving instances on the demo-library
  * fallback.
  */
-let seededToken = '';
+let seededSources = '';
 
 function pushSeed(): void {
   const token = localStorage.getItem('jellyfin_token');
   if (!localStorage.getItem('jellyfin_url') || !token) return;
-  // Re-donate whenever the token changes. The app silently re-authenticates
+  // Re-donate whenever a token or the list of servers changes. The app silently re-authenticates
   // when the server rejects a stale token (main.ts), and a seed pushed once at
   // boot then holds a dead credential forever — private instances would boot
   // to a login screen, and they can't self-heal because the password is
   // deliberately never seeded.
-  if (token === seededToken) return;
-  seededToken = token;
+  const sources = token + localStorage.getItem('media_sources');
+  if (sources === seededSources) return;
+  seededSources = sources;
   const seedConfig: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i)!;
     // jellyfin_* carries the session for BOTH backends (shared keys, see
     // boot-flow.ts); provider_kind and plex_* are what tell a spawned
     // instance which one to speak — without them it defaults to Jellyfin
-    // and a Plex-seeded instance would fail every request.
-    if (/^(bb_|jellyfin_|jellyseerr_|romm_|plex_)/.test(k) || k === 'provider_kind') {
+    // and a Plex-seeded instance would fail every request. media_sources is
+    // every OTHER server this store is stocked from.
+    if (/^(bb_|jellyfin_|jellyseerr_|romm_|plex_)/.test(k) || k === 'provider_kind' || k === 'media_sources') {
       seedConfig[k] = localStorage.getItem(k)!;
     }
   }
