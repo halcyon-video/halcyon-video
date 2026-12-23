@@ -59,9 +59,12 @@ function prefetchable(url: string): boolean {
  * in shelf order (the caller's stocking order), so what lands first is what
  * the first aisles need. `resolveUrl` applies the same host rewrite the real
  * loader uses (video-case.ts rewriteLocalhost) — the map is keyed by the
- * ORIGINAL url, which is what fetchPosterBytes will ask for.
+ * ORIGINAL url, which is what fetchPosterBytes will ask for. `isKept` says of a
+ * resolved address that an earlier visit left it in the browser: such a cover is
+ * not downloaded, and its consumer is sent to the kept copy.
  */
-export function prefetchPosterBytes(urls: Iterable<string>, resolveUrl: (url: string) => string): number {
+export function prefetchPosterBytes(urls: Iterable<string>, resolveUrl: (url: string) => string,
+  isKept?: (url: string) => Promise<boolean>): number {
   const queue: PrefetchJob[] = [];
   for (const url of urls) {
     if (queue.length >= MAX_URLS) break;
@@ -114,6 +117,11 @@ export function prefetchPosterBytes(urls: Iterable<string>, resolveUrl: (url: st
         // prefetch for the same URL after an external-game or network yield.
         if (pending.get(url) !== job) continue;
         if (budgetExhausted) { pending.delete(url); job.resolve(null); continue; }
+        if (isKept && await isKept(resolveUrl(url)).catch(() => false)) {
+          if (pending.get(url) === job) { pending.delete(url); job.resolve(null); }
+          continue;
+        }
+        if (pending.get(url) !== job) continue;
         let bytes: ArrayBuffer | null = null;
         try {
           // 'high': these gate the reveal, unlike the environment textures the

@@ -34,6 +34,8 @@ installDirectLightVisibility();
 installSpotlightLoop();
 shareSolidShadowDepth();
 cullByBox();
+import { coversNear } from './entrance-covers';
+import { OVERVIEW_POS } from './scene-shared';
 import { isPublicDemo } from './demo-mode';
 import { Movie, JellyfinLibrary, Episode } from './jellyfin';
 import { assetUrl } from './asset-url';
@@ -1124,8 +1126,10 @@ export class StoreScene {
     // builds and nothing is fetched.
     this.gameMovies = gameMovies;
     // Start the cover downloads NOW, before the synchronous store build below
-    // holds the thread for seconds — see poster-prefetch.ts.
-    prefetchCoverBytes([...libraries.flatMap((l) => l.movies), ...gameMovies, ...comingSoonMovies, ...discoveryMovies]);
+    // holds the thread for seconds — see poster-prefetch.ts. A local store waits
+    // for its floor plan below, which says whose covers stand by the door.
+    const coverStock = [...libraries.flatMap((l) => l.movies), ...gameMovies, ...comingSoonMovies, ...discoveryMovies];
+    if (isPublicDemo) prefetchCoverBytes(coverStock);
 
     // The request-suggestion pool is the fresh trending/popular fetch PLUS
     // anything already sitting in Jellyseerr's own pending-request queue
@@ -1326,6 +1330,7 @@ export class StoreScene {
     // whole scene renders blank. Bake it once here so the shadow sampler is valid before
     // anything renders the scene.
     this.renderer.shadowMap.needsUpdate = true;
+    if (!isPublicDemo) prefetchCoverBytes(coverStock, coversNear(OVERVIEW_POS, this.plan, this.slottedFixtures));
     this.ready = this.finishStockBuild();
   }
 

@@ -18,6 +18,7 @@ import type { BrandPackWrapSpec } from './brand-pack';
 import { brandAssetUrl, brandString, getBrandPack } from './brand-pack';
 import type { DecodeMode } from './poster-worker';
 import { getRommConfig, authHeader } from './romm';
+import { coverIsKept } from './poster-pixel-store';
 import { prefetchPosterBytes, takePrefetchedPosterBytes, setSharedDecodeEnabled, sharedDecodeGet, sharedDecodePut } from './poster-prefetch';
 import { drawTechSpecsTable, TECH_SPECS_TABLE_H } from './tech-specs';
 import { isRequestTitle } from './request-title';
@@ -139,34 +140,40 @@ async function fetchPosterBytes(url: string): Promise<ArrayBuffer | null> {
 }
 
 /**
- * Start downloading these titles' covers now (see poster-prefetch.ts): called
- * at the top of the StoreScene constructor so the bytes stream in during the
- * synchronous store build instead of after it. Titles whose pixels are already
- * decoded (a settings rebuild) are skipped — their bytes are never asked for.
+ * Start downloading covers before the boxes that wear them exist (see
+ * poster-prefetch.ts), so the bytes stream in while the room builds: `first`,
+ * the titles by the door. `movies` is the whole stock. Titles whose pixels are
+ * already decoded (a settings rebuild) are skipped, their bytes never asked for.
  */
-export function prefetchCoverBytes(movies: Iterable<Movie>): number {
-  const urls: string[] = [];
+export function prefetchCoverBytes(movies: Iterable<Movie>, first: Iterable<Movie> = movies): number {
   const rommConfig = getRommConfig();
   let titles = 0;
-  for (const m of movies) {
-    if (!m.posterUrl || posterPixelCache.has(m.id)) continue;
-    titles++;
-    // In a public store these ARE the first shelves: start downloading their
-    // covers while the room builds. Local-library boots keep their own
-    // covers ahead of optional third-party streaming sections.
-    if (m.streaming && !isPublicDemo) continue;
-    // Romm art needs the auth header + proxy dance fetchPosterBytes does; a
-    // plain prefetch of it would only 401.
-    if (rommConfig && rewriteLocalhost(m.posterUrl).startsWith(rommConfig.url)) continue;
-    urls.push(m.posterUrl);
-  }
+  const collect = (from: Iterable<Movie>, count: () => void) => {
+    const urls: string[] = [];
+    for (const m of from) {
+      if (!m.posterUrl || posterPixelCache.has(m.id)) continue;
+      count();
+      // In a public store these ARE the first shelves: start downloading their
+      // covers while the room builds. Local-library boots keep their own
+      // covers ahead of optional third-party streaming sections.
+      if (m.streaming && !isPublicDemo) continue;
+      // Romm art needs the auth header + proxy dance fetchPosterBytes does; a
+      // plain prefetch of it would only 401.
+      if (rommConfig && rewriteLocalhost(m.posterUrl).startsWith(rommConfig.url)) continue;
+      urls.push(m.posterUrl);
+    }
+    return urls;
+  };
+  const urls = collect(movies, () => { titles++; });
   // A catalog wearing far fewer poster files than it has titles (the demo's
   // 42 across ~2,300) decodes each file once and copies (poster-prefetch.ts).
   const unique = new Set(urls).size;
   setSharedDecodeEnabled(titles >= 64 && unique * 2 < titles);
   // Give the first shelf a head start without racing the entire public
   // catalog against scene/worker startup on a phone connection.
-  return prefetchPosterBytes(isPublicDemo ? [...new Set(urls)].slice(0, 8) : urls, rewriteLocalhost);
+  return prefetchPosterBytes(isPublicDemo ? [...new Set(urls)].slice(0, 8) : collect(first, () => {}), rewriteLocalhost,
+    // The desktop app fetches covers on this thread and never asks the kept copies.
+    (window as any).__TAURI_INTERNALS__ === undefined ? coverIsKept : undefined);
 }
 
 /**

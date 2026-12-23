@@ -163,3 +163,14 @@ test('clearing paused pumps settles their handoffs and resuming cannot start can
   requests[0].succeed(new Uint8Array([42]));
   assert.deepEqual([...new Uint8Array((await restarted)!)], [42]);
 });
+
+test('a cover kept from an earlier visit is not downloaded again (issue #373)', async () => {
+  const covers = urls(4), kept = new Set([covers[0], covers[2]]);
+  prefetchPosterBytes(covers, url => url, async url => kept.has(url));
+  const sentToTheKeptCopy = takePrefetchedPosterBytes(covers[2])!, downloaded = takePrefetchedPosterBytes(covers[1])!;
+  await tick(); await tick();
+  assert.deepEqual(requests.map(r => r.url).sort(), [covers[1], covers[3]]);
+  requests.forEach(r => r.succeed());
+  assert.equal(await sentToTheKeptCopy, null);
+  assert.deepEqual([...new Uint8Array((await downloaded)!)], [7, 8]);
+});
