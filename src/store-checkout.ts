@@ -161,7 +161,7 @@ export function slotBackBoxPose(_scene: StoreScene, slot: MovieSlot): CarryPose 
 // or the camera — callers decide what happens to the view afterward.
 export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSlot | null): boolean {
   const carried = scene.ensureCarried();
-  const verdict = carried.canTake(movie.id);
+  const verdict = carried.canTake(movie);
   if (verdict === 'full') {
     retailAudio.playDenyBuzz();
     const cap = carried.capacity;
@@ -702,7 +702,7 @@ export function updateCheckoutExit(scene: StoreScene, now: number): void {
       exit.onDone();
       return;
     }
-    const ids = exit.ids ?? scene.carried?.ids() ?? [];
+    const ids = exit.ids ?? scene.carried?.carryIds() ?? [];
     scene.finishCheckout(ids); // clears checkoutExit; whiteout stays up for playback
   }
 }
