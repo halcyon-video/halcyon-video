@@ -256,7 +256,9 @@ jobs:
           # The screenshot is optional (see the header) — attach it only if a
           # shot actually landed.
           ASSETS=()
-          if [ -f release-shot.png ]; then ASSETS+=(release-shot.png); fi
+          # The step above names what it chose: a drawn shot is a PNG, a photo picked from docs/ a JPG.
+          SHOT="${{ steps.shot.outputs.path }}"
+          if [ -n "$SHOT" ] && [ -f "$SHOT" ]; then ASSETS+=("$SHOT"); fi
           gh release create "${{ github.ref_name }}" \
             --repo "${{ github.repository }}" \
             --title "${{ github.ref_name }}" \
