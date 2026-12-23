@@ -15,6 +15,10 @@ Documentation=https://github.com/halcyon-video/halcyon-video
 # Only meaningful once a graphical session exists (needs the Wayland/X11 socket).
 After=graphical-session.target
 PartOf=graphical-session.target
+# Give a wedged/looping restart cycle a breather instead of hammering forever.
+# (systemd reads these two in [Unit] only.)
+StartLimitIntervalSec=120
+StartLimitBurst=10
 
 [Service]
 Type=simple
@@ -23,18 +27,15 @@ Type=simple
 # %h expands to the user's home. Adjust WorkingDirectory to wherever the repo is
 # checked out on the target box (install.sh substitutes this automatically).
 WorkingDirectory=%h/media-server-video-store
-ExecStart=/usr/bin/env bash %h/media-server-video-store/launch.sh
+ExecStart=/usr/bin/env bash "%h/media-server-video-store/launch.sh"
 
 # Alternative: the compiled Tauri binary (after `npm run tauri build`). Comment
 # out the two lines above and uncomment this one, pointing at the built binary:
-# ExecStart=%h/media-server-video-store/src-tauri/target/release/halcyon-video
+# ExecStart="%h/media-server-video-store/src-tauri/target/release/tauri-app"
 
 # --- Auto-restart watchdog ----------------------------------------------------
 Restart=always
 RestartSec=5
-# Give a wedged/looping restart cycle a breather instead of hammering forever.
-StartLimitIntervalSec=120
-StartLimitBurst=10
 
 # --- Memory self-heal ---------------------------------------------------------
 # A slow leak over many days self-heals: the cgroup is killed at 4G and the
