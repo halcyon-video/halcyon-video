@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv } from "vite";
 // @ts-expect-error plain JavaScript build helper, not browser code
 import { buildSourcePlugin } from "./tools/build-source.mjs";
+// @ts-expect-error plain JavaScript build helper, not browser code
+import { sharePicturePlugin } from "./tools/share-picture.mjs";
 import { compressedModelsPlugin } from "./tools/compressed-models.mjs";
 // @ts-expect-error node:fs/node:path have no type declarations without @types/node
 // (not installed; vite.config.ts is outside tsconfig's "include" so this never
@@ -582,6 +584,8 @@ export default defineConfig(async () => ({
     __HALCYON_APP_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "package.json"), "utf8")).version),
   },
   plugins: [
+    // @ts-expect-error process is a nodejs global
+    sharePicturePlugin(process.env),
     buildSourcePlugin(import.meta.dirname),
     // First: everything below it answers only to an allowed Host header.
     hostGuardPlugin(),
