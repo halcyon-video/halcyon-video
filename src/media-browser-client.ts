@@ -661,13 +661,30 @@ async function requestPage(url: string, token: string): Promise<string> {
   }
 }
 
+// Pages asked for at once when the first one says how many there are. One after
+// the other, a library of 15,000 waits for thirty answers in a row. Three leave
+// the browser connections for the other libraries, and the server its breath.
+const PAGES_AT_ONCE = 3;
+
 async function fetchItemsPaged(itemsUrl: string, token: string, sortBy = 'SortName'): Promise<any[]> {
   const items: any[] = [];
+  const ask = (start: number) => requestPage(
+    `${itemsUrl}&SortBy=${sortBy}&SortOrder=Ascending&StartIndex=${start}&Limit=${CATALOG_PAGE_SIZE}`, token);
+  // Asked for ahead, by where they start. Read strictly in order below: a page
+  // that comes back short moves the start of the next, and what was asked for
+  // beyond it is left unread.
+  const ahead = new Map<number, Promise<string>>();
+  let expected = 0;
   for (;;) {
-    const responseStr = await requestPage(
-      `${itemsUrl}&SortBy=${sortBy}&SortOrder=Ascending&StartIndex=${items.length}&Limit=${CATALOG_PAGE_SIZE}`,
-      token
-    );
+    for (let i = 0; i < PAGES_AT_ONCE; i++) {
+      const start = items.length + i * CATALOG_PAGE_SIZE;
+      if ((i > 0 && start >= expected) || ahead.has(start)) continue;
+      const page = ask(start);
+      page.catch(() => {}); // reported when its turn comes
+      ahead.set(start, page);
+    }
+    const responseStr = await ahead.get(items.length)!;
+    ahead.delete(items.length);
 
     let pageData: any;
     try {
@@ -682,6 +699,7 @@ async function fetchItemsPaged(itemsUrl: string, token: string, sortBy = 'SortNa
     pageProgressTick?.();
 
     const total = typeof pageData.TotalRecordCount === "number" ? pageData.TotalRecordCount : Infinity;
+    expected = Number.isFinite(total) ? total : 0;
     // Empty-page guard keeps a server that under-reports pages from spinning forever.
     if (pageItems.length === 0 || items.length >= total || (total === Infinity && pageItems.length < CATALOG_PAGE_SIZE)) break;
   }
