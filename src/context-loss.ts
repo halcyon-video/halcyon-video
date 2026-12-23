@@ -8,13 +8,9 @@
 import { showStoreLoadingFailure } from './store-loading';
 import { rememberVisit } from './return-visit';
 import { setSetting } from './settings';
-import { recentLosses } from './loss-count';
+import { BOOT_KEY, recentLosses, VISIT_KEY } from './loss-count';
 
-// sessionStorage, not module state: the cure for a loss is a reload, and the
-// count has to survive it to ever notice a repeating cause.
-const BOOT_KEY = 'bb_boot_context_loss_attempts';
 const BOOT_MAX = 3;
-const VISIT_KEY = 'bb_context_losses';
 const VISIT_MAX = 3;
 
 let gaveUp = false;
