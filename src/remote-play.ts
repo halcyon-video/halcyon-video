@@ -520,6 +520,11 @@ function stopPlaybackStream(): void {
   burstRender(); // the store is back on screen — give it frames immediately
 }
 
+// A viewer that closed its page before answering the offer leaves a connection
+// that never fails, because it never began. Unless somebody gives up on it, it
+// counts as watching for good, and an abandoned private store is never closed.
+const CONNECT_WITHIN_MS = 60_000;
+
 async function createViewer(id: string): Promise<void> {
   const scene = getScene();
   const stream = ensureStream();
@@ -536,6 +541,9 @@ async function createViewer(id: string): Promise<void> {
   viewers.set(id, v);
   stats.viewers = viewers.size;
   updateCapturePacer();
+  setTimeout(() => {
+    if (viewers.get(id) === v && pc.connectionState !== 'connected') dropViewer(id, false);
+  }, CONNECT_WITHIN_MS);
 
   // Joining mid-film gets the film, not a frozen store.
   const videoTrack = playbackVideoTrack() ?? stream.getVideoTracks()[0];

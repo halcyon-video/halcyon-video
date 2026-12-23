@@ -81,3 +81,17 @@ test('a store with its own cover wrap can still hand over its library', async ()
   assert.equal((await ask('/__remote/send', JSON.stringify({ to: 'host', type: 'x', payload: 'x'.repeat(300_000) }))).status, 413,
     'the open mailbox keeps its small limit');
 });
+
+test('a viewer who vanishes before connecting stops being counted; one who connects stays', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  poll!([{ from: 'gone', type: 'hello' }, { from: 'here', type: 'hello' }]);
+  await settle();
+  assert.equal(host.remoteViewerCount(), 2);
+  Peer.all[1].become('connected');
+  t.mock.timers.tick(30_000);
+  assert.equal(host.remoteViewerCount(), 2, 'a slow connection gets its time');
+  t.mock.timers.tick(60_000);
+  assert.equal(host.remoteViewerCount(), 1);
+  assert.equal(Peer.all[0].connectionState, 'closed');
+  assert.equal(Peer.all[1].connectionState, 'connected');
+});
