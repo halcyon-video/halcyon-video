@@ -50,7 +50,12 @@ export class FakeElement extends FakeTarget {
   appendChild(node: any): any { this.children.push(node); return node; }
   setAttribute(): void {} removeAttribute(): void {} remove(): void {} focus(): void {} scrollIntoView(): void {}
   contains(): boolean { return false; }
-  querySelector(): null { return null; }
+  private readonly found = new Map<string, FakeElement>();
+  /** Markup set through innerHTML is not parsed: each selector answers one lasting stand-in. */
+  querySelector(selector: string): FakeElement {
+    if (!this.found.has(selector)) this.found.set(selector, new FakeElement(selector));
+    return this.found.get(selector)!;
+  }
 }
 
 export const page = {

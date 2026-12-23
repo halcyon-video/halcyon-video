@@ -40,7 +40,7 @@ export function ensureCarried(scene: StoreScene): CarriedTapes {
     // the never-added case (parent === null) gets fixed up.
     if (scene.camera.parent === null) scene.scene.add(scene.camera);
     // T23: with rental mode on, the carry limit is the weekday/weekend rule
-    // evaluated at first take (and revalidated at the register).
+    // (re-evaluated at every take and again at the register).
     const capacity = scene.rentalMode ? rentalCapacityAt(new Date()) : DEFAULT_CARRY_CAPACITY;
     scene.carried = new CarriedTapes(scene.scene, scene.camera, capacity,
       () => scene.onCarriedChange?.(scene.carried?.count ?? 0));
@@ -161,6 +161,8 @@ export function slotBackBoxPose(_scene: StoreScene, slot: MovieSlot): CarryPose 
 // or the camera — callers decide what happens to the view afterward.
 export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSlot | null): boolean {
   const carried = scene.ensureCarried();
+  // The stack outlives the evening it was created on: ask the calendar now.
+  if (scene.rentalMode) carried.setCapacity(rentalCapacityAt(new Date()));
   const verdict = carried.canTake(movie);
   if (verdict === 'full') {
     retailAudio.playDenyBuzz();
@@ -367,7 +369,7 @@ export function confirmCheckout(scene: StoreScene): boolean {
     return false;
   }
   // T23: revalidate the rental limit AT the register (the rule is evaluated
-  // at first take, but a stack picked before 17:00 Friday could straddle
+  // at each take, but a stack picked before 17:00 Friday could straddle
   // the window, or a Sunday-night pile can reach a weeknight counter).
   if (scene.rentalMode) {
     const cap = rentalCapacityAt(new Date());
