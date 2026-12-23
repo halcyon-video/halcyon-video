@@ -24,6 +24,7 @@ import { getJellyseerrConfig } from './jellyseerr';
 import { stampCollectionGapSticker } from './case-corner-stickers';
 import { perfTrace, perfSlot } from './perf-trace';
 import { LruByteCache } from './lru-byte-cache';
+import { ArtCache } from './art-cache';
 import { guardPosterRequest } from './poster-request-lifecycle';
 import { reflectionProbes, setReflectionProbes, onProbesReplaced } from './case-env-probes';
 // Re-exported so the probes keep their long-standing import site: three-scene
@@ -1434,6 +1435,7 @@ export function clearVideoCaseCache(mode: 'full' | 'rebuild' = 'full') {
   backCoverTextPlacementCache.clear();
   disposeHeroFrontDetail();
   disposeHeroBackdrop();
+  backdropImageCache.clear(); episodeThumbCache.clear(); seasonThumbCache.clear();
   posterQueue.clear();
 }
 
@@ -3638,7 +3640,8 @@ export function loadArt(url: string, maxWidth: number, finish: (art: CachedArt |
 // made every title pay its own decode+resize (the synthetic harness shares ONE
 // backdrop across all titles, so flipping along a shelf decoded it 60 times,
 // and real libraries dedupe repeated art the same way).
-const backdropImageCache = new Map<string, CachedArt>();
+// ~70 backdrops. Every title browsed paints one, so this must not follow the catalog.
+const backdropImageCache = new ArtCache<CachedArt>(64 * 1024 * 1024);
 const backdropLoadingMap = new Map<string, Array<() => void>>();
 const backdropKey = (movie: Movie) => movie.backdropUrl || movie.id;
 
@@ -3652,11 +3655,10 @@ const SHELF_BACKDROP_MAX_W = 640;
 // canvas while the photo behind it stayed soft, which reads as a bad scan rather
 // than a budget.
 //
-// One slot, not a second cache. backdropImageCache is unbounded and keyed by URL
-// — every title flipped leaves a bitmap in it — so simply raising its cap would
-// have tripled the bytes of a cache that already grows with the session. Only
-// one case is ever inspected, so the hero copy is a single entry, replaced when
-// the inspected title changes.
+// One slot, not a second cache. Raising the shelf cache's width cap would cost
+// three times the bytes for every title browsed. Only one case is ever
+// inspected, so the hero copy is a single entry, replaced when the inspected
+// title changes.
 let heroBackdropKey: string | null = null;
 let heroBackdrop: CachedArt | null = null;
 let heroBackdropPending: string | null = null;
@@ -3749,7 +3751,7 @@ export function getBackdropArt(movie: Movie, onArt: (art: ImageBitmap | HTMLImag
 // placeholder. Mirrors the backdrop loader's dedupe-by-in-flight pattern.
 // Keyed by thumb URL (same reason as backdropImageCache — ImageBitmaps don't
 // share the browser's decoded-image cache, and episodes can share art).
-const episodeThumbCache = new Map<string, CachedArt | null>();
+const episodeThumbCache = new ArtCache<CachedArt>(32 * 1024 * 1024); // ~140 stills
 const episodeThumbLoading = new Map<string, Array<() => void>>();
 const episodeThumbKey = (ep: Episode) => ep.thumbUrl || ep.id;
 
@@ -3782,7 +3784,7 @@ function loadEpisodeThumb(ep: Episode, onLoaded: () => void) {
 // Season POSTER (2:3) images, keyed by their image URL (a season is shared by
 // many episodes, so id-keying like the episode still cache doesn't fit). Same
 // coalescing contract as loadEpisodeThumb.
-const seasonThumbCache = new Map<string, CachedArt | null>();
+const seasonThumbCache = new ArtCache<CachedArt>(32 * 1024 * 1024); // ~50 posters
 const seasonThumbLoading = new Map<string, Array<() => void>>();
 
 function loadSeasonThumb(url: string, onLoaded: () => void) {
@@ -4303,7 +4305,7 @@ function drawJellyfinBackImpl(
   // back to the shelf one until it lands.
   const wantHeroArt = w > SHELF_BACKDROP_MAX_W && heroDetailArtEnabled();
   const backdrop = (wantHeroArt ? heroBackdropFor(movie, onUpdate) : null)
-    ?? backdropImageCache.get(backdropKey(movie));
+    ?? backdropImageCache.get(backdropKey(movie)) ?? undefined;
   if (!backdrop && movie.backdropUrl) {
     loadBackdropImage(movie, () => {
       if (onUpdate) onUpdate();
