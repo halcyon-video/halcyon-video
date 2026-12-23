@@ -30,6 +30,12 @@ fn redact_url(url_str: &str) -> String {
     }
 }
 
+/// The path comes from the media server: "--" makes mpv and VLC take whatever
+/// follows as a film, as the web server's player endpoint already does.
+fn film_args(path: &str) -> [&str; 2] {
+    ["--", path]
+}
+
 #[tauri::command]
 fn play_video(path: String) -> Result<String, String> {
     if cfg!(debug_assertions) {
@@ -68,7 +74,7 @@ fn play_video(path: String) -> Result<String, String> {
         .arg("--fs")
         .arg(format!("--input-conf={}", input_conf.display()))
         .arg("--osd-on-seek=msg-bar")
-        .arg(&play_path);
+        .args(film_args(&play_path));
     
     let spawn_result = command.spawn();
     
@@ -78,7 +84,7 @@ fn play_video(path: String) -> Result<String, String> {
             // Fallback: see if we can run via flatpak or look for VLC
             println!("mpv command failed: {}. Trying VLC as fallback...", e);
             let mut fallback = std::process::Command::new("vlc");
-            fallback.arg("--fullscreen").arg(&play_path);
+            fallback.arg("--fullscreen").args(film_args(&play_path));
             match fallback.spawn() {
                 Ok(c) => c,
                 Err(fe) => {
@@ -600,6 +606,13 @@ mod tests {
         assert!(same("http://[fd00::1]:8096/a", "http://[fd00::1]:8096/b"));
         for (from, to) in [("https://nas/a", "http://nas/a"), ("http://nas/a", "http://nas:81/a"), ("https://nas/a", "https://nas.example/a")] {
             assert!(!same(from, to), "{from} {to}");
+        }
+    }
+
+    #[test]
+    fn a_film_reaches_the_player_only_as_a_film() {
+        for path in ["/films/A Film (1999).mkv", "--fullscreen=no", "-v"] {
+            assert_eq!(film_args(path), ["--", path]);
         }
     }
 }
