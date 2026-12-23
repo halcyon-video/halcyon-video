@@ -22,6 +22,7 @@
 !tools/integration-proxy.mjs
 !tools/allowed-hosts.mjs
 !tools/server-log.mjs
+!tools/private-files.mjs
 !tools/seerr-user-auth.mjs
 
 # Local-only dev rigs that may sit inside the re-included dirs on a dev

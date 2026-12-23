@@ -31,6 +31,9 @@ import { integrationProxyPlugin, localEndpointGuardPlugin } from "./tools/integr
 import { clientErrorRelayPlugin } from "./tools/server-log.mjs";
 
 // @ts-expect-error plain-js server helper
+import { PRIVATE_FILES } from "./tools/private-files.mjs";
+
+// @ts-expect-error plain-js server helper
 import { configuredHostNames } from "./tools/allowed-hosts.mjs";
 
 // @ts-expect-error process is a nodejs global
@@ -596,8 +599,7 @@ export default defineConfig(async () => ({
     fs: {
       // Preserve Vite's default exclusions and protect local runtime/private
       // files even when addressed through /@fs/ in a development server.
-      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.remote-play-seed.json',
-        '**/feedback/**', '**/scratch/**', '**/tickets/**', '**/.agents/**', '**/.claude/**'],
+      deny: PRIVATE_FILES,
     },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
