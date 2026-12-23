@@ -22,6 +22,7 @@ import { selfLit } from './material-lighting';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl } from './asset-url';
+import { fetchModelBytes } from './compressed-models';
 
 export type PropSlot = 'tv_ceiling' | 'tv_hero' | 'coffee_table' | 'vcr' | 'dvd_player' | 'balloon';
 
@@ -144,9 +145,7 @@ async function fetchAndPrep(slot: PropSlot): Promise<PropHandle | null> {
   try {
     // Low priority: a 2MB prop model is decoration, and at boot it shares the
     // pipe with the cover art the reveal is gated on.
-    const res = await fetch(url, { priority: 'low' } as RequestInit);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const buf = await res.arrayBuffer();
+    const buf = await fetchModelBytes(url, { priority: 'low' } as RequestInit);
     // Magic-byte sanity: a real GLB starts "glTF". A dev server can answer a
     // missing public asset with 200 + index.html, which would otherwise blow
     // up deep inside the parser.

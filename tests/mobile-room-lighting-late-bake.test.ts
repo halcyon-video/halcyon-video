@@ -13,6 +13,7 @@ async function phoneLighting(response: object) {
     three: import.meta.resolve('three'),
     './asset-url': 'data:text/javascript,export const assetUrl = path => path;',
     './mobile-assets': 'data:text/javascript,export const compactAssets = () => true;',
+    './entry-files': 'data:text/javascript,export const roomFile = file => file;',
     './themes': 'data:text/javascript,export const getActiveTheme = () => ({ id: "bb-1990" });',
   };
   const source = readFileSync('src/mobile-room-lighting.ts', 'utf8').replace(/from '([^']+)'/g, (_, name) => `from ${JSON.stringify(stubs[name])}`);

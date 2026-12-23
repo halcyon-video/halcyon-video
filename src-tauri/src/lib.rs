@@ -1,3 +1,4 @@
+mod off_window;
 mod steam;
 mod steam_companion;
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
@@ -204,10 +205,29 @@ fn send_failed(e: reqwest::Error) -> String {
     if e.is_redirect() {
         return "The server sent this request on to another address. Enter the server's final address instead.".to_string();
     }
-    format!("Request failed: {}", e)
+    let server = e.url().map(server_name).unwrap_or_else(|| "the server".to_string());
+    // The page shows these, and waits no longer for a request that "timed out".
+    if e.is_connect() {
+        let secure = e.url().is_some_and(|url| url.scheme() == "https");
+        let certificate = if secure { ", and that its certificate is valid" } else { "" };
+        return format!("Could not reach {server}. Check the address and that the server is running{certificate}.");
+    }
+    if e.is_timeout() { return format!("Request to {server} timed out."); }
+    format!("Request to {server} failed: {}", e.without_url())
 }
 
-#[tauri::command]
+/// Name and port only: the rest of an address may carry a login.
+fn server_name(url: &url::Url) -> String {
+    let host = url.host_str().unwrap_or("the server");
+    url.port().map_or(host.to_string(), |port| format!("{host}:{port}"))
+}
+
+/// What the server answered, in full.
+fn answer_text(response: reqwest::blocking::Response) -> Result<String, String> {
+    let url = response.url().clone();
+    response.text().map_err(|e| send_failed(e.with_url(url)))
+}
+
 fn jellyfin_request(
     method: String,
     url: String,
@@ -256,7 +276,7 @@ fn jellyfin_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -296,7 +316,6 @@ fn append_debug_log(app: tauri::AppHandle, lines: Vec<String>, truncate: bool) -
     Ok(path.to_string_lossy().to_string())
 }
 
-#[tauri::command]
 fn jellyseerr_request(
     method: String,
     url: String,
@@ -322,7 +341,7 @@ fn jellyseerr_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -337,19 +356,20 @@ fn jellyseerr_request(
 // T18: proxy a Romm REST request through the host (same rationale as
 // jellyseerr_request: no CORS, and the host can reach a server the sandboxed
 // webview can't). `auth_header` is the full Authorization header value the JS
-// side computed (HTTP Basic or Bearer).
-#[tauri::command]
+// side computed (HTTP Basic or Bearer). `timeout_secs` is the page's own limit:
+// a whole platform may take minutes, a connection check may not.
 fn romm_request(
     method: String,
     url: String,
     auth_header: String,
     body: Option<String>,
+    timeout_secs: Option<u64>,
 ) -> Result<String, String> {
     if cfg!(debug_assertions) {
         println!("[Romm Request] {} {}", method, redact_url(&url));
     }
 
-    let client = server_client(30)?;
+    let client = server_client(timeout_secs.unwrap_or(30))?;
 
     let req_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {}", e))?;
@@ -364,7 +384,7 @@ fn romm_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -377,7 +397,7 @@ fn romm_request(
 }
 
 // T18: launch an emulator for a rented game. The command `template` is
-// tokenized on whitespace into an argv array (program + args); the literal
+// split into an argv array (program + args, see command_words); the literal
 // token `{path}` is replaced by the rom `path` as a SINGLE argv element, and
 // any `{path}` embedded in a larger token has the path substituted in place.
 // Because we spawn with an argument array (never a shell string), an untrusted
@@ -456,9 +476,30 @@ fn is_allowed_emulator(program: &str) -> bool {
     ALLOWLIST.contains(&clean_name.as_str())
 }
 
+/// The words of a command: split at spaces, except inside double quotes. No
+/// shell reads it, so nothing else in it has a meaning.
+fn command_words(template: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    for c in template.chars() {
+        if c == '"' {
+            quoted = !quoted;
+            word.get_or_insert_with(String::new);
+        } else if c.is_whitespace() && !quoted {
+            words.extend(word.take());
+        } else {
+            word.get_or_insert_with(String::new).push(c);
+        }
+    }
+    if quoted { return Err("The launch command has a quotation mark that is never closed.".to_string()); }
+    words.extend(word);
+    Ok(words)
+}
+
 #[tauri::command]
 fn launch_game(template: String, path: String) -> Result<String, String> {
-    let tokens: Vec<String> = template.split_whitespace().map(|s| s.to_string()).collect();
+    let tokens = command_words(&template)?;
     if tokens.is_empty() {
         return Err("Empty launch command template.".to_string());
     }
@@ -525,9 +566,9 @@ pub fn run() {
             execute_cec_command,
             suspend_system,
             check_file_exists,
-            jellyfin_request,
-            jellyseerr_request,
-            romm_request,
+            off_window::jellyfin_request,
+            off_window::jellyseerr_request,
+            off_window::romm_request,
             launch_game,
             append_debug_log,
             steam::steam_connect,
@@ -577,7 +618,7 @@ mod tests {
         let answers = [
             jellyseerr_request("GET".into(), format!("{home}/api"), "secret".into(), None),
             jellyfin_request("GET".into(), format!("{home}/Users"), None, Some("secret".into()), None, Some("emby".into())),
-            romm_request("GET".into(), format!("{home}/api"), "Bearer secret".into(), None),
+            romm_request("GET".into(), format!("{home}/api"), "Bearer secret".into(), None, None),
         ];
         let carried = seen.lock().unwrap().clone();
         assert!(carried.is_empty(), "{carried:?}");
@@ -599,6 +640,40 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_request_says_which_way_it_failed_and_not_with_what() {
+        let ask = |address: &str, limit: u64| {
+            let url = format!("{address}/Items?api_key=secret");
+            server_client(limit).unwrap().get(url).send().map_err(send_failed).and_then(answer_text)
+        };
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let nobody = ask(&format!("http://{closed}"), 5).unwrap_err();
+        assert_eq!(nobody, format!("Could not reach {closed}. Check the address and that the server is running."));
+        // One that takes the call and never speaks, one that stops halfway.
+        for spoken in ["", "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n[1,"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                stream.write_all(spoken.as_bytes()).unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            });
+            // The page repeats a lost request, but not one that "timed out".
+            assert_eq!(ask(&format!("http://{address}"), 1).unwrap_err(), format!("Request to {address} timed out."));
+        }
+    }
+
+    #[test]
+    fn a_game_server_gets_the_time_the_page_allows() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/roms", listener.local_addr().unwrap());
+        let asked = std::time::Instant::now();
+        let answer = romm_request("GET".into(), url, "Bearer k".into(), None, Some(1));
+        assert!(answer.unwrap_err().ends_with("timed out."));
+        assert!(asked.elapsed().as_secs() < 5);
+    }
+
+    #[test]
     fn a_redirect_may_only_stay_or_become_secure() {
         let same = |from: &str, to: &str| stays_with_server(&from.parse().unwrap(), &to.parse().unwrap());
         assert!(same("http://nas:8096/a", "http://nas:8096/b"));
@@ -607,6 +682,67 @@ mod tests {
         for (from, to) in [("https://nas/a", "http://nas/a"), ("http://nas/a", "http://nas:81/a"), ("https://nas/a", "https://nas.example/a")] {
             assert!(!same(from, to), "{from} {to}");
         }
+    }
+
+    #[test]
+    fn a_slow_server_does_not_hold_the_window() {
+        let app = tauri::test::mock_builder()
+            .invoke_handler(tauri::generate_handler![off_window::jellyfin_request, off_window::jellyseerr_request, off_window::romm_request])
+            .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+        let page = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        for command in ["jellyfin_request", "jellyseerr_request", "romm_request"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/", listener.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                stream.write_all(ok("[1]").as_bytes()).unwrap();
+            });
+            let (answer, answered) = std::sync::mpsc::channel();
+            let asked = std::time::Instant::now();
+            AsRef::<tauri::Webview<_>>::as_ref(&page).clone().on_message(tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().unwrap(),
+                body: serde_json::json!({ "method": "GET", "url": url, "apiKey": "k", "authHeader": "a" }).into(),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            }, Box::new(move |_, _, response, _, _| { let _ = answer.send(response); }));
+            assert!(asked.elapsed().as_millis() < 750, "{command} held the window for {:?}", asked.elapsed());
+            match answered.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+                tauri::ipc::InvokeResponse::Ok(body) => assert_eq!(body.deserialize::<String>().unwrap(), "[1]"),
+                tauri::ipc::InvokeResponse::Err(error) => panic!("{command}: {error:?}"),
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_emulator_in_a_folder_with_a_space_starts() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("halcyon games {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (program, seen) = (dir.join("retroarch"), dir.join("seen"));
+        std::fs::write(&program, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}.new'\nmv '{0}.new' '{0}'\n", seen.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = launch_game(format!("\"{}\" -L \"{}/a core.so\" {{path}}", program.display(), dir.display()), "/roms/A \"Game\".sfc".into());
+        for _ in 0..100 { if seen.exists() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        let arguments = std::fs::read_to_string(&seen);
+        std::fs::remove_dir_all(&dir).unwrap();
+        started.unwrap();
+        assert_eq!(arguments.unwrap(), format!("-L\n{}/a core.so\n/roms/A \"Game\".sfc\n", dir.display()));
+    }
+
+    #[test]
+    fn a_command_is_split_at_spaces_outside_quotes() {
+        let split = |template: &str| command_words(template).unwrap();
+        assert_eq!(split("  retroarch -L  /cores/snes.so {path} "), ["retroarch", "-L", "/cores/snes.so", "{path}"]);
+        assert_eq!(split(r#""C:\Program Files\RetroArch\retroarch.exe" "{path}""#), [r"C:\Program Files\RetroArch\retroarch.exe", "{path}"]);
+        assert_eq!(split(r#"mame --rom="{path}" """#), ["mame", "--rom={path}", ""]);
+        assert!(split("   ").is_empty());
+        assert!(command_words(r#""/opt/my games/retroarch {path}"#).is_err());
     }
 
     #[test]

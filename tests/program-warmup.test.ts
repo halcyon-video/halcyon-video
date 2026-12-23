@@ -266,6 +266,25 @@ test('override views cover each mesh kind once, keep batching distinct and leave
   assert.equal(plain.children.length, 1);
 });
 
+test('behind the loading screen quick programs share a turn instead of pausing for input', async () => {
+  const pauses = async (behindScreen: boolean) => {
+    const f = fixture(), plain = globalThis.setTimeout, clock = performance.now;
+    let time = 0, count = 0;
+    f.renderer.compile = () => {
+      for (let i = 0; i < 20; i++) f.renderer.info.programs.push({ program: {}, getUniforms: () => { time += 10; }, getAttributes: () => {} });
+    };
+    globalThis.setTimeout = ((run: () => void) => { count++; return plain(run, 0); }) as unknown as typeof setTimeout;
+    performance.now = () => time;
+    try {
+      await compileProgramsInStages(f.renderer as unknown as THREE.WebGLRenderer, f.scene, f.camera, f.target, f.signal.signal, f.scene, undefined, { behindScreen });
+    } finally { globalThis.setTimeout = plain; performance.now = clock; }
+    return count;
+  };
+  const [interactive, covered] = [await pauses(false), await pauses(true)];
+  assert.ok(interactive >= 20, `${interactive} pauses with a visitor in the room`);
+  assert.ok(covered <= 7, `${covered} pauses behind the loading screen`);
+});
+
 test('a large room is not walked again for every drawable, and a lamp added in a yield still counts (issue #373)', async () => {
   const walks = async (drawables: number, addLamp = false) => {
     const f = fixture(false), walk = f.scene.traverseVisible;

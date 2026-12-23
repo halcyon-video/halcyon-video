@@ -46,7 +46,7 @@ fn secret() -> Result<String, String> {
 }
 fn valid_origin(value: &str) -> bool {
     Url::parse(value).ok().is_some_and(|url| {
-        let secure = url.scheme() == "https" || (url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
+        let secure = url.scheme() == "https" || (url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
         secure && url.username().is_empty() && url.password().is_none() && url.host_str().is_some()
             && url.path() == "/" && url.query().is_none() && url.fragment().is_none()
     })
@@ -258,7 +258,7 @@ mod tests {
     #[test] fn only_launch_may_outlast_the_deadline() {
         assert_eq!(operation_deadline(&Method::POST, "/v1/launch"), None); assert_eq!(operation_deadline(&Method::POST, "/v1/library"), Some(STEAM_DEADLINE)); assert_eq!(operation_deadline(&Method::POST, "/v1/connect"), Some(OPERATION_DEADLINE));
     }
-    #[test] fn pairing_accepts_only_secure_exact_web_origins() { for origin in ["http://localhost:1420", "http://127.0.0.1:1420", "https://halcyon.example"] { assert!(valid_origin(origin)); } for origin in ["http://192.168.1.5:1420", "http://halcyon.lan:1420", "file:///tmp/x", "javascript:alert(1)", "https://user@halcyon.example/", "https://halcyon.example/path"] { assert!(!valid_origin(origin)); } }
+    #[test] fn pairing_accepts_only_secure_exact_web_origins() { for origin in ["http://localhost:1420", "http://127.0.0.1:1420", "http://[::1]:1420", "https://halcyon.example"] { assert!(valid_origin(origin)); } for origin in ["http://192.168.1.5:1420", "http://[fd00::1]:1420", "http://[::2]:1420", "http://halcyon.lan:1420", "file:///tmp/x", "javascript:alert(1)", "https://user@halcyon.example/", "https://halcyon.example/path"] { assert!(!valid_origin(origin)); } }
     #[test] fn approval_is_native_app_path_and_window() { assert_eq!(approval_path("abc"), "companion-approve.html?request=abc"); assert!(is_approval_window("steam-companion-approval")); for label in ["main", "steam-sign-in", ""] { assert!(!is_approval_window(label)); } }
     #[test] fn completed_pair_is_exact_origin_and_single_delivery() {
         let state = CompanionState::default(); state.inner.lock().unwrap().completed.insert("id".into(), Completed { origin: "https://good.example".into(), token: "secret".into(), expires: now() + 30 });

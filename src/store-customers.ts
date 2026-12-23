@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from './asset-url';
 import { loadDecodedTexture } from './decoded-texture';
+import { afterRoomFiles } from './entry-files';
 import { sheetByCell } from './sheet-texture';
 import { selfLit } from './material-lighting';
 import { customerRoster, customerAtlasRows, customerSpriteFacing } from './cast-catalog';
@@ -43,7 +44,7 @@ export class StoreCustomers {
       const shadow=new THREE.Mesh(this.shadowGeometry,this.shadowMaterial);shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;shadow.renderOrder=1;group.add(shadow);
       group.userData.excludeFromSSAO=true;group.userData.aoBlendMask=true;this.group.add(group);
       const person:Browser={id,group,mesh,texture:null,state:null,time:i*.23};this.people.push(person);
-      loadDecodedTexture(assetUrl(`textures/cast/${id}/color.webp`),texture=>{
+      void afterRoomFiles().then(()=>this.disposed||loadDecodedTexture(assetUrl(`textures/cast/${id}/color.webp`),texture=>{
         if(this.disposed){texture.dispose();return;}
         const rows=customerAtlasRows(id);
         if(texture.image.width!==2048||texture.image.height!==rows*384){texture.dispose();return;}
@@ -58,7 +59,7 @@ export class StoreCustomers {
         person.texture=texture;material.map=texture;material.needsUpdate=true;
         group.position.set(person.state.x,0,person.state.z);group.visible=true;
         this.vehicles.sync();this.wake();
-      },()=>{/* Optional missing art admits no invisible customer. */});
+      },()=>{/* Optional missing art admits no invisible customer. */}));
     }
   }
   update(dt:number,camera:THREE.Camera,awake:boolean,animate=true):void {

@@ -46,7 +46,7 @@ export async function prepareInitialViewPrograms(scene: StoreScene): Promise<voi
   try {
     await compileProgramsInStages(scene.renderer, scene.scene, scene.camera,
       scene.composer?.readBuffer ?? null, scene.programWarmupController.signal, roots,
-      (fraction, detail) => updateStoreLoading(70 + 14 * fraction, detail), { flatRoots: true });
+      (fraction, detail) => updateStoreLoading(70 + 14 * fraction, detail), { flatRoots: true, behindScreen: true });
     // Models that finished downloading during that pass joined the view after
     // its snapshot, and they cast shadows too. Prepare them instead of linking
     // inside the first frame; everything already prepared is a cache hit. On
@@ -61,7 +61,7 @@ export async function prepareInitialViewPrograms(scene: StoreScene): Promise<voi
           scene.renderer.shadowMap.type, scene.programWarmupController.signal).children : [])];
       await compileProgramsInStages(scene.renderer, scene.scene, scene.camera,
         scene.composer?.readBuffer ?? null, scene.programWarmupController.signal, roots,
-        (_fraction, detail) => updateStoreLoading(84, detail), { flatRoots: true });
+        (_fraction, detail) => updateStoreLoading(84, detail), { flatRoots: true, behindScreen: true });
     }
   } finally { roots.children = []; }
 }

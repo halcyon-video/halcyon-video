@@ -209,7 +209,7 @@ export function remotePlayPlugin() {
       "log-file=stdout",
       "",
     ].join("\n"), { mode: 0o600 });
-    // A server that died without its exit hook (SIGTERM, SIGKILL, crash) leaves its relay
+    // A server that died without its exit hook (SIGKILL, crash) leaves its relay
     // orphaned; reap the one recorded for this port before starting another.
     const childPidPath = path.join(os.tmpdir(), `halcyon-turn-${port()}.child`);
     reapStaleTurn(childPidPath, confPath);
@@ -226,6 +226,11 @@ export function remotePlayPlugin() {
       if (line) console.log(`[turnserver] ${line}`);
     });
     turn = { ip, port: TURN_PORT, secret, proc };
+    // These two end the server without its exit hook. Clean up, then let the
+    // signal do what it would have done.
+    for (const signal of ["SIGINT", "SIGHUP"]) {
+      process.once(signal, () => { killAllSync(); process.kill(process.pid, signal); });
+    }
     console.log(`[remote-play] TURN relay on ${ip}:${TURN_PORT} — viewers off the LAN can reach the store`);
   }
 
