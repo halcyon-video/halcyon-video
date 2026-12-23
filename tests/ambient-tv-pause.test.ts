@@ -21,7 +21,7 @@ const createElement = page.document.createElement;
 page.document.createElement = tag => tag === 'video' ? (video = new FakeVideo('video')) : createElement(tag);
 
 let tvs: any;
-beforeEach(() => {
+const open = () => {
   tvs?.dispose();
   const film = { id: '1', title: 'Film', genres: ['Family'], libraryName: 'Movies', duration: '90 min' };
   tvs = new AmbientTvs({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), storeWidth: 46, backWallZ: -40,
@@ -29,7 +29,8 @@ beforeEach(() => {
     log() {}, addCollider() {}, requestRender() {}, requestShadowRefresh() {} });
   tvs.build();
   tvs.releaseDeferredMedia();
-});
+};
+beforeEach(open);
 after(() => tvs.dispose());
 const sourceArrives = () => video.dispatchEvent({ type: 'loadedmetadata' });
 const key = () => page.window.dispatchEvent({ type: 'keydown' });
@@ -63,4 +64,12 @@ test('waking the store during a lockout leaves the sets off until the door opens
   scene.backRoom = null; // exitBackRoomToStore clears the room first
   StoreScene.prototype.resumeAmbientTvs.call(scene);
   assert.equal(resumed, 1);
+});
+
+test('the visit after a graphics crash opens with the bundled film off', () => {
+  const before = video;
+  page.storage.set('bb_boot_context_loss_attempts', '1');
+  open();
+  page.storage.delete('bb_boot_context_loss_attempts');
+  assert.equal(video, before, 'no film was made to crash it again');
 });
