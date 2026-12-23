@@ -197,12 +197,10 @@ export function operatorAuthHeaders(
   return { 'x-api-key': secret.apiKey };
 }
 
-// btoa in the browser, Buffer under node — this module is loaded by both and
-// imports nothing, so it cannot just reach for either one.
-function base64(s: string): string {
-  const g = globalThis as any;
-  if (typeof g.btoa === 'function') return g.btoa(s);
-  return g.Buffer.from(s, 'utf8').toString('base64');
+// btoa takes bytes, not text: given a letter outside Latin-1 it throws, and
+// given an accented one it encodes something else than the UTF-8 servers expect.
+export function base64(s: string): string {
+  return btoa(Array.from(new TextEncoder().encode(s), (byte) => String.fromCharCode(byte)).join(''));
 }
 
 // ─── Client side: what this server told us ───────────────────────────────────

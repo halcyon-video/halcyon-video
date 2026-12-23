@@ -20,7 +20,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Movie } from './jellyfin';
 import { fetchText } from './fetch-text';
-import { operatorDefault } from './operator-defaults';
+import { base64, operatorDefault } from './operator-defaults';
 import { isGamesOnly } from './games-only';
 import { isPlatformEnabled } from './game-platforms';
 import { fetchGamesFromSnapshot } from './games-snapshot';
@@ -89,7 +89,7 @@ export function getRommConfig(): RommConfig | null {
 // user:password pair we fall back to a Bearer token.
 export function authHeader(config: RommConfig): string {
   if (config.apiKey.includes(':')) {
-    return `Basic ${btoa(config.apiKey)}`;
+    return `Basic ${base64(config.apiKey)}`;
   }
   return `Bearer ${config.apiKey}`;
 }
