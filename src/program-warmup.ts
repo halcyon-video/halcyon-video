@@ -226,9 +226,11 @@ export function shadowDepthProgramViews(
       if (!material?.visible) continue;
       const m = material as THREE.MeshStandardMaterial;
       const custom = mesh.customDepthMaterial;
+      // Only a cut-out's pictures reach the depth program (shadow-depth-maps.ts).
+      const cut = m.alphaTest > 0 || m.alphaToCoverage;
       const side = custom ? custom.side : vsm ? (m.shadowSide ?? m.side) : (m.shadowSide ?? SHADOW_SIDE[m.side]);
-      const signature = custom ? `custom:${custom.uuid}:${kind}` : [kind, side, m.map?.channel, (m.map as THREE.VideoTexture | null)?.isVideoTexture && m.map?.colorSpace,
-        m.alphaMap?.channel, m.alphaTest > 0 || m.alphaToCoverage, m.displacementMap?.channel, m.wireframe,
+      const signature = custom ? `custom:${custom.uuid}:${kind}` : [kind, side, cut && m.map?.channel, cut && (m.map as THREE.VideoTexture | null)?.isVideoTexture && m.map?.colorSpace,
+        cut && m.alphaMap?.channel, cut, m.displacementMap?.channel, m.wireframe,
         m.clipShadows && m.clippingPlanes?.length].join('|');
       if (seen.has(signature)) continue;
       seen.add(signature);
