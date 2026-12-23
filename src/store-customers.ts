@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { assetUrl } from './asset-url';
 import { loadDecodedTexture } from './decoded-texture';
+import { sheetByCell } from './sheet-texture';
 import { selfLit } from './material-lighting';
 import { customerRoster, customerAtlasRows, customerSpriteFacing } from './cast-catalog';
 import { customerPreference } from './customer-preferences';
@@ -36,7 +37,8 @@ export class StoreCustomers {
     for(const [i,id] of customerRoster(outsideMode,new Date().getDate()).entries()) {
       const material=new THREE.MeshStandardMaterial({transparent:false,alphaTest:.5,roughness:1,metalness:0,depthWrite:true});
       const mesh=new THREE.Mesh(this.geometry,material);mesh.name=id;mesh.position.y=3.2;mesh.receiveShadow=true;
-      mesh.onBeforeRender=(_renderer,_scene,camera)=>{camera.getWorldQuaternion(mesh.quaternion);mesh.updateMatrixWorld(true);};
+      let upload:ReturnType<typeof sheetByCell>|undefined;
+      mesh.onBeforeRender=(renderer,_scene,camera)=>{upload?.(renderer);camera.getWorldQuaternion(mesh.quaternion);mesh.updateMatrixWorld(true);};
       const group=new THREE.Group();group.name=id;group.visible=false;group.add(mesh);
       const shadow=new THREE.Mesh(this.shadowGeometry,this.shadowMaterial);shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;shadow.renderOrder=1;group.add(shadow);
       group.userData.excludeFromSSAO=true;group.userData.aoBlendMask=true;this.group.add(group);
@@ -52,6 +54,7 @@ export class StoreCustomers {
         texture.colorSpace=THREE.SRGBColorSpace;texture.generateMipmaps=false;texture.minFilter=texture.magFilter=THREE.LinearFilter;
         // Rows run top-down, so v climbs from a cell's lower edge back to its upper one.
         texture.repeat.set(1/8,-1/rows);texture.offset.set(0,1/rows);
+        upload=sheetByCell(texture);
         person.texture=texture;material.map=texture;material.needsUpdate=true;
         group.position.set(person.state.x,0,person.state.z);group.visible=true;
         this.vehicles.sync();this.wake();

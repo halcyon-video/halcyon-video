@@ -21,7 +21,7 @@ import { inclusiveTimes, selfTimes } from './entry-profile.mjs';
 
 /** Lower these with every step that removes something; never raise one for a feature.
  * A shopper in the doorway or not makes a difference of one. */
-const CEILING = { programs: 49, textureMB: 75 };
+const CEILING = { programs: 49, textureMB: 60 };
 
 const args = process.argv.slice(2);
 const opt = (key, fallback) => { const i = args.indexOf('--' + key); return i < 0 ? fallback : args[i + 1]; };
@@ -113,10 +113,12 @@ function instrument() {
   };
   before('activeTexture', a => void (unit = a[0]));
   before('bindTexture', a => { bound.set(unit + ':' + a[0], a[1]); });
+  const megabytes = (a, data) => (data.byteLength ?? (a.length === 9 ? a[4] * a[5] : data.width * data.height) * 4) / 1e6;
   const upload = (a, data) => {
+    const part = a.length === 9 && !data.byteLength; // a cell of a sheet: x, y, width, height, format, type, picture
     const target = a[0] >= 0x8515 && a[0] <= 0x851a ? 0x8513 : a[0];
-    const noted = { data, texture: bound.get(unit + ':' + target), at: performance.now(), mb: (data.byteLength ?? data.width * data.height * 4) / 1e6,
-      width: data.width ?? a[a.length > 9 ? 5 : 3], height: data.height ?? a[a.length > 9 ? 6 : 4],
+    const noted = { data, texture: bound.get(unit + ':' + target), at: performance.now(), mb: megabytes(a, data),
+      width: part ? a[4] : data.width ?? a[a.length > 9 ? 5 : 3], height: part ? a[5] : data.height ?? a[a.length > 9 ? 6 : 4],
       from: data.currentSrc || origin.get(data) || data.constructor.name, by: stack(4) };
     uploads.push(noted);
     return noted;
@@ -125,7 +127,7 @@ function instrument() {
   before('shaderSource', a => { count.sourceKB += a[1].length / 1e3; });
   for (const name of ['texImage2D', 'texSubImage2D', 'texSubImage3D']) before(name, a => {
     const data = a.findLast(value => value && typeof value === 'object');
-    if (data) { count.textureMB += (data.byteLength ?? data.width * data.height * 4) / 1e6; return upload(a, data); }
+    if (data) { count.textureMB += megabytes(a, data); return upload(a, data); }
   });
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) before(name, () => { count.draws++; });
 }
