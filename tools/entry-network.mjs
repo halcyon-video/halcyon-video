@@ -106,7 +106,7 @@ try {
   const repeats = host.log.filter((r, i) => r.status === 200 && host.log.findIndex(o => o.name === r.name) < i && !/worker/.test(r.name));
   const result = { opens, full: (full - tapped) / 1e3, inRoomKB: sum(host.log) / 1e3, inHandKB: sum(requests) / 1e3, repeats: repeats.length, wait: (walking - tapped) / 1e3, page: (offered - opened) / 1e3, busy, moving: moving / 1e3,
     beforeTapKB: sum(requests.filter(r => r.start < tapped)) / 1e3, afterTapKB: sum(requests.filter(r => r.start >= tapped)) / 1e3, requests: requests.length,
-    list: requests.map(r => ({ ...r, start: (r.start - tapped) / 1e3, end: r.end ? (r.end - tapped) / 1e3 : null, asker: askers.get(r.name) ?? 'worker or preload' })) };
+    list: host.log.map(r => ({ ...r, start: (r.start - tapped) / 1e3, end: r.end ? (r.end - tapped) / 1e3 : null, asker: askers.get(r.name) ?? 'worker or preload' })) };
   if (!args.includes('--quiet')) for (const r of requests)
     console.log(`${(r.bytes / 1e3).toFixed(1).padStart(8)} kB ${r.raw && r.bytes < r.raw ? `of ${(r.raw / 1e3).toFixed(0)}`.padEnd(8) : '        '} ${s(r.start)} ${s(r.end)}  ${r.status === 200 ? '' : r.status + ' '}${r.name}\n${' '.repeat(38)}${askers.get(r.name) ?? 'worker or preload'}`);
   console.log(`${opens ? '' : 'NOT OPEN: '}entry page after ${result.page.toFixed(1)} s, walking ${result.wait.toFixed(1)} s after the tap; main thread in long tasks ${busy.toFixed(1)} s, files on their way during ${result.moving.toFixed(1)} s`);

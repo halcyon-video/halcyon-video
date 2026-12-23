@@ -48,6 +48,14 @@ export function mobileRoomLightingExpected(): boolean {
 const pending = new THREE.Texture({ width: 3 * BAKED_ROOM_CUBE_SIZE, height: 4 * BAKED_ROOM_CUBE_SIZE });
 pending.mapping = THREE.CubeUVReflectionMapping;
 
+/** The shipped maps lie byte by byte in planes (all first bytes of every pixel,
+ * then all second bytes): the same light, a quarter fewer bytes after gzip. */
+export function fromPlanes(planes: ArrayBuffer): ArrayBuffer {
+  const from = new Uint8Array(planes), to = new Uint8Array(from.length), pixels = from.length / 8;
+  for (let plane = 0, read = 0; plane < 8; plane++) for (let i = 0, write = plane; i < pixels; i++, write += 8) to[write] = from[read++];
+  return to.buffer;
+}
+
 /** `bake` renders the stand-in environment. It links nine programs one after
  * the other with the visitor waiting, so it runs only if the room has to be
  * drawn without the shipped map: a slow connection, a failed download, or a
@@ -61,7 +69,7 @@ export function loadMobileRoomLighting(scene: THREE.Scene, signal: AbortSignal, 
   rooms.set(scene, room);
   void Promise.all([
     fetch(assetUrl(`lighting/${era}/store-environment.json`), {signal}).then(r => { if (!r.ok) throw Error('Lighting metadata unavailable'); return r.json(); }),
-    fetch(assetUrl(`lighting/${era}/store-environment.bin.gz`), {signal}).then(async r => {
+    fetch(assetUrl(`lighting/${era}/store-environment.planes.gz`), {signal}).then(async r => {
       if (!r.ok) throw Error('Lighting map unavailable');
       const bytes = await r.arrayBuffer();
       // Some static hosts send Content-Encoding: gzip for .gz files, so fetch
@@ -75,7 +83,7 @@ export function loadMobileRoomLighting(scene: THREE.Scene, signal: AbortSignal, 
     if (disposed || signal.aborted || (scene.environment !== pending && scene.environment !== room.fallback)) return;
     if (!Number.isInteger(meta.width) || !Number.isInteger(meta.height) || meta.width * meta.height * 8 !== buffer.byteLength) throw Error('Invalid baked lighting');
     if (meta.height !== 4 * BAKED_ROOM_CUBE_SIZE) console.warn('[lighting] Baked map size differs from the bootstrap; lit programs will recompile');
-    texture = new THREE.DataTexture(new Uint16Array(buffer), meta.width, meta.height, THREE.RGBAFormat, THREE.HalfFloatType);
+    texture = new THREE.DataTexture(new Uint16Array(fromPlanes(buffer)), meta.width, meta.height, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.name = `Offline daytime ${era} store lighting`;
     texture.mapping = THREE.CubeUVReflectionMapping;
     texture.colorSpace = THREE.LinearSRGBColorSpace;
