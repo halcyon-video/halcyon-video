@@ -629,8 +629,8 @@ const CATALOG_PAGE_SIZE = 500;
 /**
  * Fetch every item of a catalog Items query in CATALOG_PAGE_SIZE chunks.
  * `itemsUrl` must already carry its query string; StartIndex/Limit plus a
- * stable SortBy (required for consistent pagination — downstream re-sorts
- * anyway, see store-plan's shelfTitleCompare) are appended here. Throws on
+ * stable SortBy (required for consistent pagination — shelves re-sort anyway,
+ * see store-plan's shelfTitleCompare; episodes ask for theirs) are appended here. Throws on
  * an unparseable page; callers keep their existing error handling.
  */
 // Liveness tap for the paged catalog walk. Every library sync fans out into
@@ -661,11 +661,11 @@ async function requestPage(url: string, token: string): Promise<string> {
   }
 }
 
-async function fetchItemsPaged(itemsUrl: string, token: string): Promise<any[]> {
+async function fetchItemsPaged(itemsUrl: string, token: string, sortBy = 'SortName'): Promise<any[]> {
   const items: any[] = [];
   for (;;) {
     const responseStr = await requestPage(
-      `${itemsUrl}&SortBy=SortName&SortOrder=Ascending&StartIndex=${items.length}&Limit=${CATALOG_PAGE_SIZE}`,
+      `${itemsUrl}&SortBy=${sortBy}&SortOrder=Ascending&StartIndex=${items.length}&Limit=${CATALOG_PAGE_SIZE}`,
       token
     );
 
@@ -1246,19 +1246,16 @@ async function fetchSeriesEpisodes(
 ): Promise<Episode[]> {
   const url = normalizeUrl(jellyfinUrl);
   try {
-    const responseStr = await jellyfinRequest(
-      "GET",
+    let items = await fetchItemsPaged(
       // SortBy=ParentIndexNumber,IndexNumber is season-then-episode ORDER.
       // SortName sorts lexically by episode TITLE, which scrambled the list:
       // the season panel's "first episode of season N" lookup, the episode
       // selector's index, and playback's up-next step all walk this array, so
       // they were all reading a mis-ordered series.
-      `${url}/Users/${userId}/Items?ParentId=${seriesId}&IncludeItemTypes=Episode&Recursive=true&Fields=Path,Overview,RunTimeTicks,PremiereDate,UserData${dialect === "emby" ? ",MediaSources" : ""}&SortBy=ParentIndexNumber,IndexNumber&SortOrder=Ascending&Limit=500`,
-      undefined,
-      token
+      `${url}/Users/${userId}/Items?ParentId=${seriesId}&IncludeItemTypes=Episode&Recursive=true&Fields=Path,Overview,RunTimeTicks,PremiereDate,UserData${dialect === "emby" ? ",MediaSources" : ""}`,
+      token,
+      'ParentIndexNumber,IndexNumber'
     );
-    const data = JSON.parse(responseStr);
-    let items: any[] = data.Items || [];
     if (dialect === "emby") for (const item of items) extractPlaybackInfo(item, url, token);
     // Media Release Date pin (#42): a series that premiered before the rolling
     // cutoff still shelves, but episodes that aired after it haven't happened
