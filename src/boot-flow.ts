@@ -829,10 +829,16 @@ export async function checkCredentialsAndLoad() {
     d.log('[System] File credentials (.env.local) found. Authenticating automatically...', 'system');
     try {
       const session = await provider().authenticate(envUrl, { username: envUser, password: envPass });
-      localStorage.setItem('jellyfin_url', envUrl);
+      // Through the source list, which is what the sync reads: the bare keys
+      // alone would leave a source from an earlier session on its dead token.
+      addMediaSource({
+        kind: provider().id,
+        url: envUrl,
+        token: session.accessToken,
+        userId: session.userId,
+        userName: session.userName,
+      });
       localStorage.setItem('jellyfin_username', envUser);
-      localStorage.setItem('jellyfin_token', session.accessToken);
-      localStorage.setItem('jellyfin_userid', session.userId);
       localStorage.setItem('jellyfin_last_userid', session.userId);
       jellyfinUrl = envUrl;
       token = session.accessToken;

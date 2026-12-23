@@ -60,6 +60,7 @@ import {
 // GH #84: a title knows which connected server shelved it, and every call
 // made ABOUT a title routes back to that one.
 import { connectionForTitle, findTitleByCarryId } from './media-sources';
+import { settleConnectionEdits } from './connection-edits';
 import { isMomAndPop } from './store-format';
 import {
   fetchComingSoonMovies,
@@ -1712,37 +1713,13 @@ function closeSettingsDrawer(returnToTerminal = true) {
   }
 }
 
-/**
- * Reload tail for drawer connection edits. If the user typed a new Jellyfin
- * password, exchange it for a fresh token right now (it only ever lives in
- * memory); otherwise, if the server/username changed, drop the stale token so
- * boot goes straight to the login/cards flow instead of retry-looping against
- * the new server with the old session. Non-Jellyfin edits (Jellyseerr/Romm)
- * fall through to a plain reload.
- */
+/** Reload tail for drawer connection edits — see settleConnectionEdits. */
 async function finishConnectionEditsAndReload() {
   await flushConfigPush();
-  const password = settingsPendingJellyfinPassword;
+  const edits = { password: settingsPendingJellyfinPassword, authReset: settingsPendingAuthReset };
   settingsPendingJellyfinPassword = null;
-  const url = localStorage.getItem('jellyfin_url');
-  const username = localStorage.getItem('jellyfin_username');
-  if (password && url && username) {
-    try {
-      const session = await provider().authenticate(url, { username, password });
-      localStorage.setItem('jellyfin_token', session.accessToken);
-      localStorage.setItem('jellyfin_userid', session.userId);
-      localStorage.setItem('jellyfin_last_userid', session.userId);
-      logToConsole('[Settings] Re-authenticated with the new credentials.', 'system');
-    } catch (e: any) {
-      logToConsole(`[Settings] Re-auth failed (${e?.message ?? e}) — boot will show the login screen.`, 'system');
-      localStorage.removeItem('jellyfin_token');
-      localStorage.removeItem('jellyfin_userid');
-    }
-  } else if (settingsPendingAuthReset) {
-    localStorage.removeItem('jellyfin_token');
-    localStorage.removeItem('jellyfin_userid');
-  }
   settingsPendingAuthReset = false;
+  await settleConnectionEdits(edits, provider(), (msg) => logToConsole(msg, 'system'));
   setTimeout(() => location.reload(), 400);
 }
 
