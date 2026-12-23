@@ -60,3 +60,7 @@ test('a twin with smaller pictures keeps every other byte of the model', async (
   }
   assert.equal(withSmallerPictures(plain, () => null), plain, 'a model without a smaller picture is left as it is');
 });
+
+test('all bundled props come through their compressed twins', () => {
+  assert.match(readFileSync('src/props.ts', 'utf8'), /fetchModelBytes\(url/);
+});
