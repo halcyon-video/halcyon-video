@@ -120,6 +120,9 @@ export function syncTouchAction(scene: StoreScene, terminal: boolean): void {
 }
 
 const CSS = `
+/* The store is the whole page: a pinch, a double tap or a long press that
+   lands on it must not zoom it, select it or raise the browser's own menu. */
+html, body { touch-action: pan-x pan-y; overscroll-behavior: none; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
 /* A phone's first usable frame is the budget boundary; do not spend another
    six tenths of a second fading the boot console over it. */
 #boot-overlay { transition: none !important; }
@@ -261,6 +264,8 @@ export function installStoreTouchControls(callbacks: InputCallbacks, poke: () =>
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
+  // iPhones pinch the page through their own gesture events, whatever touch-action says.
+  document.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
 
   const root = document.createElement('div');
   root.id = 'store-touch-controls';
