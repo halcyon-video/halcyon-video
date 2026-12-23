@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 // under `node --test`'s type-stripping loader, which can't resolve the bare
 // sibling specifier (same note as media-date-screen.ts).
 import { activeMediaCutoff, movieAddedTime, titleReleasedBy } from './media-release-date.ts';
+import { fetchText } from './fetch-text.ts';
 import { MAX_SYNCED_VALUE_LEN } from './store-config-keys.ts';
 import { HEVC_MAIN_SUPPORTED, HEVC_MAIN10_SUPPORTED } from './playback-capability.ts';
 import type { Movie, MediaStreamInfo, MovieVersion, MediaPlaybackInfo, Episode, JellyfinLibrary, LibrarySummary } from './providers/media-source-provider.ts';
@@ -270,24 +271,13 @@ async function jellyfinRequest(
       if (dialect === "emby" && token) headers["X-Emby-Token"] = token;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60-second timeout
-
     try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body || undefined,
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
+      const { response, text } = await fetchText(url, { method, headers, body: body || undefined }, 60_000);
       if (!response.ok) {
-        const text = await response.text();
         throw new Error(`HTTP error ${response.status}: ${dialect === "emby" ? "Media server request failed" : text}`);
       }
-      return await response.text();
+      return text;
     } catch (e: any) {
-      clearTimeout(timeoutId);
       if (e.name === 'AbortError') {
         throw new Error("Media server request timed out after 60 seconds");
       }

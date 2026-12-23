@@ -16,6 +16,7 @@
 // and plex.tv sends `access-control-allow-origin: *`. Verified on the wire, so
 // this backend needs no Rust command and behaves the same in the browser build
 // as in the desktop one.
+import { fetchText } from './fetch-text.ts';
 import type {
   Episode,
   Library,
@@ -427,15 +428,11 @@ async function plexJson<T = any>(
   init?: { method?: string; timeoutMs?: number; label?: string }
 ): Promise<T> {
   const timeoutMs = init?.timeoutMs ?? PLEX_SYNC_TIMEOUT_MS;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = setTimeout(() => controller?.abort(), timeoutMs);
   let res: Response;
+  let text: string;
   try {
-    res = await fetch(url, {
-      method: init?.method ?? 'GET',
-      headers: plexHeaders(token),
-      signal: controller?.signal,
-    });
+    ({ response: res, text } = await fetchText(
+      url, { method: init?.method ?? 'GET', headers: plexHeaders(token) }, timeoutMs));
   } catch (e: any) {
     if (e?.name === 'AbortError') {
       throw new Error(
@@ -444,8 +441,6 @@ async function plexJson<T = any>(
       );
     }
     throw e;
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const target = init?.label ?? hostLabel(url);
@@ -454,7 +449,6 @@ async function plexJson<T = any>(
     }
     throw new Error(`Plex HTTP error ${res.status} for ${init?.label ? `${init.label} (${redactToken(url)})` : redactToken(url)}`);
   }
-  const text = await res.text();
   if (!text) return {} as T;
   try {
     return JSON.parse(text) as T;
