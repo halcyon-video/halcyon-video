@@ -205,7 +205,27 @@ fn send_failed(e: reqwest::Error) -> String {
     if e.is_redirect() {
         return "The server sent this request on to another address. Enter the server's final address instead.".to_string();
     }
-    format!("Request failed: {}", e)
+    let server = e.url().map(server_name).unwrap_or_else(|| "the server".to_string());
+    // The page shows these, and waits no longer for a request that "timed out".
+    if e.is_connect() {
+        let secure = e.url().is_some_and(|url| url.scheme() == "https");
+        let certificate = if secure { ", and that its certificate is valid" } else { "" };
+        return format!("Could not reach {server}. Check the address and that the server is running{certificate}.");
+    }
+    if e.is_timeout() { return format!("Request to {server} timed out."); }
+    format!("Request to {server} failed: {}", e.without_url())
+}
+
+/// Name and port only: the rest of an address may carry a login.
+fn server_name(url: &url::Url) -> String {
+    let host = url.host_str().unwrap_or("the server");
+    url.port().map_or(host.to_string(), |port| format!("{host}:{port}"))
+}
+
+/// What the server answered, in full.
+fn answer_text(response: reqwest::blocking::Response) -> Result<String, String> {
+    let url = response.url().clone();
+    response.text().map_err(|e| send_failed(e.with_url(url)))
 }
 
 fn jellyfin_request(
@@ -256,7 +276,7 @@ fn jellyfin_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -321,7 +341,7 @@ fn jellyseerr_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -362,7 +382,7 @@ fn romm_request(
 
     let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
-    let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
+    let body_str = answer_text(response)?;
 
     if http_code >= 400 {
         return Err(format!("HTTP error {}: {}", http_code, body_str));
@@ -615,6 +635,30 @@ mod tests {
             }
         });
         assert_eq!(jellyseerr_request("GET".into(), format!("http://{address}/api"), "secret".into(), None).unwrap(), "[1]");
+    }
+
+    #[test]
+    fn a_failed_request_says_which_way_it_failed_and_not_with_what() {
+        let ask = |address: &str, limit: u64| {
+            let url = format!("{address}/Items?api_key=secret");
+            server_client(limit).unwrap().get(url).send().map_err(send_failed).and_then(answer_text)
+        };
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let nobody = ask(&format!("http://{closed}"), 5).unwrap_err();
+        assert_eq!(nobody, format!("Could not reach {closed}. Check the address and that the server is running."));
+        // One that takes the call and never speaks, one that stops halfway.
+        for spoken in ["", "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n[1,"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                stream.write_all(spoken.as_bytes()).unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            });
+            // The page repeats a lost request, but not one that "timed out".
+            assert_eq!(ask(&format!("http://{address}"), 1).unwrap_err(), format!("Request to {address} timed out."));
+        }
     }
 
     #[test]
