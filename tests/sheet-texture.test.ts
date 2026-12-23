@@ -10,10 +10,13 @@ const sheet = () => {
   return texture;
 };
 const renderer = () => {
-  const boxes: number[][] = [], calls: string[] = [];
+  const boxes: number[][] = [], calls: string[] = [], known = new Set<number>();
   return { boxes, calls,
+    getContext: () => ({ UNPACK_ROW_LENGTH: 1, UNPACK_IMAGE_HEIGHT: 2, UNPACK_SKIP_PIXELS: 3, UNPACK_SKIP_ROWS: 4, UNPACK_SKIP_IMAGES: 5 }),
+    state: { pixelStorei: (name: number, value: number) => { assert.equal(value, 0); known.add(name); } },
     initTexture: (texture: THREE.Texture) => { calls.push(`room, data ${texture.source.dataReady}`); },
     copyTextureToTexture: (from: THREE.Texture, to: THREE.Texture, region: THREE.Box2, at: THREE.Vector2) => {
+      assert.equal(known.size, 5, 'a setting Three does not know it asks the driver for, which waits for the drawing');
       assert.notEqual(from, to);
       assert.deepEqual(at.toArray(), region.min.toArray());
       boxes.push([region.min.x, region.min.y, region.max.x, region.max.y]);

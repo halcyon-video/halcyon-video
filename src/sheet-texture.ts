@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-type Copier = Pick<THREE.WebGLRenderer, 'initTexture' | 'copyTextureToTexture'>;
+type Copier = Pick<THREE.WebGLRenderer, 'initTexture' | 'copyTextureToTexture' | 'getContext' | 'state'>;
 
 /**
  * Uploads a sprite sheet cell by cell. A shopper's sheet holds forty poses in
@@ -35,6 +35,11 @@ export function sheetByCell(sheet: THREE.Texture): (renderer: Copier) => void {
       renderer.initTexture(sheet);
       sheet.source.dataReady = true; // after a lost context the whole sheet goes up again
     }
+    // Three puts these settings back after a copy. One it has never set it asks
+    // the driver for, and the answer waits for all the drawing still queued.
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    for (const setting of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES])
+      (renderer.state as unknown as { pixelStorei(name: number, value: number): void }).pixelStorei(setting, 0);
     renderer.copyTextureToTexture(picture, sheet, region, corner.copy(region.min));
   };
 }
