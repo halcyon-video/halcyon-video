@@ -3420,12 +3420,12 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
     const spawnMpv = async (): Promise<boolean> => {
       const started = await playLocalWithMpv(
         localPath, playbackId, resumeTicks, durationTicks, await resolveMpvPrefArgs(),
-        (_positionTicks, endedNaturally) => {
+        (positionTicks, endedNaturally) => {
           ui.isPlaybackActive = false;
           // Series binge-watching, same as the HTML5 path below: a natural
           // end rolls straight into the next queued episode; mpv is spawned
           // again via the ordinary recursive launch, same as a fresh play.
-          const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures());
+          const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures(), { positionTicks, durationTicks });
           if (nextEp) {
             logToConsole(`[Video] "${movie.title}" — up next: ${episodeLabel(nextEp)}.`, 'video');
             void launchVideoPlayback(movie, nextEp.id, nextEp.path || undefined, false, fromCouch);
@@ -3639,7 +3639,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
         // The WebGL context died while the movie played; the store behind the
         // player is a dead canvas. Report the stop, then take the reload we
         // deferred instead of "resuming" a frozen scene. Issue #70.
-        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
         logToConsole('[System] Applying deferred context-loss reload...', 'system');
         setTimeout(() => location.reload(), 250);
         return;
@@ -3649,9 +3649,9 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
       // handler above) — only a natural end counts as "watched"/advances.
       // startHidden stays false: the tape animation is the gesture for
       // STARTING a title, not for continuing one.
-      const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures());
+      const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures(), { positionTicks, durationTicks });
       if (nextEp) {
-        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
         logToConsole(`[Video] "${movie.title}" — up next: ${episodeLabel(nextEp)}.`, 'video');
         videoPlayer?.beginTransition(`Up next — ${episodeLabel(nextEp)}`);
         void launchVideoPlayback(movie, nextEp.id, nextEp.path || undefined, false, fromCouch)
@@ -3663,7 +3663,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
           });
         return;
       }
-      playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+      playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
       finishPlayback(movie, fromCouch);
     },
     onFatalError: () => {
