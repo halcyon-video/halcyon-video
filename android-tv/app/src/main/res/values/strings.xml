@@ -7,6 +7,7 @@
     <string name="setup_hint">192.168.1.20:1420</string>
     <string name="setup_connect">Connect</string>
     <string name="setup_empty">Type an address first.</string>
+    <string name="setup_unusable">That is not an address. It should look like 192.168.1.20:1420</string>
     <string name="setup_footnote">Long-press BACK at any time to come back here.</string>
 
     <string name="waiting_title">Looking for the store…</string>
