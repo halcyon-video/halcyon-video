@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry, BufferGeometry, MeshStandardMaterial} from 'three';
-import {mergeAdjacentMaterialGroups} from '../src/material-groups.ts';
+import {joinSides,mergeAdjacentMaterialGroups} from '../src/material-groups.ts';
 
 test('clasp edge faces share one draw while print, UVs and every triangle stay intact',()=>{
   const geometry=new BoxGeometry(.03,.3,.9),face=new MeshStandardMaterial(),edge=new MeshStandardMaterial();
@@ -25,4 +25,15 @@ test('different finishes, gaps and undefined material slots stay separate',()=>{
   const before=JSON.parse(JSON.stringify(g.groups));
   mergeAdjacentMaterialGroups(g,[a,b]);assert.deepEqual(g.groups,before);
   g.dispose();a.dispose();b.dispose();
+});
+
+test('both sides of a retail front are one draw over the same triangles', () => {
+  const box = new BoxGeometry(), before = box.groups.map(g => ({ ...g }));
+  joinSides(box);
+  assert.equal(box.groups.length, before.length - 1);
+  assert.deepEqual(box.groups[0], { start: 0, count: before[0].count + before[1].count, materialIndex: 0 });
+  assert.deepEqual(box.groups.slice(1), before.slice(2));
+  const apart = new BufferGeometry();
+  apart.addGroup(0, 6, 0); apart.addGroup(12, 6, 1);
+  assert.equal(joinSides(apart).groups.length, 2, 'not across a gap');
 });

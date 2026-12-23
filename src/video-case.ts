@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Movie, Episode } from './jellyfin';
 import { loadGameFaceTexture, isTwoFlapSpine, jewelSpineComposite, uprightSpine } from './game-case-art';
 import { BLURAY_KEEPCASE_DIMS, isJewelCasePlatform, JEWEL_FAT_DEPTH_IN, gameConstruction, WHITE_CLAMSHELL_DIMS, isWhiteClamshell, type CaseDimensions, GAME_BOX_IN } from './packaging-formats';
+import { joinSides } from './material-groups';
 import { modelCaseGeometry, cloneCaseGeometry, withCaseConstructionMaterials, clearCaseModels, isCaseConstructionMaterial } from './packaging-model';
 import { getReviewSnippetForMovie } from './review-snippets';
 import { getActiveTheme } from './themes';
@@ -1629,6 +1630,7 @@ export function createClonedCaseGeometry(
 ): THREE.BufferGeometry {
   const baseGeo = rental ? getRentalGeometry(isAnimated, dims) : getGeometry(isAnimated, dims);
   const geo = cloneCaseGeometry(baseGeo);
+  if (!rental) joinSides(geo); // getGlobalFrontMaterials: one spine finish on both sides
 
   const texIndices = new Float32Array(count);
   const texIdxAttr = new THREE.InstancedBufferAttribute(texIndices, 1);
