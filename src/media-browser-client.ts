@@ -641,13 +641,31 @@ const CATALOG_PAGE_SIZE = 500;
 // listener, which is exactly the semantics a stall watchdog wants.
 let pageProgressTick: (() => void) | null = null;
 
+// How long to wait before asking again for a page that got lost. A library sync
+// makes hundreds of requests, often on wifi, against a server that is also
+// scanning or transcoding; without this a single dropped one lost the whole
+// library it belonged to. Refusals (4xx) and our own 60 s timeout are final:
+// neither gets better by repeating it.
+const PAGE_RETRY_DELAYS_MS = [500, 2000];
+
+async function requestPage(url: string, token: string): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await jellyfinRequest("GET", url, undefined, token);
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      const final = /timed out/.test(msg) || /^HTTP error 4(?!08|29)/.test(msg);
+      if (final || attempt >= PAGE_RETRY_DELAYS_MS.length) throw e;
+      await new Promise((resolve) => setTimeout(resolve, PAGE_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
 async function fetchItemsPaged(itemsUrl: string, token: string): Promise<any[]> {
   const items: any[] = [];
   for (;;) {
-    const responseStr = await jellyfinRequest(
-      "GET",
+    const responseStr = await requestPage(
       `${itemsUrl}&SortBy=SortName&SortOrder=Ascending&StartIndex=${items.length}&Limit=${CATALOG_PAGE_SIZE}`,
-      undefined,
       token
     );
 
