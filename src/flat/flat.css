@@ -171,9 +171,13 @@
 
 .flat-awning-text {
   font-family: var(--font-display, 'Archivo Black'), 'Bebas Neue', sans-serif;
-  font-size: 3.8rem;
+  /* One whole line on any screen, whatever the house is called: a capital of
+     this face and the space after it take about one em. */
+  font-size: min(3.8rem, calc((100vw - 24px) / var(--awning-letters, 7)));
   font-weight: 400;
-  letter-spacing: 12px;
+  letter-spacing: 0.1974em;
+  margin-right: -0.1974em; /* the space after the last letter is not the name's */
+  white-space: nowrap;
   text-transform: uppercase;
   color: #ffffff;
   text-shadow:
