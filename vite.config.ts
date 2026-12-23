@@ -27,6 +27,9 @@ import {
 // @ts-expect-error plain-js server middleware
 import { integrationProxyPlugin, localEndpointGuardPlugin } from "./tools/integration-proxy.mjs";
 
+// @ts-expect-error plain-js server helper
+import { configuredHostNames } from "./tools/allowed-hosts.mjs";
+
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
@@ -116,10 +119,7 @@ const operatorEnv = readOperatorEnv({ ...envFromFiles, ...process.env });
 const operatorPublic = publicOperatorDefaults(operatorEnv);
 
 // @ts-expect-error process is a nodejs global
-const configuredHosts: string[] = (process.env.HALCYON_ALLOWED_HOSTS ?? "")
-  .split(",")
-  .map((h: string) => h.trim())
-  .filter(Boolean);
+const configuredHosts: string[] = configuredHostNames(process.env.HALCYON_ALLOWED_HOSTS);
 
 const allowedHosts: string[] | true = configuredHosts.includes("all")
   ? true
