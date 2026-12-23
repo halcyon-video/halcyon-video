@@ -10,9 +10,10 @@ import { CUSTOMER_SEPARATION, type CustomerStop } from './customer-simulation.ts
 export function customerStops(plan: StorePlan, libraries: readonly JellyfinLibrary[], fixtures: readonly SlottedFixture[],
   nav: ClerkNavGrid, exit: NavPoint, checkout: NavPoint): CustomerStop[] {
   const result: CustomerStop[] = [];
+  const reachable = nav.reachableFrom(exit.x, exit.z);
   function add(stop: CustomerStop) {
     const safe = nav.nearestWalkable(stop.x, stop.z, .75);
-    if (!safe || !nav.findPath(exit.x, exit.z, safe.x, safe.z)) return;
+    if (!safe || !reachable(safe.x, safe.z)) return;
     // Shopping never reserves the door, central entrance approach or register.
     if (Math.hypot(safe.x-exit.x,safe.z-exit.z)<4 || Math.hypot(safe.x-checkout.x,safe.z-checkout.z)<4) return;
     if (result.some(p=>Math.hypot(p.x-safe.x,p.z-safe.z)<CUSTOMER_SEPARATION+.15)) return;

@@ -223,6 +223,33 @@ export class ClerkNavGrid {
     finally { for(const index of marked)this.blocked[index]=0; }
   }
 
+  /**
+   * Every place that can be walked to from (x, z), found in one sweep: the
+   * answer is true exactly where findPath from there returns a route. For
+   * callers with many targets and one start who need no route, only a yes.
+   */
+  reachableFrom(x: number, z: number): (tx: number, tz: number) => boolean {
+    const start = this.nearestWalkable(x, z, 4.0);
+    const reached = new Uint8Array(this.blocked.length);
+    const { cols, rows, blocked } = this;
+    // Straight steps alone reach what diagonal ones do: a diagonal needs both
+    // cells beside it open (see findPath).
+    const open: number[] = [];
+    const visit = (idx: number) => { if (!blocked[idx] && !reached[idx]) { reached[idx] = 1; open.push(idx); } };
+    if (start) visit(this.cellOf(start.x, start.z));
+    while (open.length) {
+      const at = open.pop()!, c = at % cols;
+      if (c > 0) visit(at - 1);
+      if (c < cols - 1) visit(at + 1);
+      if (at >= cols) visit(at - cols);
+      if (at < (rows - 1) * cols) visit(at + cols);
+    }
+    return (tx, tz) => {
+      const goal = this.nearestWalkable(tx, tz, 2.5);
+      return !!goal && reached[this.cellOf(goal.x, goal.z)] === 1;
+    };
+  }
+
   findPath(sx: number, sz: number, tx: number, tz: number): NavPoint[] | null {
     const start = this.nearestWalkable(sx, sz, 4.0);
     const goal = this.nearestWalkable(tx, tz, 2.5);
