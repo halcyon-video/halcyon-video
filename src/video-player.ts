@@ -1362,12 +1362,13 @@ export class VideoPlayer {
       this.opts?.log?.('[Video] Subtitle track failed to load; playing without captions.');
       this.subtitlesBtn.setAttribute('hidden', '');
     };
-    el.addEventListener('error', failed);
     this.video.appendChild(el);
     this.subtitleTrackEl = el;
     fetchText(url, {}, SUBTITLE_SILENCE_MS).then(({ response, text }) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (this.subtitleTrackEl !== el) return; // another pick, or closed, meanwhile
+      // Only now: a <track> also reports an error for having no address yet.
+      el.addEventListener('error', failed);
       el.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
     }).catch(failed);
     // The TextTrack behind a freshly-appended <track> only becomes usable once
