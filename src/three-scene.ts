@@ -1,5 +1,6 @@
 import { setChangedShelfMatrix } from './shelf-instance-matrix';
 import { releaseUploadRenderer } from './poster-textures';
+import { retireRenderer } from './retire-renderer';
 import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, updateMobileRoomLighting } from './mobile-room-lighting';
@@ -5927,8 +5928,7 @@ export class StoreScene {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
       this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
       this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
+      retireRenderer(this.renderer);
     }
     if (this.chimeCtx) {
       this.chimeCtx.close().catch(() => {});

@@ -307,6 +307,7 @@ let contextLossGaveUp = false;
  */
 function installContextLossRecovery(canvas: HTMLCanvasElement) {
   canvas.addEventListener('webglcontextlost', (event) => {
+    if (!canvas.isConnected) return; // a rebuild retired this store (retire-renderer.ts)
     // Without this, the browser treats the loss as permanent and never fires
     // webglcontextrestored — reload is the only escape either way, but a
     // future GPU-side recovery (or three.js's own restore path) needs this
