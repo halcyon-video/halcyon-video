@@ -117,20 +117,22 @@ export function floorPromotionPlacements(
   for (const index of priority) {
     const bp = FLOOR_PROMOTION_BLUEPRINTS[index];
     if (!viable.includes(bp) || result.length >= needed) continue;
-    const candidates: Footprint[] = [];
-    for (let z = bp.kind === 'pv-drape-table' ? Math.max(-18, bounds.minZ + 8) : bounds.minZ + 8; z <= Math.min(-9, bounds.maxZ - 24); z += 1.5) {
-      for (let x = bounds.minX + 6; x <= bounds.maxX - 6; x += 1.5) {
-        const fp: Footprint = { label: `fixture:${bp.id}`, kind: 'fixture',
-          cx: x, cz: z, w: bp.w, d: bp.d, yaw: 0, clearance: bp.clearance };
-        if (fits(fp, placed, bounds)) candidates.push(fp);
-      }
-    }
+    const candidates: { fp: Footprint; score: number }[] = [];
     const displays = placed.filter(o => o.kind === 'fixture' && o.clearance);
     const score = (p: Footprint) => displays.length
       ? Math.min(...displays.map(o => Math.hypot(p.cx - o.cx, p.cz - o.cz)))
       : -Math.hypot(p.cx - centerX, p.cz - (bounds.minZ - 9) / 2);
-    candidates.sort((a, b) => score(b) - score(a) || b.cz - a.cz || a.cx - b.cx);
-    const chosen = candidates[0];
+    for (let z = bp.kind === 'pv-drape-table' ? Math.max(-18, bounds.minZ + 8) : bounds.minZ + 8; z <= Math.min(-9, bounds.maxZ - 24); z += 1.5) {
+      for (let x = bounds.minX + 6; x <= bounds.maxX - 6; x += 1.5) {
+        const fp: Footprint = { label: `fixture:${bp.id}`, kind: 'fixture',
+          cx: x, cz: z, w: bp.w, d: bp.d, yaw: 0, clearance: bp.clearance };
+        candidates.push({ fp, score: score(fp) });
+      }
+    }
+    // Best place first, and the first one that is free: trying every spot of a
+    // large floor against every shelf unit found the same one, slowly.
+    candidates.sort((a, b) => b.score - a.score || b.fp.cz - a.fp.cz || a.fp.cx - b.fp.cx);
+    const chosen = candidates.find(({ fp }) => fits(fp, placed, bounds))?.fp;
     if (!chosen) continue; // A smaller later family may still fit safely.
     result.push({ id: bp.id, kind: bp.kind, position: { x: chosen.cx, z: chosen.cz }, yaw: 0,
       options: bp.campaign ? { campaigns: bp.campaign, ...bp.options } : bp.options });

@@ -154,3 +154,18 @@ test('series-only stock never reserves empty movie sale fixtures', () => {
   const plan = floorPromotionPlacements([{...libraries[0], movies: films.map(m => ({...m, isSeries: true}))}], [], bounds);
   assert.ok(plan.every(p => p.kind !== 'bargain-bin' && p.kind !== 'pv-drape-table'));
 });
+
+test('a large floor is not tried spot by spot against every shelf unit (issue #373)', () => {
+  let asked = 0;
+  const units = Array.from({ length: 160 }, (_, i) => {
+    const unit = { label: `unit ${i}`, kind: 'structure' as const, cz: -30 - 12 * (i % 8), w: 2.2, d: 11, yaw: 0 };
+    return Object.defineProperty(unit, 'cx', { get() { asked++; return -58 + 7 * Math.floor(i / 8); } }) as unknown as Footprint;
+  });
+  const movies = Array.from({ length: 400 }, (_, i) => ({ id: 'm' + i, title: 'Made-up ' + i, year: 1990, genres: ['Drama'], actors: [`Player ${i % 9}`],
+    studios: [`Studio ${i % 7}`], rating: 'PG', overview: '', communityRating: i % 10 }));
+  const floor = { minX: -60, maxX: 82, minZ: -130, maxZ: 15 };
+  const placed = floorPromotionPlacements([{ id: 'l', name: 'Films', genres: [], movies }] as never, units, floor);
+  assert.ok(placed.length > 3, `${placed.length} stands`);
+  // Ten stands times some 7,000 spots times 160 units was eleven million.
+  assert.ok(asked < 1_000_000, `${asked} units looked at`);
+});
