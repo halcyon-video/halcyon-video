@@ -2,7 +2,7 @@ import { setChangedShelfMatrix } from './shelf-instance-matrix';
 import { releaseUploadRenderer } from './poster-textures';
 import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
-import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
+import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
 import { streamingInspectPose } from './streaming-case-pose';
 import { capturePinPng } from './feedback-image';
@@ -1420,14 +1420,11 @@ export class StoreScene {
 
     // The public overview needs the room's shaders, not dry-run inspections.
     // Inspection variants prepare after main.ts has wired input and revealed it.
-    const entranceOnly = mobileStoreActive() && this.effectiveQuality !== 'high';
-    if (!entranceOnly) settleMobileRoomLighting(this.scene, this.outdoor.outsideMode);
-    if (entranceOnly) {
+    if (mobileStoreActive() && this.effectiveQuality !== 'high') {
       // Keep original textured, lit materials. Draw only the opening view;
       // off-camera program preparation must not hold the entrance closed.
       await programWarmup.prepareInitialViewPrograms(this);
       await paintStoreLoading(80);
-      settleMobileRoomLighting(this.scene, this.outdoor.outsideMode);
       this.animate();
       programWarmup.markStoreEntered(this);
       this.onConsoleLog("[System] 3D Store rendering active in Library Select mode.", "system");
@@ -1881,29 +1878,26 @@ export class StoreScene {
     // pile of RectAreaLights/washes that flattened everything. The environment
     // gives soft, omnidirectional, physically-plausible fill *and* the correct
     // reflections on the glossy DVD cases — both for free, from one source.
-    const bakeBootstrap = () => {
-      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-      pmremGenerator.compileEquirectangularShader();
-      const roomEnv = new RoomEnvironment();
-      // Phones light the room with the shipped baked map once it downloads, often
-      // while the opening view's programs are preparing. Match its CubeUV size so
-      // that swap keeps the same lit-material variants instead of recompiling them.
-      const bootstrapRT = pmremGenerator.fromScene(roomEnv, 0.04, 0.1, 100,
-        mobileRoomLightingExpected() ? { size: BAKED_ROOM_CUBE_SIZE } : {});
-      // Held only until the constructor's first outdoor.bakeEnvironment() call
-      // installs the real baked environment, then disposed (issue #121).
-      this.bootstrapEnvRT = bootstrapRT;
-      this.bootstrapPmremGen = pmremGenerator;
-      this.bootstrapRoomEnv = roomEnv;
-      return bootstrapRT.texture;
-    };
+    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    pmremGenerator.compileEquirectangularShader();
+    const roomEnv = new RoomEnvironment();
+    // Phones swap in the shipped baked map once it downloads, often while the
+    // opening view's programs are preparing. Match its CubeUV size so that swap
+    // keeps the same lit-material variants instead of recompiling the room.
+    const bootstrapRT = pmremGenerator.fromScene(roomEnv, 0.04, 0.1, 100,
+      mobileRoomLightingExpected() ? { size: BAKED_ROOM_CUBE_SIZE } : {});
+    this.scene.environment = bootstrapRT.texture;
+    // Held only until the constructor's first outdoor.bakeEnvironment() call
+    // installs the real baked environment, then disposed (issue #121).
+    this.bootstrapEnvRT = bootstrapRT;
+    this.bootstrapPmremGen = pmremGenerator;
+    this.bootstrapRoomEnv = roomEnv;
     // Tuned against the baked-room environment (see bakeEnvironment), which is
     // considerably dimmer than the synthetic RoomEnvironment this value was
     // originally set for (0.55): the real room needs more of its own bounce.
     this.scene.environmentIntensity = (isPublicDemo || mobileStoreActive()) ? 0.55 : 0.95;
 
-    this.disposeMobileLighting = loadMobileRoomLighting(this.scene, this.programWarmupController.signal, bakeBootstrap,
-      () => { this.applyExteriorEnvClamp(); this.requestRender(); }, () => this.outdoor.outsideMode);
+    this.disposeMobileLighting = loadMobileRoomLighting(this.scene, this.programWarmupController.signal, () => { this.applyExteriorEnvClamp(); this.requestRender(); }, () => this.outdoor.outsideMode);
     this.container.appendChild(this.renderer.domElement);
 
     // Let the texture upload queue drive GPU uploads through this renderer so

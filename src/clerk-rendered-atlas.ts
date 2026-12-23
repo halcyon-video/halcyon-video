@@ -5,8 +5,7 @@ import { assetUrl } from './asset-url';
 import { tryLoadUserAssetTexture } from './user-assets';
 import { resolveClerkIdentity } from './cast-catalog';
 import { getActiveTheme } from './themes';
-import { CLERK_ATLAS_H, CLERK_ATLAS_W, recolorClerkPixels, resolveClerkUniform } from './clerk-uniform';
-import type { ClerkTint } from './clerk-atlas-worker';
+import { recolorClerkPixels, resolveClerkUniform } from './clerk-uniform';
 
 function loadImage(path: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -18,7 +17,7 @@ function loadImage(path: string): Promise<HTMLImageElement> {
 }
 
 function validPair(pair: HTMLImageElement[]): boolean {
-  return pair.length === 2 && pair.every(image => image.width === CLERK_ATLAS_W && image.height === CLERK_ATLAS_H);
+  return pair.length === 2 && pair.every(image => image.width === 4096 && image.height === 1920);
 }
 
 async function loadInstalledPair(base: string): Promise<HTMLImageElement[] | null> {
@@ -36,39 +35,7 @@ async function loadInstalledPair(base: string): Promise<HTMLImageElement[] | nul
     ? images as HTMLImageElement[] : null;
 }
 
-/** The shipped pair, tinted by the worker. Rejects where a worker cannot draw. */
-function tintInWorker(tint: ClerkTint): Promise<THREE.Texture> {
-  return new Promise((resolve, reject) => {
-    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') { reject(new Error('No canvas in workers')); return; }
-    const worker = new Worker(new URL('./clerk-atlas-worker.ts', import.meta.url), { type: 'module' });
-    worker.onerror = () => { worker.terminate(); reject(new Error('Clerk atlas worker failed')); };
-    worker.onmessage = ({ data }: MessageEvent<{ pixels?: ArrayBuffer; error?: string }>) => {
-      worker.terminate();
-      if (!data.pixels) { reject(new Error(data.error)); return; }
-      const texture = new THREE.DataTexture(new Uint8Array(data.pixels), CLERK_ATLAS_W, CLERK_ATLAS_H);
-      texture.flipY = true; // Rows run top-down, as they do in the canvas below.
-      texture.needsUpdate = true;
-      resolve(texture);
-    };
-    worker.postMessage(tint);
-  });
-}
-
-function tintOnCanvas([color, mask]: HTMLImageElement[], tint: ClerkTint): THREE.Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = color.width; canvas.height = color.height;
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(mask, 0, 0);
-  const coverage = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(color, 0, 0);
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  recolorClerkPixels(pixels.data, coverage, tint.primary, tint.secondary, tint.uniform);
-  ctx.putImageData(pixels, 0, 0);
-  return new THREE.CanvasTexture(canvas);
-}
-
-export async function loadRenderedClerkAtlas(): Promise<THREE.Texture> {
+export async function loadRenderedClerkAtlas(): Promise<THREE.CanvasTexture> {
   // Capture the theme before asynchronous work: an old clerk can finish loading
   // during a settings rebuild, and must retain its own palette until disposed.
   const theme = getActiveTheme();
@@ -80,15 +47,25 @@ export async function loadRenderedClerkAtlas(): Promise<THREE.Texture> {
   const base = identity === 'clerk-b' ? `textures/cast/clerk-b/${uniform}`
     : uniform === 'oxford' ? 'textures/clerk/oxford' : 'textures/clerk';
   const installed = await loadInstalledPair(`clerk/${identity}/${uniform}`);
-  const paths = ['color', 'livery'].map(pass => `${base}/${pass}.png`);
-  const [color, mask] = paths.map(path => new URL(assetUrl(path), document.baseURI).href);
-  const tint: ClerkTint = { color, mask, uniform,
-    primary: [primary.r, primary.g, primary.b], secondary: [secondary.r, secondary.g, secondary.b] };
-  const texture = installed ? tintOnCanvas(installed, tint) : await tintInWorker(tint).catch(async () => {
-    const shipped = await Promise.all(paths.map(loadImage));
-    if (!validPair(shipped)) throw new Error('Rendered clerk atlas must use the 16 by 5 sprite grid');
-    return tintOnCanvas(shipped, tint);
-  });
+  const [color, mask] = installed ?? await Promise.all([
+    loadImage(`${base}/color.png`),
+    loadImage(`${base}/livery.png`),
+  ]);
+  if (!validPair([color, mask])) {
+    throw new Error('Rendered clerk atlas must use the 16 by 5 sprite grid');
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = color.width; canvas.height = color.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(mask, 0, 0);
+  const coverage = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(color, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  recolorClerkPixels(pixels.data, coverage,
+    [primary.r, primary.g, primary.b], [secondary.r, secondary.g, secondary.b], uniform);
+  ctx.putImageData(pixels, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
   texture.name = identity === 'clerk-a' ? `blender-clerk-atlas-${uniform}` : `blender-clerk-b-atlas-${uniform}`;
   texture.userData.installedClerkAtlas = installed !== null;
   texture.userData.atlasSpanFeet = identity === 'clerk-b' ? 6.4 : 5.7;

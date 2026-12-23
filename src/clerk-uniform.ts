@@ -1,8 +1,5 @@
 export type ClerkUniform = 'polo' | 'oxford';
 
-/** The rendered sheet: sixteen frames by five views, 256x384 each. */
-export const CLERK_ATLAS_W = 4096, CLERK_ATLAS_H = 1920;
-
 /** Uniforms are part of the era, never a saved customer preference. */
 export function resolveClerkUniform(themeId: unknown): ClerkUniform {
   return themeId === 'bb-1990' || themeId === 'bb-1993' ? 'oxford' : 'polo';
