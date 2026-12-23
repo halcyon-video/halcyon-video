@@ -16,6 +16,9 @@ import type { StoreScene } from './three-scene';
 import { removeGoldClamshellFillers } from './fixtures/gold-clamshell';
 import { brandString } from './brand-pack';
 
+/** Longest the lockout goes without looking at the wall clock. */
+const RENTAL_RECHECK_MS = 60_000;
+
 export function rentalDevTimerOn(_scene: StoreScene): boolean {
   return typeof localStorage !== 'undefined' && localStorage.getItem('bb_rental_dev') === '1';
 }
@@ -175,9 +178,10 @@ export function scheduleRentalUnlock(scene: StoreScene): void {
     scene.checkRentalClock();
     return;
   }
-  // +250ms grace so the fire lands past the boundary; clamp to the 32-bit
-  // setTimeout ceiling (a weekend lockout fits, but never trust it).
-  const wait = Math.min(ms + 250, 0x7fffffff);
+  // +250ms grace so the fire lands past the boundary. Never one long sleep:
+  // timers stand still while the computer is suspended, and a kiosk may wake
+  // without a focus or visibility event, so look at the wall clock regularly.
+  const wait = Math.min(ms + 250, RENTAL_RECHECK_MS);
   scene.rentalUnlockTimer = window.setTimeout(() => {
     scene.rentalUnlockTimer = null;
     scene.checkRentalClock();
