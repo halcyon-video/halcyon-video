@@ -60,6 +60,7 @@ import { buildWindowBays } from './entrance/windows';
 import { windowBayLayout } from './storefront-window-layout';
 import { facadeDimensions, facadeStyle } from './storefront-architecture';
 import { addGlassReflectionPane } from './glass-reflection';
+import { leaveOutdoorsBehindWalls } from './outdoors-behind-walls';
 import { buildExteriorEnvironment } from './exterior-environment';
 import { buildExteriorPanorama } from './exterior-panorama';
 import { wallBankShelfPlan } from './wall-bank-profile';
@@ -509,6 +510,9 @@ export function buildStore(scene: StoreScene) {
   scene.exterior.setOutsideMode(scene.outdoor.outsideMode);
   scene.exterior.setGroundColor(scene.outdoor.getGroundColor());
   scene.outdoor.setGroundColorListener((color, panorama) => scene.exterior?.setGroundColor(color, panorama));
+  leaveOutdoorsBehindWalls(scene.scene, scene.camera,
+    { left: STORE_CENTER_X - storeWidth / 2, right: STORE_CENTER_X + storeWidth / 2, back: scene.backWallZ, front: FRONT_GLASS_Z, ceiling: scene.ceilingY },
+    () => [...scene.exteriorEnvRoots, scene.exterior?.group, scene.outdoor.skyMesh]);
   // The lot, cars and walks are not sky-lit roots: their paint and tones are
   // matched to the photograph under the room's environment (GH #398).
 
