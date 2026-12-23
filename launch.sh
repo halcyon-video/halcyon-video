@@ -45,8 +45,12 @@ if curl -s -o /dev/null --max-time 1 http://localhost:1420; then
   fuser -k 1420/tcp 2>/dev/null || pkill -f 'vite (preview )?--port 1420' || true
   sleep 1
 fi
-npm run serve &
+# Same as `npm run serve`, but started directly: stopping npm leaves the server
+# behind, holding the port. It must not inherit the lock (fd 9) either, or a
+# server that outlives this script would turn every later launch away.
+./node_modules/.bin/vite preview --port 1420 --strictPort --host 9>&- &
 DEV_PID=$!
+trap 'kill "$DEV_PID" 2>/dev/null || true' EXIT
 
 # Wait for Vite to be ready
 until curl -s http://localhost:1420 > /dev/null 2>&1; do
@@ -90,5 +94,3 @@ fi
 brave-browser --app=http://localhost:1420 --start-fullscreen --user-data-dir="$BRAVE_DIR" \
   --force-color-profile=srgb \
   --disable-features=WebRtcHideLocalIpsWithMdns
-
-kill $DEV_PID
