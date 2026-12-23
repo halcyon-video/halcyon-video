@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 // under `node --test`'s type-stripping loader, which can't resolve the bare
 // sibling specifier (same note as media-date-screen.ts).
 import { activeMediaCutoff, movieAddedTime, titleReleasedBy } from './media-release-date.ts';
+import { MAX_SYNCED_VALUE_LEN } from './store-config-keys.ts';
 import { HEVC_MAIN_SUPPORTED, HEVC_MAIN10_SUPPORTED } from './playback-capability.ts';
 import type { Movie, MediaStreamInfo, MovieVersion, MediaPlaybackInfo, Episode, JellyfinLibrary, LibrarySummary } from './providers/media-source-provider.ts';
 
@@ -1680,15 +1681,6 @@ function isStreamCopyUrl(src: string): boolean {
 const DISPLAY_PREFS_ID = 'usersettings';
 const DISPLAY_PREFS_CLIENT = 'halcyon';
 
-/**
- * One CustomPrefs value's ceiling. Jellyfin stores these in a relational
- * column, and a single oversized value fails the whole POST — which would take
- * every OTHER setting down with it. Anything past this is dropped from the
- * push (and said so, loudly) rather than being allowed to poison the snapshot.
- * No setting the store writes today comes near it.
- */
-const MAX_PREF_VALUE_LEN = 8192;
-
 function displayPreferencesUrl(jellyfinUrl: string, userId: string): string {
   const base = normalizeUrl(jellyfinUrl);
   const params = new URLSearchParams({ userId, client: DISPLAY_PREFS_CLIENT });
@@ -1797,9 +1789,9 @@ async function saveUserConfigPrefs(
   }
   const custom: Record<string, string> = {};
   for (const [k, v] of Object.entries(prefs)) {
-    if (v.length > MAX_PREF_VALUE_LEN) {
+    if (v.length > MAX_SYNCED_VALUE_LEN) {
       console.warn(
-        `[Media server] Store config: "${k}" is ${v.length} chars, past the ${MAX_PREF_VALUE_LEN} ` +
+        `[Media server] Store config: "${k}" is ${v.length} chars, past the ${MAX_SYNCED_VALUE_LEN} ` +
         `limit — left off the server (it stays set on this machine).`
       );
       continue;
