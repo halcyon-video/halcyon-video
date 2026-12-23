@@ -37,6 +37,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          sparse-checkout: tvos
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -44,7 +45,7 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
 
-      # Booted now, so it is warm by the time the compiler is done with it.
+      # Booted in the background, so it is warm by the time the compiler is done.
       - name: Pick and boot a simulator
         run: |
           xcodebuild -version
@@ -60,7 +61,8 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
-          xcrun simctl boot "$udid"
+          mkdir -p build
+          nohup xcrun simctl boot "$udid" > build/simulator.log 2>&1 &
           echo "DESTINATION=platform=tvOS Simulator,id=$udid" >> "$GITHUB_ENV"
 
       - name: Generate the project
@@ -68,7 +70,6 @@ jobs:
 
       - name: Fetch the WebRTC package
         run: |
-          mkdir -p build
           set -o pipefail
           xcodebuild -resolvePackageDependencies \
             -project HalcyonRemote.xcodeproj -scheme HalcyonRemote \

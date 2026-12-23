@@ -75,7 +75,7 @@ final class RemotePressView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { becomeFirstResponder() }
+        if window != nil { becomeFirstResponder() } else { cancelRepeat() }
     }
 
     // MARK: - Presses
@@ -148,11 +148,16 @@ final class RemotePressView: UIView {
 
     private func startRepeat(_ mapping: (key: String, code: String)) {
         cancelRepeat()
-        let timer = Timer(timeInterval: SiriRemoteKey.repeatInterval, repeats: true) { [weak self] _ in
-            // The timer fires outside the main actor; UIView is main-actor
-            // bound, so the hop is not optional.
-            Task { @MainActor in
-                self?.onKey?(mapping.key, mapping.code, true, true)
+        let timer = Timer(timeInterval: SiriRemoteKey.repeatInterval, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            // The timer lives on the main run loop, so this already IS the main
+            // actor. Hopping there would queue the repeat behind the release that
+            // ended it, and the store would see the key go down again after "up".
+            MainActor.assumeIsolated {
+                self.onKey?(mapping.key, mapping.code, true, true)
             }
         }
         timer.fireDate = Date().addingTimeInterval(SiriRemoteKey.repeatDelay)
@@ -163,10 +168,6 @@ final class RemotePressView: UIView {
     private func cancelRepeat() {
         repeatTimer?.invalidate()
         repeatTimer = nil
-    }
-
-    deinit {
-        repeatTimer?.invalidate()
     }
 }
 

@@ -1,13 +1,7 @@
 import XCTest
 @testable import HalcyonRemote
 
-/// `StoreAddress` is the only piece of this app that is pure logic, so it is
-/// the only piece worth unit-testing without an Apple TV in the room. These
-/// cases are the same ones the Fire TV client's parser is held to.
-///
-/// If this test target ever gets in the way (it needs its own signing identity
-/// to run on a device), delete the `HalcyonRemoteTests` target from
-/// project.yml and this directory — nothing in the app depends on it.
+/// The same cases the Fire TV client's parser is held to.
 final class StoreAddressTests: XCTestCase {
     func testBareHostGetsDefaultPort() {
         XCTAssertEqual(StoreAddress.origin("192.168.1.20"), "http://192.168.1.20:1420")
