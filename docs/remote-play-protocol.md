@@ -9,8 +9,10 @@ against it without reading that file end to end. The host side is
 `src/remote-play.ts`; the server plugin (signaling mailbox, TURN relay,
 private-instance manager) is `tools/remote-play-server.mjs`.
 
-Trust model: dev/preview server only, unauthenticated on the LAN, same as the
-feedback-pin and mpv endpoints. Nothing here validates the caller's identity.
+Trust model: dev/preview server only, same as the feedback-pin and mpv
+endpoints. Every request from another device gets a `403` unless the store's
+owner started it with `HALCYON_TRUSTED_NETWORK_CONTROLS=1`, which is for
+private networks only: nothing here validates the caller's identity.
 
 ## 1. HTTP signaling mailbox
 

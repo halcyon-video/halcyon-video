@@ -26,6 +26,11 @@ services:
       # Prefill Jellyfin without rebuilding; use a browser-reachable address.
       # HALCYON_JELLYFIN_URL: https://jellyfin.example.com
       REMOTE_PLAY_SEED: /data/remote-play-seed.json
+      # Remote Play, playback controls and feedback pins answer only this
+      # machine itself. For phones, TVs and other computers to use Remote Play,
+      # allow them here, ONLY on a private network: these controls have no
+      # login. See README.md → "Hosting security".
+      # HALCYON_TRUSTED_NETWORK_CONTROLS: "1"
       # The server answers to localhost, raw IPs, and the names of the
       # machine it runs on — but in a container that means the CONTAINER's
       # hostname, not your host's. So reaching it by a DNS name (your NAS
@@ -51,6 +56,7 @@ services:
 
     volumes:
       # The Remote Play "seed": log into the store from any browser once
+      # (another computer's needs HALCYON_TRUSTED_NETWORK_CONTROLS, above)
       # and flip Settings → Connection → Remote Play ON — that donates
       # your media-server login (Jellyfin or Plex, minus any password) to
       # the server, so every /remote.html visitor gets their own private

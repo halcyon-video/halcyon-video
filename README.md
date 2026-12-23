@@ -373,6 +373,9 @@ store; private instances give remote visitors their own browser-rendered store.
 Off-LAN sessions can use Halcyon's optional TURN relay. Read the
 [wire protocol and deployment notes](docs/remote-play-protocol.md).
 
+Other devices are refused until the store is started with
+`HALCYON_TRUSTED_NETWORK_CONTROLS=1`; see [Hosting security](#hosting-security).
+
 See the [Android TV and Fire TV launcher](android-tv/README.md) for native
 setup and the [Apple TV plan](tvos/README.md) for its current status.
 

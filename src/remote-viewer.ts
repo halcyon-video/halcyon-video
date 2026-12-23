@@ -205,9 +205,11 @@ interface RemoteStatus {
   iceServers?: RTCIceServer[];
 }
 
-async function getStatus(): Promise<RemoteStatus | null> {
+/** 'refused': the server is there, but keeps Remote Play to its own machine. */
+async function getStatus(): Promise<RemoteStatus | 'refused' | null> {
   try {
     const r = await fetch('/__remote/status', { signal: AbortSignal.timeout(5_000) });
+    if (r.status === 403) return 'refused';
     if (!r.ok) return null;
     const st: RemoteStatus = await r.json();
     // Credentials expire, so every status poll refreshes them; a session
@@ -426,6 +428,11 @@ function updateModeBtn(st: RemoteStatus) {
 async function main() {
   for (;;) {
     const st = await getStatus();
+    if (st === 'refused') {
+      showMessage('This store does not let other devices use Remote Play. On a private network, its owner can allow it by starting the store with HALCYON_TRUSTED_NETWORK_CONTROLS=1.');
+      await sleep(5000);
+      continue;
+    }
     if (!st) {
       setStatus('Store server unreachable — retrying…');
       await sleep(2500);

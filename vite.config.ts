@@ -27,6 +27,15 @@ import {
 // @ts-expect-error plain-js server middleware
 import { integrationProxyPlugin, localEndpointGuardPlugin } from "./tools/integration-proxy.mjs";
 
+// @ts-expect-error plain-js server middleware
+import { clientErrorRelayPlugin } from "./tools/server-log.mjs";
+
+// @ts-expect-error plain-js server helper
+import { PRIVATE_FILES } from "./tools/private-files.mjs";
+
+// @ts-expect-error plain-js server helper
+import { configuredHostNames } from "./tools/allowed-hosts.mjs";
+
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
@@ -116,10 +125,7 @@ const operatorEnv = readOperatorEnv({ ...envFromFiles, ...process.env });
 const operatorPublic = publicOperatorDefaults(operatorEnv);
 
 // @ts-expect-error process is a nodejs global
-const configuredHosts: string[] = (process.env.HALCYON_ALLOWED_HOSTS ?? "")
-  .split(",")
-  .map((h: string) => h.trim())
-  .filter(Boolean);
+const configuredHosts: string[] = configuredHostNames(process.env.HALCYON_ALLOWED_HOSTS);
 
 const allowedHosts: string[] | true = configuredHosts.includes("all")
   ? true
@@ -525,57 +531,6 @@ function hostGuardPlugin() {
   };
 }
 
-// Endpoint POST /__log: receives client runtime crashes, unhandled rejections,
-// and misconfiguration reports from src/error-telemetry.ts, outputting them
-// directly to the server terminal / Docker logs.
-function clientErrorRelayPlugin() {
-  const handler = (req: any, res: any, next: any) => {
-    if (req.method !== "POST" || req.url !== "/__log") {
-      next();
-      return;
-    }
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (c: any) => {
-      total += c.length;
-      if (total <= 64 * 1024) chunks.push(c);
-    });
-    req.on("end", () => {
-      try {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
-        const level = body.level === "warn" ? "WARN" : body.level === "info" ? "INFO" : "ERROR";
-        const message = String(body.message || "(no message)");
-        const source = body.source ? ` [${body.source}]` : "";
-        const details = body.details ? ` | ${typeof body.details === "string" ? body.details : JSON.stringify(body.details)}` : "";
-        const line = `[client${source}] ${level}: ${message}${details}`;
-        if (level === "ERROR") {
-          console.error(line);
-        } else if (level === "WARN") {
-          console.warn(line);
-        } else {
-          console.log(line);
-        }
-        res.statusCode = 200;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ ok: true }));
-      } catch (err) {
-        res.statusCode = 400;
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify({ error: String(err) }));
-      }
-    });
-  };
-  return {
-    name: "client-error-relay",
-    configureServer(server: any) {
-      server.middlewares.use(handler);
-    },
-    configurePreviewServer(server: any) {
-      server.middlewares.use(handler);
-    },
-  };
-}
-
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   // The release version, shown in the rental terminal's title bar and the
@@ -644,8 +599,7 @@ export default defineConfig(async () => ({
     fs: {
       // Preserve Vite's default exclusions and protect local runtime/private
       // files even when addressed through /@fs/ in a development server.
-      deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.remote-play-seed.json',
-        '**/feedback/**', '**/scratch/**', '**/tickets/**', '**/.agents/**', '**/.claude/**'],
+      deny: PRIVATE_FILES,
     },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`

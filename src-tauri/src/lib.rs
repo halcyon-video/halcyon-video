@@ -30,6 +30,12 @@ fn redact_url(url_str: &str) -> String {
     }
 }
 
+/// The path comes from the media server: "--" makes mpv and VLC take whatever
+/// follows as a film, as the web server's player endpoint already does.
+fn film_args(path: &str) -> [&str; 2] {
+    ["--", path]
+}
+
 #[tauri::command]
 fn play_video(path: String) -> Result<String, String> {
     if cfg!(debug_assertions) {
@@ -68,7 +74,7 @@ fn play_video(path: String) -> Result<String, String> {
         .arg("--fs")
         .arg(format!("--input-conf={}", input_conf.display()))
         .arg("--osd-on-seek=msg-bar")
-        .arg(&play_path);
+        .args(film_args(&play_path));
     
     let spawn_result = command.spawn();
     
@@ -78,7 +84,7 @@ fn play_video(path: String) -> Result<String, String> {
             // Fallback: see if we can run via flatpak or look for VLC
             println!("mpv command failed: {}. Trying VLC as fallback...", e);
             let mut fallback = std::process::Command::new("vlc");
-            fallback.arg("--fullscreen").arg(&play_path);
+            fallback.arg("--fullscreen").args(film_args(&play_path));
             match fallback.spawn() {
                 Ok(c) => c,
                 Err(fe) => {
@@ -168,6 +174,39 @@ fn check_file_exists(path: String) -> bool {
     std::path::Path::new(&path).exists()
 }
 
+/// Is a redirect still this server? The same name and port, or its move from
+/// plain HTTP to HTTPS.
+fn stays_with_server(from: &url::Url, to: &url::Url) -> bool {
+    from.host_str() == to.host_str()
+        && ((from.scheme() == to.scheme() && from.port_or_known_default() == to.port_or_known_default())
+            || (from.scheme() == "http" && to.scheme() == "https"))
+}
+
+/// The client for a server the household typed in. The logins these requests
+/// carry belong to that server alone, and what another address answers (often
+/// a sign-in page) is not its data.
+fn server_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 10 || !attempt.previous().last().is_some_and(|from| stays_with_server(from, attempt.url())) {
+                attempt.error("redirect refused")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .build()
+        .map_err(|e| format!("Failed to build reqwest client: {}", e))
+}
+
+fn send_failed(e: reqwest::Error) -> String {
+    if e.is_redirect() {
+        return "The server sent this request on to another address. Enter the server's final address instead.".to_string();
+    }
+    format!("Request failed: {}", e)
+}
+
 #[tauri::command]
 fn jellyfin_request(
     method: String,
@@ -181,11 +220,7 @@ fn jellyfin_request(
         println!("[Jellyfin Request] {} {}", method, redact_url(&url));
     }
 
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .map_err(|e| format!("Failed to build reqwest client: {}", e))?;
+    let client = server_client(60)?;
 
     let req_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {}", e))?;
@@ -219,7 +254,7 @@ fn jellyfin_request(
         req = req.body(b);
     }
 
-    let response = req.send().map_err(|e| format!("Request failed: {}", e))?;
+    let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
     let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
 
@@ -272,11 +307,7 @@ fn jellyseerr_request(
         println!("[Jellyseerr Request] {} {}", method, redact_url(&url));
     }
 
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("Failed to build reqwest client: {}", e))?;
+    let client = server_client(30)?;
 
     let req_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {}", e))?;
@@ -289,7 +320,7 @@ fn jellyseerr_request(
         req = req.body(b);
     }
 
-    let response = req.send().map_err(|e| format!("Request failed: {}", e))?;
+    let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
     let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
 
@@ -318,11 +349,7 @@ fn romm_request(
         println!("[Romm Request] {} {}", method, redact_url(&url));
     }
 
-    let client = reqwest::blocking::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("Failed to build reqwest client: {}", e))?;
+    let client = server_client(30)?;
 
     let req_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {}", e))?;
@@ -335,7 +362,7 @@ fn romm_request(
         req = req.body(b);
     }
 
-    let response = req.send().map_err(|e| format!("Request failed: {}", e))?;
+    let response = req.send().map_err(send_failed)?;
     let http_code = response.status().as_u16();
     let body_str = response.text().map_err(|e| format!("Failed to read response body: {}", e))?;
 
@@ -514,4 +541,78 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// A server on a port of its own that gives every request the same answer
+    /// and keeps what it was sent.
+    fn server(answer: String) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut bytes = [0u8; 4096];
+                let length = stream.read(&mut bytes).unwrap();
+                log.lock().unwrap().push(String::from_utf8_lossy(&bytes[..length]).to_lowercase());
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        (address, seen)
+    }
+    fn ok(body: &str) -> String { format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()) }
+    fn moved(to: &str) -> String { format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n") }
+
+    #[test]
+    fn a_login_is_not_carried_on_to_another_server() {
+        let (other, seen) = server(ok("[]"));
+        let (home, _) = server(moved(&format!("{other}/login")));
+        let answers = [
+            jellyseerr_request("GET".into(), format!("{home}/api"), "secret".into(), None),
+            jellyfin_request("GET".into(), format!("{home}/Users"), None, Some("secret".into()), None, Some("emby".into())),
+            romm_request("GET".into(), format!("{home}/api"), "Bearer secret".into(), None),
+        ];
+        let carried = seen.lock().unwrap().clone();
+        assert!(carried.is_empty(), "{carried:?}");
+        for answer in answers { assert!(answer.unwrap_err().contains("another address")); }
+    }
+
+    #[test]
+    fn a_server_may_still_redirect_within_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for answer in [moved("/base/api"), ok("[1]")] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0u8; 4096]).unwrap();
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        assert_eq!(jellyseerr_request("GET".into(), format!("http://{address}/api"), "secret".into(), None).unwrap(), "[1]");
+    }
+
+    #[test]
+    fn a_redirect_may_only_stay_or_become_secure() {
+        let same = |from: &str, to: &str| stays_with_server(&from.parse().unwrap(), &to.parse().unwrap());
+        assert!(same("http://nas:8096/a", "http://nas:8096/b"));
+        assert!(same("http://nas/a", "https://nas/a"));
+        assert!(same("http://[fd00::1]:8096/a", "http://[fd00::1]:8096/b"));
+        for (from, to) in [("https://nas/a", "http://nas/a"), ("http://nas/a", "http://nas:81/a"), ("https://nas/a", "https://nas.example/a")] {
+            assert!(!same(from, to), "{from} {to}");
+        }
+    }
+
+    #[test]
+    fn a_film_reaches_the_player_only_as_a_film() {
+        for path in ["/films/A Film (1999).mkv", "--fullscreen=no", "-v"] {
+            assert_eq!(film_args(path), ["--", path]);
+        }
+    }
 }
