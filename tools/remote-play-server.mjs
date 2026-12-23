@@ -94,6 +94,26 @@ export function remotePlayPlugin() {
     seed = validSeed(JSON.parse(fs.readFileSync(SEED_FILE, "utf8")));
   } catch { /* no seed yet — instances fall back to the demo library */ }
 
+  // The seed is a login: for this user's eyes only, and written beside the old
+  // one first, so a full disk or a stopped server cannot leave half a file.
+  function saveSeed(value) {
+    const text = JSON.stringify(value, null, 2);
+    const fresh = `${SEED_FILE}.new`;
+    try {
+      fs.rmSync(fresh, { force: true });
+      fs.writeFileSync(fresh, text, { mode: 0o600 });
+      try {
+        fs.renameSync(fresh, SEED_FILE);
+      } catch {
+        // A single file mounted into a container cannot be replaced, only filled.
+        fs.writeFileSync(SEED_FILE, text, { mode: 0o600 });
+        fs.chmodSync(SEED_FILE, 0o600);
+      }
+    } finally {
+      fs.rmSync(fresh, { force: true });
+    }
+  }
+
   // jellyfin_* carries the session for BOTH backends (shared keys); provider_kind
   // and plex_* are what tell a spawned instance which one it's speaking to —
   // without them it defaults to Jellyfin and a Plex-seeded instance fails every
@@ -496,7 +516,7 @@ export function remotePlayPlugin() {
           if (isSeedKey(k) && !SEED_SKIP.has(k) && typeof v === "string") clean[k] = v;
         }
         seed = clean;
-        try { fs.writeFileSync(SEED_FILE, JSON.stringify(clean, null, 2)); } catch { /* ro fs — memory-only seed */ }
+        try { saveSeed(clean); } catch { /* ro fs — memory-only seed */ }
         return json(res, 200, {});
       }, MAX_SEED);
     }
