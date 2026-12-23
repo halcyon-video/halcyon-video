@@ -18,6 +18,6 @@ pub async fn jellyseerr_request(method: String, url: String, api_key: String, bo
 }
 
 #[tauri::command]
-pub async fn romm_request(method: String, url: String, auth_header: String, body: Option<String>) -> Result<String, String> {
-    beside(move || crate::romm_request(method, url, auth_header, body)).await
+pub async fn romm_request(method: String, url: String, auth_header: String, body: Option<String>, timeout_secs: Option<u64>) -> Result<String, String> {
+    beside(move || crate::romm_request(method, url, auth_header, body, timeout_secs)).await
 }

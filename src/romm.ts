@@ -124,6 +124,7 @@ async function rommRequest(
       url,
       authHeader: authHeader(config),
       body: undefined,
+      timeoutSecs: timeoutMs / 1000,
     });
   } else {
     // Browser build: same CORS wall as jellyseerr.ts — the Authorization

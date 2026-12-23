@@ -356,18 +356,20 @@ fn jellyseerr_request(
 // T18: proxy a Romm REST request through the host (same rationale as
 // jellyseerr_request: no CORS, and the host can reach a server the sandboxed
 // webview can't). `auth_header` is the full Authorization header value the JS
-// side computed (HTTP Basic or Bearer).
+// side computed (HTTP Basic or Bearer). `timeout_secs` is the page's own limit:
+// a whole platform may take minutes, a connection check may not.
 fn romm_request(
     method: String,
     url: String,
     auth_header: String,
     body: Option<String>,
+    timeout_secs: Option<u64>,
 ) -> Result<String, String> {
     if cfg!(debug_assertions) {
         println!("[Romm Request] {} {}", method, redact_url(&url));
     }
 
-    let client = server_client(30)?;
+    let client = server_client(timeout_secs.unwrap_or(30))?;
 
     let req_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|e| format!("Invalid HTTP method: {}", e))?;
@@ -616,7 +618,7 @@ mod tests {
         let answers = [
             jellyseerr_request("GET".into(), format!("{home}/api"), "secret".into(), None),
             jellyfin_request("GET".into(), format!("{home}/Users"), None, Some("secret".into()), None, Some("emby".into())),
-            romm_request("GET".into(), format!("{home}/api"), "Bearer secret".into(), None),
+            romm_request("GET".into(), format!("{home}/api"), "Bearer secret".into(), None, None),
         ];
         let carried = seen.lock().unwrap().clone();
         assert!(carried.is_empty(), "{carried:?}");
@@ -659,6 +661,16 @@ mod tests {
             // The page repeats a lost request, but not one that "timed out".
             assert_eq!(ask(&format!("http://{address}"), 1).unwrap_err(), format!("Request to {address} timed out."));
         }
+    }
+
+    #[test]
+    fn a_game_server_gets_the_time_the_page_allows() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api/roms", listener.local_addr().unwrap());
+        let asked = std::time::Instant::now();
+        let answer = romm_request("GET".into(), url, "Bearer k".into(), None, Some(1));
+        assert!(answer.unwrap_err().ends_with("timed out."));
+        assert!(asked.elapsed().as_secs() < 5);
     }
 
     #[test]
