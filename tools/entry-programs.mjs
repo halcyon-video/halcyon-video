@@ -80,7 +80,8 @@ function instrument() {
   let seed = 12345;
   Math.random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
   const gl = WebGL2RenderingContext.prototype;
-  const count = window.__entry = { programs: 0, sourceKB: 0, textureMB: 0, draws: 0 };
+  const count = window.__entry = { programs: 0, sourceKB: 0, textureMB: 0, draws: 0, longTasks: 0, longMs: 0 };
+  new PerformanceObserver(list => { for (const task of list.getEntries()) { count.longTasks++; count.longMs += task.duration; } }).observe({ entryTypes: ['longtask'] });
   const before = (name, look) => { const original = gl[name]; gl[name] = function (...a) {
     const noted = look(a), start = noted && performance.now(), result = original.apply(this, a);
     if (noted) noted.ms = performance.now() - start;
@@ -147,6 +148,7 @@ try {
     await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
     await cdp.send('Profiler.start');
   }
+  await page.evaluate(() => { window.__entry.longTasks = window.__entry.longMs = 0; });
   const tapped = Date.now();
   await page.tap('.mobile-era-enter');
   const entry = await (await page.waitForFunction(() => {
@@ -190,12 +192,13 @@ try {
     return window.__uploads.slice(0, uploaded).map(({ texture, data, ...rest }) => ({ ...rest, mark: marks ? mark(data) : '', seen: seen.get(texture) ?? 0, flat: marks ? flat(data) : '', wearers: [...wearers.get(texture) ?? []].slice(0, 4), wornBy: wearers.get(texture)?.size ?? 0 }));
   }, entry.uploaded, args.includes('--textures'));
   console.log(`programs ${entry.programs} (ceiling ${CEILING.programs}), source ${Math.round(entry.sourceKB)} kB, textures ${entry.textureMB.toFixed(1)} MB in ${entry.uploaded} uploads (ceiling ${CEILING.textureMB} MB), draws ${entry.draws}`);
+  console.log(`${entry.seconds.toFixed(1)} s from the tap, ${(entry.longMs / 1e3).toFixed(1)} s of it in ${entry.longTasks} long tasks (an indication: it draws in software)`);
   if (args.includes('--list')) console.log(entry.names.join('\n'));
   if (args.includes('--textures')) for (const u of entry.uploads.sort((a, b) => b.mb - a.mb))
     console.log(`${u.mb.toFixed(2)} MB ${u.ms.toFixed(0)} ms ${u.width}x${u.height} ${u.mark} seen ${u.seen} px ${u.flat}${u.from}\n    worn: ${u.wearers.join(', ') || 'nobody'} (${u.wornBy})\n    by: ${u.by}`);
   if (profile) {
     entry.self = selfTimes(profile); entry.total = inclusiveTimes(profile);
-    console.log(`\n${entry.seconds.toFixed(1)} s from the tap. Self time:`);
+    console.log('\nSelf time:');
     for (const f of entry.self.slice(0, 40)) console.log(`${f.ms.toFixed(0).padStart(6)} ms  ${f.name}  < ${f.callers.map(c => `${c.name} ${c.ms.toFixed(0)}`).join(', ')}`);
     console.log('\nWith what it called:');
     for (const f of entry.total.slice(0, 90)) console.log(`${f.ms.toFixed(0).padStart(6)} ms  ${f.name}`);
