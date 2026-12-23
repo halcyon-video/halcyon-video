@@ -803,6 +803,10 @@ export class VideoPlayer {
     const entry = this.sources[this.sourceIndex];
     if (!entry) return;
     this.setSpinner(true);
+    // The server encodes from the first request on, long before a picture
+    // arrives, so whoever leaves (or picks another track) in between must
+    // already know which job to stop.
+    if (entry.isHls) this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, entry.src);
     // loadSource awaits a dynamic import; an unhandled rejection there (chunk
     // fetch failure) used to vanish into the void with the spinner already up
     // and no error path left to fire — another silent forever-buffer.
@@ -1098,11 +1102,6 @@ export class VideoPlayer {
     this.log(
       `[Player] playing via ${entry?.isHls ? 'HLS' : 'direct'} — muted=${this.video.muted} volume=${this.video.volume} audioTracks=${audioTracksLen ?? 'n/a'}`
     );
-    if (entry?.isHls) {
-      // Remember which encode session is now live so a later track/quality
-      // change can tell the server to stop it before starting the replacement.
-      this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, entry.src);
-    }
     // Restore the playhead once the fresh source is playable: the resume point
     // on a first load, the held position after a stream swap. It's a NATIVE seek: the stream is a full VOD
     // playlist from 0:00, so hls.js just fetches the target segment — Jellyfin
@@ -1560,9 +1559,6 @@ export class VideoPlayer {
       subtitleStreamIndex: burnIn,
     };
     const src = build(sel);
-    // Adopt the new session id immediately: a second change before this stream
-    // goes live must stop THIS job, not the one before it.
-    this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, src);
     this.pendingLocalSeekSeconds = resumeAt;
     this.pendingLocalSeekSetAtMs = Date.now();
     this.sources = [{ src, isHls: true }];
