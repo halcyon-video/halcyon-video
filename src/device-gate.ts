@@ -68,10 +68,9 @@ interface GateCopy {
 
 const COPY: Record<GateReason, GateCopy> = {
   'no-webgl2': {
-    head: 'This browser can’t run the 3D store',
-    body: 'Walking the aisles needs WebGL2, which this browser or graphics driver '
-        + 'doesn’t offer. The 2D store is plain HTML — same library, and it '
-        + 'needs none of it.',
+    head: 'The 3D store can’t open here',
+    body: 'This browser can’t draw the walk-in store. The flat catalog has the '
+        + 'same movies, and it works on this device.',
     primary: { label: 'Open the 2D store', mode: 'flat' },
   },
 };
@@ -98,29 +97,28 @@ function styleTag(): HTMLStyleElement {
   }
   #device-gate p {
     font-size: clamp(15px, 4vw, 17px); line-height: 1.5; margin: 0 0 28px;
-    color: rgba(255,255,255,0.76);
+    color: #fff;
   }
   #device-gate button, #device-gate a.dg-btn {
     display: block; width: 100%; box-sizing: border-box;
     /* 52px keeps every target above the ~44px comfortable-tap floor. */
     min-height: 52px; margin: 0 0 12px; padding: 15px 20px;
-    border-radius: 10px; border: 0; cursor: pointer;
+    border-radius: 0; border: 3px solid #fff; cursor: pointer;
     font: inherit; font-size: 17px; font-weight: 600;
     text-decoration: none; -webkit-tap-highlight-color: transparent;
   }
   #device-gate .dg-primary {
-    background: var(--bb-accent, #f2b325); color: var(--bb-primary, #10214a);
+    background: #fff; color: var(--bb-primary, #10214a);
   }
   #device-gate .dg-secondary {
-    background: rgba(255,255,255,0.09); color: #fff;
-    border: 1px solid rgba(255,255,255,0.18);
+    background: transparent; color: #fff;
   }
   #device-gate .dg-tertiary {
     background: none; color: rgba(255,255,255,0.62);
     font-weight: 500; font-size: 15px; min-height: 44px; text-decoration: underline;
   }
   #device-gate .dg-foot {
-    margin: 18px 0 0; font-size: 13px; color: rgba(255,255,255,0.42);
+    margin: 18px 0 0; font-size: 15px; color: rgba(255,255,255,0.8);
   }
   @media (prefers-reduced-motion: no-preference) {
     #device-gate { animation: dg-in 180ms ease-out; }
@@ -150,6 +148,7 @@ export function runDeviceGate(): Promise<void> {
     root.id = 'device-gate';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-labelledby', 'device-gate-title');
     root.appendChild(styleTag());
 
     const card = document.createElement('div');
@@ -160,7 +159,7 @@ export function runDeviceGate(): Promise<void> {
       <svg class="dg-logo" viewBox="0 0 640 400" aria-label="Halcyon Video">
         <use href="#bb-ticket-logo"/>
       </svg>
-      <h1></h1>
+      <h1 id="device-gate-title"></h1>
       <p></p>`;
     (card.querySelector('h1') as HTMLElement).textContent = head;
     (card.querySelector('p') as HTMLElement).textContent = body;
@@ -201,5 +200,6 @@ export function runDeviceGate(): Promise<void> {
 
     root.appendChild(card);
     document.body.appendChild(root);
+    primaryBtn.focus({ preventScroll: true });
   });
 }
