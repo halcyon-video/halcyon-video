@@ -187,6 +187,9 @@ export class VideoPlayer {
    *  finished" apart from "the user backed out" — see onClose. */
   private endedNaturally = false;
   private activeSubtitleTrack: TextTrack | null = null;
+  /** What the viewer last asked for. Text tracks are re-registered whenever the
+   *  stream or the sidecar changes, and each time they have to be told. */
+  private captionsOn = false;
   // The <track> carrying the WebVTT sidecar, when subtitles are delivered as
   // text rather than burned into the video (see setSubtitleSidecar).
   private subtitleTrackEl: HTMLTrackElement | null = null;
@@ -385,6 +388,7 @@ export class VideoPlayer {
     // picture; a default index with no sidecar means it is.
     this.burnedInSubtitleIndex =
       !opts.subtitleTrackUrl && opts.defaultSubtitleIndex !== undefined ? opts.defaultSubtitleIndex : null;
+    this.captionsOn = !!opts.subtitlesDefaultOn;
     this.setSubtitleSidecar(opts.subtitleTrackUrl ?? null);
     // Default focus for a fresh player: the timeline, ready to seek.
     this.focusTimeline();
@@ -1369,7 +1373,7 @@ export class VideoPlayer {
     for (let i = 0; i < tracks.length; i++) tracks[i].mode = 'hidden';
     this.activeSubtitleTrack = tracks[0];
     this.subtitlesBtn.removeAttribute('hidden');
-    if (this.opts?.subtitlesDefaultOn) {
+    if (this.captionsOn) {
       this.activeSubtitleTrack.mode = 'showing';
       this.subtitlesBtn.classList.add('is-active');
     } else {
@@ -1380,6 +1384,7 @@ export class VideoPlayer {
   private toggleSubtitles(): void {
     if (!this.activeSubtitleTrack) return;
     const showing = this.activeSubtitleTrack.mode === 'showing';
+    this.captionsOn = !showing;
     this.activeSubtitleTrack.mode = showing ? 'hidden' : 'showing';
     this.subtitlesBtn.classList.toggle('is-active', !showing);
     this.nudgeControls();
@@ -1466,6 +1471,7 @@ export class VideoPlayer {
     else if (row.group === 'audio') this.audioIndex = row.value as number;
     else if (row.group === 'subs') {
       this.subtitleIndex = row.value as number | null;
+      this.captionsOn = this.subtitleIndex !== null;
       // A text subtitle (or turning them off) needs no new stream at all —
       // swap the sidecar and keep playing. Only a bitmap track, or dropping a
       // burn-in already baked into the picture, has to go back to the server.
