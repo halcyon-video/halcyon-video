@@ -424,8 +424,22 @@ export class StoreClerk {
     return true;
   }
 
+  // While she waits at the register: is the customer still at the counter?
+  private stillNeeded: (() => boolean) | null = null;
+
+  /**
+   * Wait at the register only for as long as `needed` holds. The counter can
+   * be left by walking off, searching or being taken home, not just by Back,
+   * and an errand nobody ends would keep her there for good.
+   */
+  public waitAtRegisterWhile(needed: () => boolean) {
+    this.goToRegister();
+    this.stillNeeded = needed;
+  }
+
   /** End the register wait — she resumes her normal roaming shortly. */
   public releaseFromRegister() {
+    this.stillNeeded = null;
     if (this.idleDuration === Number.MAX_SAFE_INTEGER) {
       this.idleDuration = 3.0 + Math.random() * 5.0;
       this.idleTimeAccum = 0;
@@ -694,6 +708,8 @@ export class StoreClerk {
       this.idleTimeAccum = 0;
       this.state = this.currentWaypointIdx < this.waypoints.length ? 'WALKING' : 'IDLE';
     }
+
+    if (this.stillNeeded && !this.stillNeeded()) this.releaseFromRegister();
 
     // ── Navigation + activity (Phase B) ──
     // Roam-gate clock: accumulate awake time (walking or idle, not chatting).

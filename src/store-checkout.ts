@@ -246,7 +246,7 @@ export function enterCheckout(scene: StoreScene): void {
     bagM.x + cf.ux * 3.4 + cf.nx * 0.9, 3.6,
     bagM.z + cf.uz * 3.4 + cf.nz * 0.9);
   else scene.targetLookAt.set(cf.fx + cf.nx * 1.6, 3.6, cf.fz + cf.nz * 1.6);
-  scene.clerk?.goToRegister();
+  scene.clerk?.waitAtRegisterWhile(() => scene.mode === 'checkout' || scene.checkoutRunning);
   scene.updateSelectionArrow();
   scene.triggerLibrarySelectUpdate(false);
   const n = scene.carried?.count ?? 0;
