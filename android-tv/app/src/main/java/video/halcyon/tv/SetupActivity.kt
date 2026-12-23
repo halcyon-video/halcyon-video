@@ -50,7 +50,7 @@ class SetupActivity : AppCompatActivity() {
         val typed = address.text.toString()
         val url = StoreAddress.viewerUrl(typed)
         if (url == null) {
-            message.text = getString(R.string.setup_empty)
+            message.text = getString(if (typed.isBlank()) R.string.setup_empty else R.string.setup_unusable)
             message.visibility = View.VISIBLE
             return
         }

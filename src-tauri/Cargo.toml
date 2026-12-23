@@ -32,6 +32,10 @@ hmac = "0.12"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
 
+# Tauri's stand-in window, to call the commands as the page does.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 # Not used by our code: it's here to force a vendored (statically linked) dbus
 # into the Linux bundle. The crate's build script hard-errors with "Unsupported
 # platform." anywhere else, so it must stay target-gated.

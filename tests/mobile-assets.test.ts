@@ -30,3 +30,15 @@ test('compressed clerk assets are regenerated together when either source atlas 
     `${path} changed: regenerate the phone atlas pair and update its source receipt`);
  }
 });
+
+test('the sixth shopper reaches a phone as large as before in half the bytes', () => {
+ const source = 'textures/cast/customer-06/color.webp';
+ assert.equal(mobileAssetPath(source, true), `mobile/${source}`);
+ assert.equal(mobileAssetPath(source.replace('06', '07'), true), source.replace('06', '07'));
+ const size = (path: string) => readFileSync(new URL(`../public/${path}`, import.meta.url));
+ const [plain, phone] = [size(source), size(`mobile/${source}`)];
+ assert.ok(phone.length < plain.length / 2);
+ const extended = phone.toString('latin1', 12, 16) === 'VP8X';
+ assert.ok(extended, 'colour and alpha in one file');
+ assert.deepEqual([1 + phone.readUIntLE(24, 3), 1 + phone.readUIntLE(27, 3)], [2048, 3072]);
+});
