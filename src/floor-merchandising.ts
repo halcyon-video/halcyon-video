@@ -139,13 +139,17 @@ export function floorPromotionPlacements(
   return result;
 }
 
-function fits(fp: Footprint, obstacles: Footprint[], bounds: Bounds): boolean {
+export function fits(fp: Footprint, obstacles: Footprint[], bounds: Bounds): boolean {
   if (validateLayout([fp], bounds).length) return false;
   return obstacles.every(o => {
     // The shared validator permits exact-touch joins for chained shelving.
     // Freestanding fixtures need a real approach even at that boundary:
     // test the clearance envelope as geometry, not just the reported gap.
     const gap = Math.max(fp.clearance ?? 0, o.clearance ?? 0, o.kind === 'structure' ? 0 : 1.5) + .02;
+    // Most obstacles stand across the room. Where the circles round the two
+    // shapes do not even meet, the shapes cannot either: ask no further.
+    const reach = Math.hypot(fp.w / 2 + gap, fp.d / 2 + gap) + Math.hypot(o.w / 2, o.d / 2);
+    if (Math.hypot(o.cx - fp.cx, o.cz - fp.cz) > reach) return true;
     const padded = { ...fp, w: fp.w + 2 * gap, d: fp.d + 2 * gap, clearance: 0 };
     return !validateLayout([padded, { ...o, clearance: 0 }], bounds, { minWalkway: 0 })
       .some(v => v.b && v.severity === 'error');
