@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BB_ARCHIVO_BLACK, ensureBundledFont } from '../bundled-fonts';
+import { BB_ARCHIVO_BLACK } from '../bundled-fonts';
+import { paintWithFont } from '../paint-with-font';
 
 /** Owner-directed original print: ten grouped diagonal bands and a white header. */
 export function coolerGraphics(own: <T extends { dispose(): void }>(o: T) => T, refresh: () => void) {
@@ -15,7 +16,7 @@ export function coolerGraphics(own: <T extends { dispose(): void }>(o: T) => T, 
     c.fillText('Cola-Drink', 512, 104);
     headerMap.needsUpdate = true; refresh();
   };
-  paint(); ensureBundledFont(BB_ARCHIVO_BLACK, paint);
+  paintWithFont(BB_ARCHIVO_BLACK, paint);
   const stripeCanvas = document.createElement('canvas'); stripeCanvas.width = 256; stripeCanvas.height = 724;
   const c = stripeCanvas.getContext('2d')!;
   // A single continuous sweep, matching the owner's October 3 reference.

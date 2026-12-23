@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BB_ARCHIVO_BLACK, ensureBundledFont } from '../bundled-fonts';
+import { BB_ARCHIVO_BLACK } from '../bundled-fonts';
+import { paintWithFont } from '../paint-with-font';
 import { onBrandChange } from '../brand-live';
 import { getActiveTheme } from '../themes';
 import { markSignMesh } from '../sign-builders';
@@ -33,7 +34,7 @@ export function merchandiserLabels(own: <T extends { dispose(): void }>(value: T
   const packGeo = own(new THREE.PlaneGeometry(.32, .10));
   const unsubscribe = onBrandChange(paint);
   own({ dispose() { disposed = true; unsubscribe(); } });
-  paint(); ensureBundledFont(BB_ARCHIVO_BLACK, paint);
+  paintWithFont(BB_ARCHIVO_BLACK, paint);
   return (root: THREE.Group, packages: boolean) => {
     const label = (geo: THREE.BufferGeometry, mat: THREE.Material, name: string, x: number, y: number, z: number, side: number) => {
       const mesh = markSignMesh(new THREE.Mesh(geo, mat)); mesh.name = name;

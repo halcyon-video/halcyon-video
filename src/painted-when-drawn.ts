@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-type Look = { colorSpace?: THREE.ColorSpace; anisotropy?: number };
+type Look = Partial<Pick<THREE.Texture, 'colorSpace' | 'anisotropy' | 'wrapS' | 'wrapT' | 'repeat'>>;
 
 /** Three reads a texture's picture only to upload it, so that is when it gets painted. */
 class LateSource extends THREE.Source<HTMLCanvasElement> {
@@ -36,7 +36,9 @@ export function paintedWhenDrawn<Slot extends string>(
     const texture = new THREE.Texture() as THREE.CanvasTexture;
     texture.source = new LateSource(() => (painted ??= paint())[slot].image);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    Object.assign(texture, looks[slot]);
+    const { repeat, ...look } = looks[slot];
+    Object.assign(texture, look);
+    if (repeat) texture.repeat.copy(repeat);
     texture.needsUpdate = true;
     surface[slot] = texture;
   }

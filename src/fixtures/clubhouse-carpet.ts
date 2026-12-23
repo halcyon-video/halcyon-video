@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { neutralizeScanTexture } from '../canvas-textures';
+import { paintedWhenDrawn } from '../painted-when-drawn';
 import { formatCarpetHex } from '../format-surfaces';
 import { onBrandChange } from '../brand-live';
 import type { FixtureContext } from '../fixtures';
 import { coordinateClubhouseCarpetHex } from './clubhouse-carpet-color';
+
+/** The nook is seldom in the opening view, and by then the shipped weave has replaced the painted one. */
+function neutralWhenDrawn(source: THREE.Texture): THREE.CanvasTexture {
+  return paintedWhenDrawn(() => ({ map: neutralizeScanTexture(source) ?? source as THREE.CanvasTexture }),
+    { map: { colorSpace: THREE.SRGBColorSpace, anisotropy: source.anisotropy, wrapS: source.wrapS, wrapT: source.wrapT, repeat: source.repeat.clone() } }).map;
+}
 
 /** Same weave, world UVs and contact shadows as the floor, with the nook's own dye. */
 export function installClubhouseCarpet(ctx: FixtureContext, root: THREE.Group): () => void {
@@ -25,7 +32,7 @@ export function installClubhouseCarpet(ctx: FixtureContext, root: THREE.Group): 
   let source: THREE.Texture|null=null, neutral: THREE.CanvasTexture|null=null;
   const sync=()=>{
     const base=floor.material;
-    if(source!==base.map){source=base.map;neutral?.dispose();neutral=source?neutralizeScanTexture(source):null;material.map=neutral;material.needsUpdate=true;}
+    if(source!==base.map){source=base.map;neutral?.dispose();neutral=source?neutralWhenDrawn(source):null;material.map=neutral;material.needsUpdate=true;}
     if(material.normalMap!==base.normalMap||material.roughnessMap!==base.roughnessMap||material.aoMap!==base.aoMap){
       material.normalMap=base.normalMap;material.roughnessMap=base.roughnessMap;material.aoMap=base.aoMap;material.needsUpdate=true;
     }
