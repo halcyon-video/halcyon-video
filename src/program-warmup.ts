@@ -17,8 +17,11 @@ export async function yieldForPrograms(signal: AbortSignal, pauseMs = 16): Promi
  * every visible object of that scene once per call to find its lamps; asked for one
  * drawable at a time, a store of N objects was walked N times. */
 function litOnlyBy(scene: THREE.Scene, lamps: readonly THREE.Object3D[], work: () => void): void {
+  const walk = scene.traverseVisible;
   scene.traverseVisible = visit => lamps.forEach(visit);
-  try { work(); } finally { delete (scene as { traverseVisible?: unknown }).traverseVisible; }
+  // Put back, not deleted: an object that loses a property is slow to read from
+  // then on, and every draw call reads the scene.
+  try { work(); } finally { scene.traverseVisible = walk; }
 }
 
 /** Three's compiler with cooperative batches and cancellable completion polling.

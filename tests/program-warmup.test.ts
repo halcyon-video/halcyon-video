@@ -288,11 +288,12 @@ test('behind the loading screen quick programs share a turn instead of pausing f
 test('a large room is not walked again for every drawable, and a lamp added in a yield still counts (issue #373)', async () => {
   const walks = async (drawables: number, addLamp = false) => {
     const f = fixture(false), walk = f.scene.traverseVisible;
+    const counted = function (this: THREE.Object3D, visit: (object: THREE.Object3D) => void) { whole++; walk.call(this, visit); };
     f.scene.add(new THREE.PointLight());
     for (let i = 1; i < drawables; i++) f.scene.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()));
     let whole = 0, compiled = 0, yields = 0;
     const lamps: number[] = [];
-    THREE.Scene.prototype.traverseVisible = function (visit) { whole++; walk.call(this, visit); };
+    f.scene.traverseVisible = counted;
     f.renderer.compile = () => {
       compiled++;
       // As WebGLRenderer.compile gathers its lights.
@@ -303,9 +304,8 @@ test('a large room is not walked again for every drawable, and a lamp added in a
     try {
       await compileProgramsInStages(f.renderer as unknown as THREE.WebGLRenderer, f.scene, f.camera, f.target, f.signal.signal,
         f.scene, undefined, { beforeWork: async () => { if (addLamp && ++yields === 1) f.scene.add(new THREE.PointLight()); } });
-    } finally { delete (THREE.Scene.prototype as { traverseVisible?: unknown }).traverseVisible; }
+    } finally { assert.equal(f.scene.traverseVisible, counted, 'the live scene keeps its own walk'); }
     assert.equal(compiled, drawables);
-    assert.ok(!Object.hasOwn(f.scene, 'traverseVisible'), 'the live scene keeps its own walk');
     return { whole, lamps };
   };
   // One walk for each eight-millisecond slice, and these fit in a few of them.
