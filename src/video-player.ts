@@ -4,6 +4,7 @@ import { currentTranscodeSessionId, stopTranscodeSession } from './playback-rout
 import { keyboardOwnedByControl } from './text-entry-focus.ts';
 import { fetchText } from './fetch-text.ts';
 import { getSegmentFixLoader } from './hls-segment-fix.ts';
+import { streamRefused } from './stream-refused.ts';
 
 let HlsMod: typeof import('hls.js').default | null = null;
 async function loadHls() {
@@ -1047,10 +1048,7 @@ export class VideoPlayer {
         if (data.fatal) {
           console.warn('[VideoPlayer] HLS fatal error:', data.type, data.details);
           this.log(`[Player] HLS error: ${data.type}/${data.details}`);
-          // Retrying rejected credentials cannot repair them. In particular,
-          // startLoad() cannot restart a failed initial manifest, leaving a
-          // paused video outside the stall watchdog and buffering forever.
-          if (data.response?.code === 401 || data.response?.code === 403) {
+          if (streamRefused(data)) {
             this.tryNextSource();
             return;
           }
@@ -1362,12 +1360,13 @@ export class VideoPlayer {
       this.opts?.log?.('[Video] Subtitle track failed to load; playing without captions.');
       this.subtitlesBtn.setAttribute('hidden', '');
     };
-    el.addEventListener('error', failed);
     this.video.appendChild(el);
     this.subtitleTrackEl = el;
     fetchText(url, {}, SUBTITLE_SILENCE_MS).then(({ response, text }) => {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       if (this.subtitleTrackEl !== el) return; // another pick, or closed, meanwhile
+      // Only now: a <track> also reports an error for having no address yet.
+      el.addEventListener('error', failed);
       el.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
     }).catch(failed);
     // The TextTrack behind a freshly-appended <track> only becomes usable once

@@ -985,7 +985,9 @@ export async function checkCredentialsAndLoad() {
         closeMembershipCardPicker();
         // A recovered notice-mode boot (#41) is docked at the empty store's
         // setup terminal — leave it cleanly, and re-raise the boot overlay it
-        // hid so the stocked rebuild happens behind the usual reveal.
+        // hid so the stocked rebuild happens behind the usual reveal. If that
+        // empty store was never shown, its notice must not wait for this one.
+        pendingSetup = null;
         closeSetupTerminal({ keepCamera: true });
         showBootOverlay();
         // Boot overlay stays up (see waitForFontsAndInit/initializeStoreScene) until

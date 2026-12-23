@@ -1,4 +1,4 @@
-import { escapeHtml } from '../escape-html';
+import { escapeHtml, plotHtml } from '../escape-html';
 import type { Movie, Episode } from '../jellyfin';
 import { activeProvider, providerForKind, sessionOf } from '../providers/active-provider';
 import { connectionForTitle } from '../media-sources';
@@ -218,7 +218,7 @@ export function openDetailsOverlay(
 
           ${ratingsRowHtml}
 
-          <p class="flat-detail-overview">${escapeHtml(movie.overview || 'No description available.')}</p>
+          <p class="flat-detail-overview">${plotHtml(movie.overview || 'No description available.')}</p>
 
           ${(movie.game || movie.discovery) ? '' : `
           <div class="flat-detail-credits">

@@ -31,7 +31,15 @@ class FakeElement extends EventTarget {
 /** A <track>: its TextTrack is listed on the <video> while it is attached. */
 class FakeTrack extends FakeElement {
   src = '';
-  track = { mode: 'disabled' };
+  private wanted = 'disabled';
+  /** Like the real one: switched on without an address, it reports an error. */
+  track = Object.defineProperty({} as { mode: string }, 'mode', {
+    get: () => this.wanted,
+    set: (mode: string) => {
+      this.wanted = mode;
+      if (mode !== 'disabled' && !this.src) this.dispatchEvent(new Event('error'));
+    },
+  });
 }
 
 export class FakeVideo extends FakeElement {

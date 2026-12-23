@@ -6,3 +6,12 @@ const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;
 export function escapeHtml(text: unknown): string {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
 }
+
+/** A plot as text. Media servers pass on the line breaks and italics some
+ *  databases write as markup: the breaks stay, the other marks go, and nothing
+ *  else is taken for markup. */
+export function plotHtml(text: unknown): string {
+  return escapeHtml(text)
+    .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+    .replace(/&lt;\/?(?:i|b|u|em|strong)&gt;/gi, '');
+}

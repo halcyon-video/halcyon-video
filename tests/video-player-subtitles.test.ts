@@ -44,6 +44,16 @@ test('subtitles picked in the player are shown, and stay on through a reload', a
   assert.equal(mode(p.video), 'showing');
 });
 
+test('the button that switches them off is there once they are picked', async (t) => {
+  serveSubtitles(t);
+  const p = await makePlayer(t);
+  await p.open(SUBS);
+  p.video.arrive();
+  await pick(p, 'French');
+  assert.equal(p.el('vp-subtitles').attrs.has('hidden'), false);
+  assert.equal(p.seen.log.some((m) => /Subtitle track failed/.test(m)), false);
+});
+
 test('subtitles switched off stay off when the stream is replaced', async (t) => {
   serveSubtitles(t);
   const p = await makePlayer(t);
