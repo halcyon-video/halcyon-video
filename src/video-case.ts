@@ -1,3 +1,4 @@
+import { paintAtUpload } from './painted-when-drawn';
 import { createSeriesCaseGeometry } from './series-case-model';
 import { caseFallbackShader } from './case-fallback-shader';
 import { setMaterialEnvironment } from './material-environment';
@@ -2450,27 +2451,29 @@ function getRentalBackMaterial(movie: Movie, probeIdx?: number): THREE.MeshStand
   canvas.width = COVER_WIDTH;
   canvas.height = COVER_HEIGHT;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalBackArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
+    drawRentalBackArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+      paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
+      tex.needsUpdate = true;
+    });
+    // GH #139: the front panel already paints a margin matching the case's
+    // molded edge (paintRentalRimBorder, GH #42) so a residual viewing angle
+    // that reveals a sliver of the case's +X/+Y/-Y edge faces blends in rather
+    // than reading as a mismatched border — the back panel never got the same
+    // treatment, which is what let a white edge (or black, off-VHS) show up
+    // unexplained on the back of the rental clamshell ("white edge on the
+    // wrong side of the back of the family vhs box"). That fix put the strip on
+    // canvas-right like the front, which the back's mirrored UVs land on the
+    // spine instead of the rim — hence the 'back' flag here.
     paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
-    tex.needsUpdate = true;
   });
-  // GH #139: the front panel already paints a margin matching the case's
-  // molded edge (paintRentalRimBorder, GH #42) so a residual viewing angle
-  // that reveals a sliver of the case's +X/+Y/-Y edge faces blends in rather
-  // than reading as a mismatched border — the back panel never got the same
-  // treatment, which is what let a white edge (or black, off-VHS) show up
-  // unexplained on the back of the rental clamshell ("white edge on the
-  // wrong side of the back of the family vhs box"). That fix put the strip on
-  // canvas-right like the front, which the back's mirrored UVs land on the
-  // spine instead of the rim — hence the 'back' flag here.
-  paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
 
@@ -2493,20 +2496,22 @@ function getRentalSpineMaterial(movie: Movie, probeIdx?: number): THREE.MeshStan
   canvas.width = spineDims.w;
   canvas.height = spineDims.h;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, spineDims.w, spineDims.h);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalSpineArt(ctx, spineDims.w, spineDims.h, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, spineDims.w, spineDims.h);
+    drawRentalSpineArt(ctx, spineDims.w, spineDims.h, movie, () => {
+      paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
+      tex.needsUpdate = true;
+    });
+    // Continue the front/back black rim across the spine: the top and bottom edges
+    // of the spine read black too, matching the wrap that borders the whole box.
     paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
-    tex.needsUpdate = true;
   });
-  // Continue the front/back black rim across the spine: the top and bottom edges
-  // of the spine read black too, matching the wrap that borders the whole box.
-  paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
 
@@ -3386,6 +3391,26 @@ export function rentalWrapFaceImages(): Promise<{
   });
 }
 
+/** A case's front, back and spine are cut from one wrap, one right after the other: print it once for the three. */
+let lastWrap: { img: unknown; medium: CaseMedium; movie: Movie | null; full: HTMLCanvasElement } | null = null;
+function printedWrap(img: CanvasImageSource, medium: CaseMedium, L: BoxLayout, movie: Movie | null): HTMLCanvasElement {
+  if (lastWrap && lastWrap.img === img && lastWrap.medium === medium && lastWrap.movie === movie) return lastWrap.full;
+  const full = document.createElement('canvas');
+  full.width = L.imgW;
+  full.height = L.imgH;
+  const fctx = full.getContext('2d')!;
+  fctx.drawImage(img, 0, 0, L.imgW, L.imgH);
+  drawBoxOverlays(fctx, L, movie);
+  if (!lastWrap) queueMicrotask(() => { lastWrap = null; }); // never kept past this task
+  lastWrap = { img, medium, movie, full };
+  return full;
+}
+
+/** Print a panel when it is uploaded if its wrap is drawn right here; one that is fetched has to start now. */
+function printPanel(tex: THREE.CanvasTexture, print: () => void): void {
+  if (activeCoverVariant(effectiveArtMedium()).procedural) paintAtUpload(tex, print); else print();
+}
+
 // Composite the scan (with this movie's overlays) and crop one face into ctx.
 function renderBoxPanel(
   ctx: CanvasRenderingContext2D,
@@ -3398,12 +3423,7 @@ function renderBoxPanel(
   const medium = effectiveArtMedium();
   const L = activeBoxLayout(medium);
   loadBoxImage(medium, (img) => {
-    const full = document.createElement('canvas');
-    full.width = L.imgW;
-    full.height = L.imgH;
-    const fctx = full.getContext('2d')!;
-    fctx.drawImage(img, 0, 0, L.imgW, L.imgH);
-    drawBoxOverlays(fctx, L, movie);
+    const full = printedWrap(img, medium, L, movie);
 
     const crop = L[panel];
     const sx = crop[0] * L.imgW;
@@ -5129,18 +5149,20 @@ function getRentalFrontMaterial(movie: Movie, probeIdx?: number, isAnimated: boo
   canvas.width = COVER_WIDTH;
   canvas.height = COVER_HEIGHT;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalFrontArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
+    drawRentalFrontArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+      paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
+      tex.needsUpdate = true;
+    });
     paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
-    tex.needsUpdate = true;
   });
-  paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
   const mat = makePlasticMaterial({ map: tex, envMap: env, isRentalCase: true });

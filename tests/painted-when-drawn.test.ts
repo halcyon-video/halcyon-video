@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { paintedWhenDrawn } from '../src/painted-when-drawn.ts';
+import { paintAtUpload, paintedWhenDrawn } from '../src/painted-when-drawn.ts';
 
 test('a surface is painted when it is uploaded, once, and not before', () => {
   let paints = 0;
@@ -24,4 +24,16 @@ test('a surface is painted when it is uploaded, once, and not before', () => {
   assert.equal(tiled.colorSpace, THREE.SRGBColorSpace);
   assert.equal(tiled.anisotropy, 8);
   assert.equal(tiled.wrapS, THREE.RepeatWrapping);
+});
+
+test('a canvas that has its texture already is painted once, when Three asks for it', () => {
+  const canvas = { width: 4, height: 4 }, texture = new THREE.CanvasTexture(canvas as never);
+  let paints = 0;
+  paintAtUpload(texture, () => { paints++; texture.needsUpdate = true; });
+  const clone = texture.clone(), before = texture.version;
+  assert.equal(paints, 0);
+  assert.equal(texture.image, canvas);
+  assert.equal(clone.image, canvas);
+  assert.equal(paints, 1);
+  assert.equal(texture.version, before + 1);
 });

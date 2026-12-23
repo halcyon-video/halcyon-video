@@ -42,3 +42,16 @@ export function paintedWhenDrawn<Slot extends string>(
   }
   return surface;
 }
+
+/** The same for one canvas that already has its texture: `paint` runs once, when Three asks for the picture. */
+export function paintAtUpload(texture: THREE.CanvasTexture, paint: () => void): void {
+  const canvas = texture.image;
+  let due = true;
+  Object.defineProperty(texture.source, 'data', {
+    configurable: true,
+    get: () => {
+      if (due) { due = false; paint(); }
+      return canvas;
+    },
+  });
+}
