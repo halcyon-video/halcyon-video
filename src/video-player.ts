@@ -1,8 +1,8 @@
 import type Hls from 'hls.js';
-import { isStreamCopyUrl } from './jellyfin';
-import { currentTranscodeSessionId, stopTranscodeSession } from './playback-routing';
-import { keyboardOwnedByControl } from './text-entry-focus';
-import { getSegmentFixLoader } from './hls-segment-fix';
+import { isStreamCopyUrl } from './jellyfin.ts';
+import { currentTranscodeSessionId, stopTranscodeSession } from './playback-routing.ts';
+import { keyboardOwnedByControl } from './text-entry-focus.ts';
+import { getSegmentFixLoader } from './hls-segment-fix.ts';
 
 let HlsMod: typeof import('hls.js').default | null = null;
 async function loadHls() {
@@ -21,10 +21,16 @@ const PROGRESS_REPORT_MS = 5000;
 // Stall watchdog cadence and escalation ladder (see stallTimer). The first
 // threshold has to clear a normal rebuffer on a slow transcode without firing,
 // hence 8s rather than something twitchier; each rung then gets more invasive.
+// Every wait counts from the last movement or the last rung, whichever is later.
 const STALL_POLL_MS = 1000;
-const STALL_NUDGE_MS = 8000;    // seek past a buffer hole / kick the loader
-const STALL_RELOAD_MS = 16000;  // reload the same source at the same position
-const STALL_GIVEUP_MS = 28000;  // abandon this source (→ next source → mpv)
+const STALL_RUNG_WAIT_MS = [
+  8000,   // 0: seek past a buffer hole / kick the loader
+  8000,   // 1: reload the same source at the same position
+  12000,  // 2: abandon this source (→ next source → mpv)
+];
+// A source that has not shown a frame yet is starting, not stalled: a cold 4K
+// transcode on a small server can take most of a minute to its first segment.
+const STALL_STARTUP_PATIENCE = 3;
 // Playhead progress that counts as "this stream is genuinely healthy again",
 // clearing the recovery budget.
 const STALL_RECOVERY_CLEAR_SECONDS = 10;
@@ -240,7 +246,11 @@ export class VideoPlayer {
   private stallTimer: number | null = null;
   private lastPlayheadSeconds = -1;
   private lastAdvanceAtMs = 0;
-  private stallNudges = 0;
+  // The next rung to try. Only sustained progress takes it back to 0, so a
+  // stream that twitches between stalls still climbs to the way out.
+  private stallRung = 0;
+  /** This source has put a frame on screen (see STALL_STARTUP_PATIENCE). */
+  private sourcePlayed = false;
   // Playhead position at the last recovery attempt. The recovery counter used
   // to reset on every FRAG_LOADED/playing, so a stream that loaded one fragment
   // between stalls could recover forever without ever reaching the give-up
@@ -798,7 +808,8 @@ export class VideoPlayer {
     this.stopStallWatchdog();
     this.lastPlayheadSeconds = -1;
     this.lastAdvanceAtMs = Date.now();
-    this.stallNudges = 0;
+    this.stallRung = 0;
+    this.sourcePlayed = false;
     this.lastRecoveryPlayheadSeconds = -1;
     this.stallTimer = window.setInterval(() => this.checkForStall(), STALL_POLL_MS);
   }
@@ -838,29 +849,32 @@ export class VideoPlayer {
       ) {
         this.hlsRecoveryAttempts = 0;
         this.lastRecoveryPlayheadSeconds = -1;
-        this.stallNudges = 0;
+        this.stallRung = 0;
       }
       return;
     }
 
     const stalledMs = now - this.lastAdvanceAtMs;
-    if (stalledMs < STALL_NUDGE_MS) return;
+    const wait = STALL_RUNG_WAIT_MS[this.stallRung] * (this.sourcePlayed ? 1 : STALL_STARTUP_PATIENCE);
+    if (stalledMs < wait) return;
 
     this.setSpinner(true);
 
-    if (stalledMs >= STALL_GIVEUP_MS) {
+    if (this.stallRung >= 2) {
       this.log(`[Player] stalled ${Math.round(stalledMs / 1000)}s at ${t.toFixed(1)}s — abandoning this source`);
       this.lastAdvanceAtMs = now;
+      this.stallRung = 0;
       this.tryNextSource();
       return;
     }
 
-    if (stalledMs >= STALL_RELOAD_MS) {
+    if (this.stallRung === 1) {
       // Rung 2: rebuild the stream at the current position. Covers a server
       // transcode that died under us — the segments will never arrive on the
       // old PlaySessionId no matter how long we wait.
       this.log(`[Player] stalled ${Math.round(stalledMs / 1000)}s at ${t.toFixed(1)}s — reloading source`);
       this.lastAdvanceAtMs = now;
+      this.stallRung = 2;
       this.lastRecoveryPlayheadSeconds = t;
       this.reloadCurrentSource();
       return;
@@ -870,7 +884,7 @@ export class VideoPlayer {
     // playhead, and the media element will sit at the near edge forever rather
     // than skipping it. If there's buffered data further on, jump into it;
     // otherwise kick the loader, which may simply have given up.
-    this.stallNudges++;
+    this.stallRung = 1;
     this.lastAdvanceAtMs = now;
     this.lastRecoveryPlayheadSeconds = t;
     const gapTarget = this.bufferedRangeStartAfter(t);
@@ -902,6 +916,7 @@ export class VideoPlayer {
   private tryNextSource(): void {
     if (!this.opts || !this._isOpen) return;
     this.sourceIndex++;
+    this.sourcePlayed = false;
     const entry = this.sources[this.sourceIndex];
     if (entry) {
       console.warn(`[VideoPlayer] Source failed; trying ${entry.isHls ? 'HLS transcode' : 'direct stream'}.`);
@@ -1184,6 +1199,7 @@ export class VideoPlayer {
       // moment between stalls must still burn through its budget so the
       // fallback ladder can be reached. The watchdog clears it on real
       // progress instead.
+      this.sourcePlayed = true;
       this.setSpinner(false);
       this.setPlayIcon(false);
       this.nudgeControls();
@@ -1530,6 +1546,7 @@ export class VideoPlayer {
     this.pendingLocalSeekSetAtMs = Date.now();
     this.sources = [{ src, isHls: true }];
     this.sourceIndex = 0;
+    this.sourcePlayed = false;
     this.setSpinner(true);
     this.tryCurrentSource();
   }
