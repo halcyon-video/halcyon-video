@@ -70,3 +70,14 @@ test('a private store is stocked from every connected server, also one added lat
   await settle();
   assert.deepEqual(JSON.parse(seed().media_sources).map((s: any) => s.url), [own.url, friend.url]);
 });
+
+test('a store with its own cover wrap can still hand over its library', async () => {
+  page.storage.set('bb_user_wrap_vhs', 'x'.repeat(2 * 1024 * 1024));
+  page.storage.set('jellyfin_token', 'renewed');
+  poll!([]);
+  await settle();
+  assert.equal(seed().jellyfin_token, 'renewed');
+  assert.equal(seed().bb_user_wrap_vhs.length, 2 * 1024 * 1024);
+  assert.equal((await ask('/__remote/send', JSON.stringify({ to: 'host', type: 'x', payload: 'x'.repeat(300_000) }))).status, 413,
+    'the open mailbox keeps its small limit');
+});

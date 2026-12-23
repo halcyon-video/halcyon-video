@@ -28,6 +28,7 @@ import * as crypto from "node:crypto";
 import { execSync, spawn } from "node:child_process";
 
 const MAX_BODY = 256 * 1024; // an SDP runs ~10-20KB
+const MAX_SEED = 16 * 1024 * 1024; // settings include uploaded cover wraps, ~2MB each
 const PEER_TTL_MS = 5 * 60 * 1000;
 const LONG_POLL_MS = 25_000;
 
@@ -63,15 +64,15 @@ export function remotePlayPlugin() {
       json(res, 200, { msgs: b.msgs.splice(0) });
     }
   };
-  const readBody = (req, res, cb) => {
+  const readBody = (req, res, cb, max = MAX_BODY) => {
     const chunks = [];
     let total = 0;
     req.on("data", (c) => {
       total += c.length;
-      if (total <= MAX_BODY) chunks.push(c);
+      if (total <= max) chunks.push(c);
     });
     req.on("end", () => {
-      if (total > MAX_BODY) return json(res, 413, { error: "too large" });
+      if (total > max) return json(res, 413, { error: "too large" });
       try {
         cb(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
       } catch (err) {
@@ -496,7 +497,7 @@ export function remotePlayPlugin() {
         seed = clean;
         try { fs.writeFileSync(SEED_FILE, JSON.stringify(clean, null, 2)); } catch { /* ro fs — memory-only seed */ }
         return json(res, 200, {});
-      });
+      }, MAX_SEED);
     }
 
     if (req.method === "POST" && url.startsWith("/__remote/instance/beat")) {
