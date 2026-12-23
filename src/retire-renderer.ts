@@ -10,7 +10,7 @@ import { Camera, Scene, type WebGLRenderer } from 'three';
  * that first drew it. A browser also allows only about sixteen contexts and
  * then takes the oldest away.
  *
- * The canvas leaves the page first: main.ts treats a lost context on a canvas
+ * The canvas leaves the page first: context-loss.ts treats a lost context on a canvas
  * that is still showing as a fault and restarts the front end.
  */
 export function retireRenderer(renderer: Pick<WebGLRenderer, 'render' | 'autoClear' | 'setRenderTarget' | 'dispose' | 'domElement' | 'forceContextLoss'>): void {
