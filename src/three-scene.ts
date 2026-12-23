@@ -34,6 +34,7 @@ installDirectLightVisibility();
 installSpotlightLoop();
 shareSolidShadowDepth();
 cullByBox();
+import { standStill } from './stand-still';
 import { coversNear } from './entrance-covers';
 import { OVERVIEW_POS } from './scene-shared';
 import { isPublicDemo } from './demo-mode';
@@ -1667,6 +1668,7 @@ export class StoreScene {
 
     // Create scene
     this.scene = new THREE.Scene();
+    standStill(this.scene); // a root that is composed anew makes Three place everything under it again
     this.scene.background = new THREE.Color('#040a15');
     // Volumetric haze removed: interior is lit by the drop-ceiling troffer lights instead.
     this.scene.fog = null;

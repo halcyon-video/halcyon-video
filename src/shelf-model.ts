@@ -1,4 +1,5 @@
 // Blender-authored shelf sections, fitted to the existing layout/stock anchors.
+import { standStill } from './stand-still';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -104,6 +105,7 @@ export class ShelfModelBatch {
           model.quaternion.copy(fallback.quaternion);
           model.scale.copy(fallback.scale);
           model.castShadow = model.receiveShadow = true;
+          standStill(model);
           fallback.parent.add(model);
           fallback.visible = false;
           fallback.name = 'shelf-collision-proxy';

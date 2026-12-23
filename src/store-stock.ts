@@ -1,3 +1,4 @@
+import { standStill } from './stand-still';
 import { disposeShelfVisibility, initializeHiddenShelfInstances, invalidateShelfVisibility, finishShelfPromotionScan } from './shelf-visibility';
 import { mobileStoreActive } from './mobile-store';
 import { updateStoreLoading } from './store-loading';
@@ -443,6 +444,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
 
             scene.scene.add(frontMesh);
             scene.scene.add(backMesh);
+            standStill(frontMesh, backMesh);
             scene.meshes.push(frontMesh, backMesh);
             scene.unitSideFrontMeshMap.set(shapeKey, frontMesh);
             scene.unitSideBackMeshMap.set(shapeKey, backMesh);
@@ -476,6 +478,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
 
           scene.scene.add(frontMesh);
           scene.scene.add(backMesh);
+          standStill(frontMesh, backMesh);
           scene.meshes.push(frontMesh, backMesh);
           scene.unitSideFrontMeshMap.set(variantKey, frontMesh);
           scene.unitSideBackMeshMap.set(variantKey, backMesh);
@@ -508,6 +511,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
 
       scene.scene.add(frontMesh);
       scene.scene.add(backMesh);
+      standStill(frontMesh, backMesh);
       scene.meshes.push(frontMesh, backMesh);
 
       scene.unitSideFrontMeshMap.set(key, frontMesh);
@@ -549,6 +553,7 @@ export async function buildAllMovieBoxes(scene: StoreScene) {
 
     scene.scene.add(bwFrontMesh);
     scene.scene.add(bwBackMesh);
+    standStill(bwFrontMesh, bwBackMesh);
     scene.meshes.push(bwFrontMesh, bwBackMesh);
 
     scene.unitSideFrontMeshMap.set(bwKey, bwFrontMesh);
