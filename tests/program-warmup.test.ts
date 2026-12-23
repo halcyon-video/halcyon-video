@@ -265,3 +265,33 @@ test('override views cover each mesh kind once, keep batching distinct and leave
   assert.equal(batched.material, material, 'originals keep their own material');
   assert.equal(plain.children.length, 1);
 });
+
+test('a large room is not walked again for every drawable, and a lamp added in a yield still counts (issue #373)', async () => {
+  const walks = async (drawables: number, addLamp = false) => {
+    const f = fixture(false), walk = f.scene.traverseVisible;
+    f.scene.add(new THREE.PointLight());
+    for (let i = 1; i < drawables; i++) f.scene.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial()));
+    let whole = 0, compiled = 0, yields = 0;
+    const lamps: number[] = [];
+    THREE.Scene.prototype.traverseVisible = function (visit) { whole++; walk.call(this, visit); };
+    f.renderer.compile = () => {
+      compiled++;
+      // As WebGLRenderer.compile gathers its lights.
+      let found = 0;
+      f.scene.traverseVisible(object => { if ((object as THREE.Light).isLight) found++; });
+      lamps.push(found);
+    };
+    try {
+      await compileProgramsInStages(f.renderer as unknown as THREE.WebGLRenderer, f.scene, f.camera, f.target, f.signal.signal,
+        f.scene, undefined, { beforeWork: async () => { if (addLamp && ++yields === 1) f.scene.add(new THREE.PointLight()); } });
+    } finally { delete (THREE.Scene.prototype as { traverseVisible?: unknown }).traverseVisible; }
+    assert.equal(compiled, drawables);
+    assert.ok(!Object.hasOwn(f.scene, 'traverseVisible'), 'the live scene keeps its own walk');
+    return { whole, lamps };
+  };
+  // One walk for each eight-millisecond slice, and these fit in a few of them.
+  const { whole, lamps } = await walks(600);
+  assert.ok(whole < 60, `${whole} walks for 600 drawables`);
+  assert.ok(lamps.every(n => n === 1));
+  assert.ok((await walks(3, true)).lamps.every(n => n === 2));
+});
