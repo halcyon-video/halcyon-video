@@ -34,6 +34,13 @@ test('what a server says about a film is shown, never run', () => {
   assert.match(html, /Tom &amp; Jerry &lt;img/);
 });
 
+test('a plot keeps its line breaks and shows none of its markup', () => {
+  const mount = new FakeElement('div');
+  openDetailsOverlay(film('f', { overview: 'First.<br><br />Second, <i>slowly</i>. 1 < 2 <br onclick="steal()">' }), new FakeElement('div'), mount);
+  const html = mount.children[0].innerHTML;
+  assert.ok(html.includes('First.<br><br>Second, slowly. 1 &lt; 2 &lt;br onclick=&quot;'), html.match(/overview">[^\n]*/)?.[0]);
+});
+
 test('the name over the door is whole on a phone, and as large as ever on a desk', () => {
   const css = readFileSync(new URL('../src/flat/flat.css', import.meta.url), 'utf8');
   const rule = /\.flat-awning-text \{([^}]*)\}/.exec(css)![1];
