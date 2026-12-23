@@ -630,6 +630,8 @@ async function connectChosenPlexServers(rows: SetupServerRow[]): Promise<void> {
     screen = { ...initialHomeScreen(), row: 1,
       error: wrapSetupError(lastError || 'No server would connect.') };
     render();
+  } else if (!isSourceScreen(screen) && screen.kind !== 'libraries') {
+    showLibraryChoices(); // the last one failed: its screen is not where this ends
   }
 }
 
