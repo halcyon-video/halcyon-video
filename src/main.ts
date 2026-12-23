@@ -60,6 +60,7 @@ import {
 // GH #84: a title knows which connected server shelved it, and every call
 // made ABOUT a title routes back to that one.
 import { connectionForTitle, findTitleByCarryId } from './media-sources';
+import { attemptLaunch, settleOwedLaunch } from './playback-launch';
 import { settleConnectionEdits } from './connection-edits';
 import { isMomAndPop } from './store-format';
 import {
@@ -3279,7 +3280,19 @@ function finishPlayback(movie: Movie, fromCouch: boolean): void {
   logToConsole(`[Video] Stopped "${movie.title}". Back in the store.`, 'video');
 }
 
-export async function launchVideoPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion) {
+/** Start a title, or put the store back and say why not. Never rejects. */
+export function launchVideoPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion): Promise<void> {
+  return attemptLaunch(() => openPlayback(movie, overrideItemId, overridePath, startHidden, fromCouch, version), {
+    title: movie.title,
+    hidden: startHidden,
+    animationEnded: () => revealPendingHidden,
+    back: () => { ui.isPlaybackActive = false; finishPlayback(movie, fromCouch); },
+    tell: (message) => { logToConsole(`[Video] ${message}`, 'video'); showClerkToast(message, 6000); },
+  });
+}
+
+/** Throws, in words meant for the viewer, when the title cannot start. */
+async function openPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion): Promise<void> {
   if (storeScene?.reelMode) { showClerkToast('Movie playback is off in Reel Recording Mode.'); return; }
   if (storeScene && !fromCouch) rememberPlaybackPosition(storeScene);
   // Every entry point, including home rentals and the flat catalog, must
@@ -3342,10 +3355,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
         ? await providerFor(seriesConn.source).fetchFirstEpisodeOfSeries(
             seriesConn.url, seriesConn.session, movie.id)
         : null;
-      if (!first) {
-        logToConsole(`[Video] Could not resolve an episode for "${movie.title}".`, 'video');
-        return;
-      }
+      if (!first) throw new Error('The server returned no episode to play.');
       overrideItemId = first.id;
       overridePath = first.path || undefined;
     }
@@ -3377,6 +3387,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
   if (!jellyfinUrl || !token) {
     logToConsole(`[Video] No ${provider().displayName} stream available; using external player.`, 'video');
     await playExternally(localPath);
+    if (!isTauri) throw new Error('There is no media server to stream it from.');
     return;
   }
 
@@ -3552,23 +3563,15 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
   // server-side — either forces the HLS transcode path. Text subtitles no
   // longer do.
   const directPlayable = playbackIsDirectSafe(mediaInfo, titleKind) && initialAudioIndex === undefined && burnInSubtitleIndex === undefined;
-  let hlsSrc: string;
-  try {
-    hlsSrc = await transcodeStreamUrl(jellyfinUrl, token, playbackId, {
-      sourceVideoCodec,
-      mediaSourceId,
-      audioStreamIndex: initialAudioIndex,
-      subtitleStreamIndex: burnInSubtitleIndex,
-      startPositionTicks: resumeTicks || undefined,
-    }, titleKind);
-  } catch (e: any) {
-    // On Plex this is where a failed /decision pre-flight surfaces (#76) —
-    // the real playback error, not a bare hls.js 400 the player would
-    // otherwise have to guess the cause of.
-    logToConsole(`[Video] Could not start "${movie.title}": ${e?.message ?? e}`, 'video');
-    ui.isPlaybackActive = false;
-    return;
-  }
+  // On Plex this is where a failed /decision pre-flight surfaces (#76): the
+  // real playback error, which attemptLaunch passes on to the viewer.
+  const hlsSrc = await transcodeStreamUrl(jellyfinUrl, token, playbackId, {
+    sourceVideoCodec,
+    mediaSourceId,
+    audioStreamIndex: initialAudioIndex,
+    subtitleStreamIndex: burnInSubtitleIndex,
+    startPositionTicks: resumeTicks || undefined,
+  }, titleKind);
   const hevcCopy = isHevcPassThroughEnabled() && (sourceVideoCodec === 'hevc' || sourceVideoCodec === 'h265');
   const mediaInfoSummary =
     `container=${mediaInfo?.container ?? 'unknown'} video=${mediaInfo?.videoCodec ?? 'unknown'} ` +
@@ -3669,6 +3672,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
     onFatalError: () => {
       logToConsole('[Video] In-app playback failed; opening external player.', 'video');
       videoPlayer?.close(); // restores HUD + resumes rendering via onClose
+      if (!isTauri) showClerkToast(`"${movie.title}" stopped playing: the stream could not be read.`, 6000);
       playExternally(localPath || staticSrc);
     },
   }, startHidden);
@@ -3704,6 +3708,7 @@ initDemoPlayback({
 
 /** Reveal the video player once the 3D transition animation finishes. */
 function revealVideoPlayback() {
+  if (settleOwedLaunch()) return; // it failed behind the flourish
   // A hidden mpv launch parked itself until the flourish finished — spawn the
   // external player now (the flourish's whiteout is covering the screen).
   if (pendingHiddenMpvLaunch) {
