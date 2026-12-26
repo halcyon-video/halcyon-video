@@ -3222,7 +3222,10 @@ export function buildMarqueeBulbs(scene: StoreScene, storeWidth: number, backWal
 
   if (spots.length === 0) return;
 
-  const bulbGeo = new THREE.SphereGeometry(bulbRadius, 8, 6);
+  // Nine hundred bulbs of a pixel or two. The modelled lamp below has 280
+  // triangles, a quarter of everything a phone drew; a plain bead has 20.
+  const plain = mobileStoreActive();
+  const bulbGeo = plain ? new THREE.SphereGeometry(bulbRadius, 5, 3) : new THREE.SphereGeometry(bulbRadius, 8, 6);
   const bulbMat = selfLit(new THREE.MeshStandardMaterial({
     color: 0x20140a,
     emissive: new THREE.Color(0xffd9a0),
@@ -3264,7 +3267,7 @@ totalEmissiveRadiance *= vColor.rgb;
 
   scene.scene.add(mesh);
   scene.marqueeBulbsMesh = mesh;
-  installMarqueeModel(mesh, () => scene.requestRender());
+  if (!plain) installMarqueeModel(mesh, () => scene.requestRender());
 
   const anim = (localStorage.getItem('bb_marquee_anim') || 'steady') as 'off' | 'steady' | 'chase';
   scene.setMarqueeAnimMode(anim);
