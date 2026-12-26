@@ -9,6 +9,8 @@ import { showStoreLoadingFailure } from './store-loading';
 import { rememberVisit } from './return-visit';
 import { setSetting } from './settings';
 import { BOOT_KEY, recentLosses, VISIT_KEY } from './loss-count';
+import { mobileStoreActive } from './mobile-store';
+import { rememberShadowReadingStopped } from './shadow-reading';
 
 const BOOT_MAX = 3;
 const VISIT_MAX = 3;
@@ -62,6 +64,9 @@ export function installContextLossRecovery(canvas: HTMLCanvasElement, host: Cont
     // Without this the browser treats the loss as permanent and never fires
     // webglcontextrestored.
     event.preventDefault();
+    // The one thing phone drivers are known to break on (shadow-reading.ts). In
+    // the background a phone takes the graphics from anyone; that proves nothing.
+    if (mobileStoreActive() && !document.hidden) rememberShadowReadingStopped();
     if (!host.hasStore()) {
       // Still booting or rebuilding: nothing to fall back on, nothing playing.
       const attempts = Number(sessionStorage.getItem(BOOT_KEY) || '0') + 1;

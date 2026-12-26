@@ -308,6 +308,10 @@ async function loss() {
     await inStore(page); await sleep(500); await shot(`${J}-returned`);
     const now = await spot(), off = Math.hypot(now[0] - was[0], now[1] - was[1]); expect(off < 2, `${off.toFixed(1)} ft from where they stood`);
   });
+  await step(J, 'and the store has learnt not to read shadow maps there', async () => {
+    const [kept, reads] = await page.evaluate(() => [localStorage.getItem('bb_shadow_reading_stopped'), window.storeScene.renderer.shadowMap.enabled]);
+    expect(kept && !reads, 'what most likely took the graphics is still switched on');
+  });
   await v.close();
 }
 

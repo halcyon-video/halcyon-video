@@ -29,10 +29,13 @@ import { paintStoreLoading } from './store-loading';
 import { installDirectLightVisibility } from './direct-light-visibility';
 import { installSpotlightLoop } from './spotlight-loop';
 import { shareSolidShadowDepth } from './shadow-depth-maps';
+import { installIndoorSun } from './indoor-sun';
+import { dropSpotShadows, mayReadShadows } from './shadow-reading';
 import { cullByBox } from './cull-by-box';
 installDirectLightVisibility();
 installSpotlightLoop();
 shareSolidShadowDepth();
+installIndoorSun();
 cullByBox();
 import { standStill } from './stand-still';
 import { coversNear } from './entrance-covers';
@@ -1318,6 +1321,7 @@ export class StoreScene {
     }
     this.setupLighting();
     this.buildStore();
+    if (!this.renderer.shadowMap.enabled) dropSpotShadows(this.scene);
     const wash = createNrBayWash(this);
     this.applyNrBayWash = wash.apply;
     const finishes = installStoreSurfaceFinishes(this.scene, wash.apply);
@@ -1709,7 +1713,7 @@ export class StoreScene {
     // shadows + SSAO). Default THOSE to 'medium' — an explicit bb_quality
     // pick always wins, this only changes the first-run default. Discrete
     // parts (GeForce/Radeon RX/Arc) keep defaulting to 'high'.
-    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno/i.test(gpuName)
+    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno|powervr/i.test(gpuName)
       && !/arc|rtx|gtx|geforce|radeon rx/i.test(gpuName);
     console.log(`[GPU] WebGL renderer: ${gpuName}${softwareGL ? ' — SOFTWARE RENDERING, no GPU acceleration; clamping quality to low' : integratedGL ? ' — integrated GPU, defaulting quality to medium' : ''}`);
     // Three-way waterfall (src/quality-calibrate.ts): explicit bb_quality
@@ -1854,7 +1858,8 @@ export class StoreScene {
     // shaders compile without any shadow sampling at all (smaller programs =
     // faster Subzero JIT too) and all shadowMap.needsUpdate requests below
     // become harmless no-ops.
-    this.renderer.shadowMap.enabled = !softwareGL;
+    // And off on the phones whose driver cannot take reading one: shadow-reading.ts.
+    this.renderer.shadowMap.enabled = !softwareGL && mayReadShadows(gpuName, _gl);
     // Three r184 replaces PCFSoft with PCF on first shadow draw. Select the
     // actual mode now so asynchronous warmup compiles the runtime variant.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;

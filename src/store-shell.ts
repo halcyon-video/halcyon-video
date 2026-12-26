@@ -113,6 +113,7 @@ import { retailAudio } from './audio';
 import { buildSignage, SignSlot } from './fixtures/signage';
 import { buildWallStripe1990 } from './wall-stripe-1990';
 import { isJellyseerrAvailable } from './jellyseerr';
+import { describeSunlitRoom, type SunlitRoom } from './indoor-sun';
 import type { StoreScene } from './three-scene';
 
 // Chrome+mirror ceiling cornice intrusion (see buildCeilingFrame): standoff
@@ -1042,7 +1043,7 @@ export function buildStore(scene: StoreScene) {
   {
     const keyY = ceilingY - 0.2; // just under the tiles, below the roof slab
     const halfAngle = THREE.MathUtils.degToRad(62);
-    const trofferShadows = (scene.effectiveQuality !== 'low' || mobileStoreActive()) && !scene.softwareGL;
+    const trofferShadows = (scene.effectiveQuality !== 'low' || mobileStoreActive()) && scene.renderer.shadowMap.enabled;
     const trofferMapSize = scene.effectiveQuality === 'high' ? 1024 : 512;
     // FRAGMENT-SAMPLER BUDGET — why every troffer can't cast a shadow.
     //
@@ -2505,6 +2506,8 @@ export function buildStore(scene: StoreScene) {
   // bottom rim off the same geometry constants, so wherever there is no
   // cornice they would be a ring of bulbs hanging in mid-air — same gate.
   if (wantsCornice) scene.buildMarqueeBulbs(storeWidth, backWallZ);
+  // The window posters hang by now: the sun's way in is settled.
+  describeSunlitRoom(sunlitRoom(scene, storeWidth));
 
   // --- Front entrance/exit vestibule + walk-in checkout counter ---
   scene.entrance = new EntranceCheckout(scene.fixtureContext());
@@ -3018,6 +3021,25 @@ export function buildStore(scene: StoreScene) {
   // color bleed, no directional ambient, gradient-only reflections). The real
   // environment is now baked from the store itself in bakeEnvironment(), called
   // from the constructor once the scene exists.
+}
+
+/** What indoor-sun.ts has to know: the walls, the side windows and what hangs in them. */
+function sunlitRoom(scene: StoreScene, storeWidth: number): SunlitRoom {
+  const left = STORE_CENTER_X - storeWidth / 2, right = STORE_CENTER_X + storeWidth / 2;
+  const ribbon = scene.sideRibbon;
+  const at = new THREE.Vector3();
+  const posters: SunlitRoom['posters'] = [];
+  for (const { anchor, width, height } of scene.posterMarqueeFrames) {
+    anchor.updateWorldMatrix(true, false);
+    at.setFromMatrixPosition(anchor.matrixWorld);
+    if (Math.min(at.x - left, right - at.x) > 1) continue; // in the front windows
+    posters.push({ wall: at.x - left < 1 ? 'left' : 'right', z: at.z, y: at.y, width, height });
+  }
+  return {
+    left, right, back: scene.backWallZ, front: FRONT_GLASS_Z, roof: scene.ceilingY + .8, posters,
+    // Glass between the frame's own rails, above the knee wall (createWindowSection).
+    windows: ribbon && { from: ribbon.backZ, to: ribbon.frontZ, sill: 2.2, head: WINDOW_HEAD_Y - .2, pane: SIDE_RIBBON_PANE_W },
+  };
 }
 
 export function validateStoreLayout(scene: StoreScene, fixtureFootprints: Footprint[], storeWidth: number, backWallZ: number) {

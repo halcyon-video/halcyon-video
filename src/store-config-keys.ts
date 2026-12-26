@@ -52,6 +52,7 @@ const SKIP_KEYS = new Set([
   'bb_hero_art',
   'bb_device_gate',
   'bb_boot_context_loss_attempts',
+  'bb_shadow_reading_stopped', // what THIS graphics chip could not take
   // Device-local playback: whether THIS machine hands films to a local mpv.
   'bb_local_mpv',
   // Hosting + kiosk state. A second machine must not decide it is also the
