@@ -147,13 +147,13 @@ export function updateDynamicResolution(
     scene.resScaleGoodStreak = 0;
     scene.applyRenderResolution();
     console.log(`[resScale] ${fps.toFixed(1)}fps < ${downAt.toFixed(0)} — down to ${scene.resScale}`);
-  } else if (fps > upAt && scene.resScale < RES_SCALE_MAX) {
+  } else if (fps > upAt && scene.resScale < scene.resScaleCap) {
     scene.resScaleGoodStreak++;
     // Require fps to hold above the up-threshold for 2 consecutive windows
     // before stepping up, so a single lucky frame doesn't cause up/down
     // oscillation at the edge.
     if (scene.resScaleGoodStreak >= 2) {
-      scene.resScale = Math.min(RES_SCALE_MAX, round2(scene.resScale + RES_SCALE_STEP));
+      scene.resScale = Math.min(scene.resScaleCap, round2(scene.resScale + RES_SCALE_STEP));
       scene.resScaleGoodStreak = 0;
       scene.applyRenderResolution();
       console.log(`[resScale] ${fps.toFixed(1)}fps > ${upAt.toFixed(0)} — up to ${scene.resScale}`);

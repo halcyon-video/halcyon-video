@@ -29,10 +29,14 @@ import { paintStoreLoading } from './store-loading';
 import { installDirectLightVisibility } from './direct-light-visibility';
 import { installSpotlightLoop } from './spotlight-loop';
 import { shareSolidShadowDepth } from './shadow-depth-maps';
+import { installIndoorSun } from './indoor-sun';
+import { dropSpotShadows, mayReadShadows } from './shadow-reading';
+import { PhoneFrames } from './phone-frames';
 import { cullByBox } from './cull-by-box';
 installDirectLightVisibility();
 installSpotlightLoop();
 shareSolidShadowDepth();
+installIndoorSun();
 cullByBox();
 import { standStill } from './stand-still';
 import { coversNear } from './entrance-covers';
@@ -413,6 +417,9 @@ export class StoreScene {
   // frame's timestamp that measures it (see store-resolution.ts).
   public resScaleWorstMs = 0;
   public resScalePrevTime = 0;
+  /** Sharpest this session goes: a phone that needed help is held lower (phone-frames.ts). */
+  public resScaleCap = RES_SCALE_MAX;
+  public phoneFrames: PhoneFrames | null = null;
 
   // Scene components
   public meshes: THREE.Object3D[] = []; // Track all added meshes (including instanced ones) for disposal
@@ -936,7 +943,7 @@ export class StoreScene {
   }
   
   // Render loop tracking
-  private isRendering = true;
+  public isRendering = true;
   private rafId: number | null = null;
   private frameCount = 0;
   // Render-on-demand (issue #24): the requestAnimationFrame loop runs forever (a
@@ -1306,6 +1313,7 @@ export class StoreScene {
     // (Floor plan already computed above, before the NR wall derivation.)
 
     this.initThree();
+    if (mobileStoreActive()) this.phoneFrames = new PhoneFrames(this);
     if ((isPublicDemo || mobileStoreActive()) && this.effectiveQuality !== 'high') {
       this.detailLoads = new DeferredModelLoads(this.programWarmupController.signal);
     }
@@ -1318,6 +1326,7 @@ export class StoreScene {
     }
     this.setupLighting();
     this.buildStore();
+    if (!this.renderer.shadowMap.enabled) dropSpotShadows(this.scene);
     const wash = createNrBayWash(this);
     this.applyNrBayWash = wash.apply;
     const finishes = installStoreSurfaceFinishes(this.scene, wash.apply);
@@ -1709,7 +1718,7 @@ export class StoreScene {
     // shadows + SSAO). Default THOSE to 'medium' — an explicit bb_quality
     // pick always wins, this only changes the first-run default. Discrete
     // parts (GeForce/Radeon RX/Arc) keep defaulting to 'high'.
-    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno/i.test(gpuName)
+    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno|powervr/i.test(gpuName)
       && !/arc|rtx|gtx|geforce|radeon rx/i.test(gpuName);
     console.log(`[GPU] WebGL renderer: ${gpuName}${softwareGL ? ' — SOFTWARE RENDERING, no GPU acceleration; clamping quality to low' : integratedGL ? ' — integrated GPU, defaulting quality to medium' : ''}`);
     // Three-way waterfall (src/quality-calibrate.ts): explicit bb_quality
@@ -1854,7 +1863,8 @@ export class StoreScene {
     // shaders compile without any shadow sampling at all (smaller programs =
     // faster Subzero JIT too) and all shadowMap.needsUpdate requests below
     // become harmless no-ops.
-    this.renderer.shadowMap.enabled = !softwareGL;
+    // And off on the phones whose driver cannot take reading one: shadow-reading.ts.
+    this.renderer.shadowMap.enabled = !softwareGL && mayReadShadows(gpuName, _gl);
     // Three r184 replaces PCFSoft with PCF on first shadow draw. Select the
     // actual mode now so asynchronous warmup compiles the runtime variant.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -4269,6 +4279,7 @@ export class StoreScene {
 
     const time = performance.now();
     perfTrace.frameTick(time);
+    this.phoneFrames?.begin(time);
     perfTrace.begin(SP_SIM);
     const clerkDt = Math.min(0.1, (time - this.lastUpdateTime) / 1000.0);
     this.updateWalkClaspFocus();
@@ -4730,7 +4741,7 @@ export class StoreScene {
     }
 
     // Undersampling disabled when nothing is moving: snap resScale to full crispness.
-    const idleScale = this.softwareGL ? this.resScaleMin : RES_SCALE_MAX;
+    const idleScale = this.softwareGL ? this.resScaleMin : this.resScaleCap;
     if (!cameraMoving && !sceneChanging && this.resScale !== idleScale &&
         time - this.lastCameraMotionTime >= StoreScene.QUALITY_DOWNSHIFT_MS) {
       this.resScale = idleScale;
@@ -4835,7 +4846,7 @@ export class StoreScene {
       resolution.resetScalerWindow(this, time);
       // Software GL never snaps up for the parked frame — one full-res
       // SwiftShader composite costs multiple seconds.
-      const idleScale = this.softwareGL ? this.resScaleMin : RES_SCALE_MAX;
+      const idleScale = this.softwareGL ? this.resScaleMin : this.resScaleCap;
       if (this.resScale !== idleScale) {
         this.resScale = idleScale;
         this.applyRenderResolution();
@@ -5433,6 +5444,7 @@ export class StoreScene {
       this.renderer.render(this.scene, this.camera);
     }
     this.fullComposites++;
+    this.phoneFrames?.drawn();
     // Arms (or disarms) the partial path for the frames that follow: this frame
     // has left a beauty buffer behind that the next one may patch.
     this.partial?.afterFullFrame();
@@ -5505,6 +5517,7 @@ export class StoreScene {
   // Halt rendering loop to yield system resources during video playback
   public pauseRendering() {
     this.isRendering = false;
+    this.phoneFrames?.rest();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -5777,6 +5790,7 @@ export class StoreScene {
 
   // Clean up WebGL resources
   public destroy(preservePosterCache = false) {
+    this.phoneFrames?.rest();
     releaseUploadRenderer(this.renderer, preservePosterCache);
     this.disposeMobileLighting?.();
     this.programWarmupController.abort();

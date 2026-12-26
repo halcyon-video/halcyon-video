@@ -2768,6 +2768,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       // overlay drops, so the player wakes already at the terminal.
       maybeOpenSetupTerminal();
       hideBootOverlay();
+      scene.phoneFrames?.entered({ show: showBootOverlay, hide: hideBootOverlay });
       // Restore detailed fixtures progressively, one idle load at a time.
       // Full-room reflection bakes still stay off the phone startup path.
       if (isPublicDemo || mobileStoreActive()) {
