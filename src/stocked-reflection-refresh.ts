@@ -45,7 +45,7 @@ export function refreshStockedReflections(store: StoreScene): void {
         store.mirrorCubemap.replace(panorama); panorama = null;
         store.requestRender();
       }
-      await store.outdoor.rebakeEnvironmentInSlices(wait, signal);
+      if (!store.mirrorCubemap.environmentCurrent) await store.outdoor.rebakeEnvironmentInSlices(wait, signal);
       const positions = [-2, 6, 14, 22].map(x => new THREE.Vector3(x, 5.5, store.scaleZ(-15)));
       positions.push(new THREE.Vector3(11, 5.5, store.backWallZ + 10));
       const state = captureSceneState(store.scene, store.selectionArrow ? [store.selectionArrow] : []);
@@ -69,7 +69,7 @@ export function refreshStockedReflections(store: StoreScene): void {
       setReflectionProbes(targets.map(target => target.texture));
       previous.forEach(target => target.dispose());
       if (panorama) { store.mirrorCubemap.replace(panorama); panorama = null; }
-      store.mirrorCubemap.settled();
+      store.mirrorCubemap.settled(store.outdoor.outsideMode);
       store.updateLOD(); store.requestRender();
     } catch (error) {
       targets.forEach(target => target.dispose()); panorama?.dispose();

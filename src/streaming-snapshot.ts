@@ -12,15 +12,15 @@
 // tools/refresh-streaming-snapshot.mjs from a real Jellyseerr install) --
 // tmdbId/title/year/posterPath per title, never a logo or an image asset.
 // Posters hotlink from image.tmdb.org at render time (verified keyless with
-// a plain `curl`), so this module makes no network request of its own; it is
-// synchronous, but returns a Promise to match fetchStreamingMoviesFromTmdb /
-// fetchStreamingMovies's shape at the main.ts call site.
+// a plain `curl`), so the only file this module asks for is its own data.
 //
 // Imported with the `type: 'json'` attribute (not a bare `import ... from`)
 // so this keeps working under `node --experimental-strip-types --test`
 // (tests/streaming-snapshot.test.ts) as well as vite's bundler -- a bare
 // JSON import throws ERR_IMPORT_ATTRIBUTE_MISSING under plain Node.
-import snapshotData from './data/streaming-snapshot.json' with { type: 'json' };
+//
+// And imported when the stock is asked for, not with the page's own script:
+// 270 kB gzipped stood between a phone and its first page (issue #436).
 import {
   type RawDiscoverItem,
   resolveEnabledServices, ingestStreamingResults, STREAMING_CAP_PER_SERVICE,
@@ -57,15 +57,20 @@ interface Snapshot {
   services: SnapshotService[];
 }
 
-const SNAPSHOT = snapshotData as Snapshot;
-const SNAPSHOT_BY_ID = new Map(SNAPSHOT.services.map((s) => [s.id, s]));
+async function loadSnapshot(): Promise<Snapshot> {
+  const load = () => import('./data/streaming-snapshot.json', { with: { type: 'json' } });
+  // One lost connection must not leave the shelves empty.
+  const data = await load().catch(() => new Promise((resolve) => setTimeout(resolve, 1000)).then(load));
+  return data.default as Snapshot;
+}
 
-export function getStreamingSnapshotMeta(): {
+export async function getStreamingSnapshotMeta(): Promise<{
   generatedAt: string;
   watchRegion: string;
   provenance?: string;
   refreshPolicy?: string;
-} {
+}> {
+  const SNAPSHOT = await loadSnapshot();
   return {
     generatedAt: SNAPSHOT.generatedAt,
     watchRegion: SNAPSHOT.watchRegion,
@@ -123,8 +128,9 @@ export async function fetchStreamingMoviesFromSnapshot(servicesOverrideCsv?: str
   if (wanted.length === 0) return [];
   const dismissed = getDismissedSnapshotIds();
   const movies: Movie[] = [];
+  const byId = new Map((await loadSnapshot()).services.map((s) => [s.id, s]));
   for (const def of wanted) {
-    const svc = SNAPSHOT_BY_ID.get(def.id);
+    const svc = byId.get(def.id);
     if (!svc) continue;
     const items = svc.titles.map(normalizeSnapshotTitle);
     movies.push(...ingestStreamingResults(items, def, { dismissed, cap: STREAMING_CAP_PER_SERVICE }));

@@ -15,6 +15,10 @@
           setTimeout(() => {
             window.location.reload();
           }, 500);
+        } else if (isScriptError && event.target.type === 'module') {
+          // A built store whose program never arrived would sit at the meter forever.
+          window.halcyonDownloadFailed = true;
+          window.dispatchEvent(new Event('halcyon-download-failed'));
         }
       }, true);
     </script>
@@ -84,6 +88,9 @@
             </div>
             <div class="store-loading-readout"><span id="store-loading-percent">0%</span><span id="store-loading-status">Downloading the store</span></div>
             <p id="store-loading-tip">Preparing your store. Your shelves will open when they are ready.</p>
+            <button id="store-loading-retry" type="button" hidden>TRY AGAIN</button>
+            <button id="store-loading-stay" type="button" hidden></button>
+            <noscript><p class="store-loading-noscript">The store is built in your browser with JavaScript, which is switched off here. Switch it on and open this page again.</p></noscript>
           </div>
           <script src="%BASE_URL%loading-screen.js"></script>
       </div>

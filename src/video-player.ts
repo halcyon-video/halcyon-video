@@ -1,8 +1,10 @@
 import type Hls from 'hls.js';
-import { isStreamCopyUrl } from './jellyfin';
-import { currentTranscodeSessionId, stopTranscodeSession } from './playback-routing';
-import { keyboardOwnedByControl } from './text-entry-focus';
-import { getSegmentFixLoader } from './hls-segment-fix';
+import { isStreamCopyUrl } from './jellyfin.ts';
+import { currentTranscodeSessionId, stopTranscodeSession } from './playback-routing.ts';
+import { keyboardOwnedByControl } from './text-entry-focus.ts';
+import { fetchText } from './fetch-text.ts';
+import { getSegmentFixLoader } from './hls-segment-fix.ts';
+import { streamRefused } from './stream-refused.ts';
 
 let HlsMod: typeof import('hls.js').default | null = null;
 async function loadHls() {
@@ -21,10 +23,18 @@ const PROGRESS_REPORT_MS = 5000;
 // Stall watchdog cadence and escalation ladder (see stallTimer). The first
 // threshold has to clear a normal rebuffer on a slow transcode without firing,
 // hence 8s rather than something twitchier; each rung then gets more invasive.
+// Every wait counts from the last movement or the last rung, whichever is later.
 const STALL_POLL_MS = 1000;
-const STALL_NUDGE_MS = 8000;    // seek past a buffer hole / kick the loader
-const STALL_RELOAD_MS = 16000;  // reload the same source at the same position
-const STALL_GIVEUP_MS = 28000;  // abandon this source (→ next source → mpv)
+const STALL_RUNG_WAIT_MS = [
+  8000,   // 0: seek past a buffer hole / kick the loader
+  8000,   // 1: reload the same source at the same position
+  12000,  // 2: abandon this source (→ next source → mpv)
+];
+// A source that has not shown a frame yet is starting, not stalled: a cold 4K
+// transcode on a small server can take most of a minute to its first segment.
+const STALL_STARTUP_PATIENCE = 3;
+// Extracting a subtitle from a large file can take the server a good while.
+const SUBTITLE_SILENCE_MS = 60_000;
 // Playhead progress that counts as "this stream is genuinely healthy again",
 // clearing the recovery budget.
 const STALL_RECOVERY_CLEAR_SECONDS = 10;
@@ -181,6 +191,9 @@ export class VideoPlayer {
    *  finished" apart from "the user backed out" — see onClose. */
   private endedNaturally = false;
   private activeSubtitleTrack: TextTrack | null = null;
+  /** What the viewer last asked for. Text tracks are re-registered whenever the
+   *  stream or the sidecar changes, and each time they have to be told. */
+  private captionsOn = false;
   // The <track> carrying the WebVTT sidecar, when subtitles are delivered as
   // text rather than burned into the video (see setSubtitleSidecar).
   private subtitleTrackEl: HTMLTrackElement | null = null;
@@ -219,11 +232,13 @@ export class VideoPlayer {
   // replacement.
   private currentPlaySessionId: string | undefined;
   // video.currentTime (seconds) to restore once a fresh HLS source becomes
-  // playable. Set by the two paths that swap the underlying stream out from
-  // under the playhead: the audio-restore in-place reload, and a track/quality
-  // change. A seek that lands while one of these is in flight redirects its
+  // playable. Set whenever the <video> cannot say where the film is: from
+  // open() until the first stream arrives, across an in-place reload, a
+  // track/quality change, and a fallback to the next source. A seek that lands while one of these is in flight redirects its
   // target here (see seekTo) instead of racing the torn-down media element.
   private pendingLocalSeekSeconds: number | null = null;
+  /** Where this showing begins: the resume point, or 0. */
+  private startSeconds = 0;
   // Wall clock when the latch above was armed, so a swap that never becomes
   // playable can't disable seeking permanently (see seekTo).
   private pendingLocalSeekSetAtMs = 0;
@@ -240,7 +255,11 @@ export class VideoPlayer {
   private stallTimer: number | null = null;
   private lastPlayheadSeconds = -1;
   private lastAdvanceAtMs = 0;
-  private stallNudges = 0;
+  // The next rung to try. Only sustained progress takes it back to 0, so a
+  // stream that twitches between stalls still climbs to the way out.
+  private stallRung = 0;
+  /** This source has put a frame on screen (see STALL_STARTUP_PATIENCE). */
+  private sourcePlayed = false;
   // Playhead position at the last recovery attempt. The recovery counter used
   // to reset on every FRAG_LOADED/playing, so a stream that loaded one fragment
   // between stalls could recover forever without ever reaching the give-up
@@ -344,11 +363,14 @@ export class VideoPlayer {
     this.sourceIndex = 0;
     this.log(`[Player] media: ${opts.mediaInfoSummary} → ${opts.directPlayable ? 'direct play' : 'HLS transcode (direct play unsafe)'}`);
 
-    // New title: no reload/track-change history yet, and any pending seek
-    // restore from a previous title is meaningless now.
+    // New title: no reload/track-change history yet. Until the stream arrives
+    // the film is at its resume point, not at the 0:00 the <video> reads —
+    // which would otherwise be reported to the server and wipe that point.
     this.knownDurationSeconds = 0;
     this.currentPlaySessionId = undefined;
-    this.pendingLocalSeekSeconds = null;
+    this.startSeconds = (opts.startPositionTicks ?? 0) / TICKS_PER_SECOND;
+    this.pendingLocalSeekSeconds = this.startSeconds;
+    this.pendingLocalSeekSetAtMs = Date.now();
     // A stale flag from a previous title's in-flight reload must not get
     // misattributed to this new title's first onMediaReady().
     this.pendingAudioRestoreCompletionLog = false;
@@ -370,6 +392,7 @@ export class VideoPlayer {
     // picture; a default index with no sidecar means it is.
     this.burnedInSubtitleIndex =
       !opts.subtitleTrackUrl && opts.defaultSubtitleIndex !== undefined ? opts.defaultSubtitleIndex : null;
+    this.captionsOn = !!opts.subtitlesDefaultOn;
     this.setSubtitleSidecar(opts.subtitleTrackUrl ?? null);
     // Default focus for a fresh player: the timeline, ready to seek.
     this.focusTimeline();
@@ -415,8 +438,9 @@ export class VideoPlayer {
     this.video.volume = this.preHiddenVolume;
     this.video.muted = this.preHiddenVolume <= 0;
 
-    // Seek back to start so they don't miss the beginning of the movie
-    this.video.currentTime = 0;
+    // Back to where this showing begins, so what played behind the animation
+    // isn't missed. A stream still on its way goes there by itself.
+    if (this.pendingLocalSeekSeconds === null) this.video.currentTime = this.startSeconds;
 
     this.updateVolumeUI();
     this.overlay.classList.add('visible');
@@ -512,17 +536,15 @@ export class VideoPlayer {
   // position for onMediaReady() to restore.
   private reloadCurrentSource(): void {
     if (!this.opts || this.sources.length === 0) return;
-    const entry = this.sources[this.sourceIndex];
-    if (entry?.isHls) {
-      this.pendingLocalSeekSeconds = this.video.currentTime || 0;
-      this.pendingLocalSeekSetAtMs = Date.now();
-      this.setSpinner(true);
-      this.tryCurrentSource();
-      return;
-    }
-    this.opts.startPositionTicks = this.currentPositionTicks();
+    this.holdPosition();
     this.setSpinner(true);
     this.tryCurrentSource();
+  }
+
+  /** Keep the film's place while the stream under it is replaced. */
+  private holdPosition(): void {
+    this.pendingLocalSeekSeconds = this.currentAbsoluteSeconds();
+    this.pendingLocalSeekSetAtMs = Date.now();
   }
 
   // ── Stop-watching confirmation ─────────────────────────────────────────────
@@ -782,6 +804,10 @@ export class VideoPlayer {
     const entry = this.sources[this.sourceIndex];
     if (!entry) return;
     this.setSpinner(true);
+    // The server encodes from the first request on, long before a picture
+    // arrives, so whoever leaves (or picks another track) in between must
+    // already know which job to stop.
+    if (entry.isHls) this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, entry.src);
     // loadSource awaits a dynamic import; an unhandled rejection there (chunk
     // fetch failure) used to vanish into the void with the spinner already up
     // and no error path left to fire — another silent forever-buffer.
@@ -798,7 +824,8 @@ export class VideoPlayer {
     this.stopStallWatchdog();
     this.lastPlayheadSeconds = -1;
     this.lastAdvanceAtMs = Date.now();
-    this.stallNudges = 0;
+    this.stallRung = 0;
+    this.sourcePlayed = false;
     this.lastRecoveryPlayheadSeconds = -1;
     this.stallTimer = window.setInterval(() => this.checkForStall(), STALL_POLL_MS);
   }
@@ -838,29 +865,32 @@ export class VideoPlayer {
       ) {
         this.hlsRecoveryAttempts = 0;
         this.lastRecoveryPlayheadSeconds = -1;
-        this.stallNudges = 0;
+        this.stallRung = 0;
       }
       return;
     }
 
     const stalledMs = now - this.lastAdvanceAtMs;
-    if (stalledMs < STALL_NUDGE_MS) return;
+    const wait = STALL_RUNG_WAIT_MS[this.stallRung] * (this.sourcePlayed ? 1 : STALL_STARTUP_PATIENCE);
+    if (stalledMs < wait) return;
 
     this.setSpinner(true);
 
-    if (stalledMs >= STALL_GIVEUP_MS) {
+    if (this.stallRung >= 2) {
       this.log(`[Player] stalled ${Math.round(stalledMs / 1000)}s at ${t.toFixed(1)}s — abandoning this source`);
       this.lastAdvanceAtMs = now;
+      this.stallRung = 0;
       this.tryNextSource();
       return;
     }
 
-    if (stalledMs >= STALL_RELOAD_MS) {
+    if (this.stallRung === 1) {
       // Rung 2: rebuild the stream at the current position. Covers a server
       // transcode that died under us — the segments will never arrive on the
       // old PlaySessionId no matter how long we wait.
       this.log(`[Player] stalled ${Math.round(stalledMs / 1000)}s at ${t.toFixed(1)}s — reloading source`);
       this.lastAdvanceAtMs = now;
+      this.stallRung = 2;
       this.lastRecoveryPlayheadSeconds = t;
       this.reloadCurrentSource();
       return;
@@ -870,7 +900,7 @@ export class VideoPlayer {
     // playhead, and the media element will sit at the near edge forever rather
     // than skipping it. If there's buffered data further on, jump into it;
     // otherwise kick the loader, which may simply have given up.
-    this.stallNudges++;
+    this.stallRung = 1;
     this.lastAdvanceAtMs = now;
     this.lastRecoveryPlayheadSeconds = t;
     const gapTarget = this.bufferedRangeStartAfter(t);
@@ -901,7 +931,9 @@ export class VideoPlayer {
   /** Advance to the next playback source, or give up if there are none left. */
   private tryNextSource(): void {
     if (!this.opts || !this._isOpen) return;
+    this.holdPosition();
     this.sourceIndex++;
+    this.sourcePlayed = false;
     const entry = this.sources[this.sourceIndex];
     if (entry) {
       console.warn(`[VideoPlayer] Source failed; trying ${entry.isHls ? 'HLS transcode' : 'direct stream'}.`);
@@ -1016,10 +1048,7 @@ export class VideoPlayer {
         if (data.fatal) {
           console.warn('[VideoPlayer] HLS fatal error:', data.type, data.details);
           this.log(`[Player] HLS error: ${data.type}/${data.details}`);
-          // Retrying rejected credentials cannot repair them. In particular,
-          // startLoad() cannot restart a failed initial manifest, leaving a
-          // paused video outside the stall watchdog and buffering forever.
-          if (data.response?.code === 401 || data.response?.code === 403) {
+          if (streamRefused(data)) {
             this.tryNextSource();
             return;
           }
@@ -1071,22 +1100,13 @@ export class VideoPlayer {
     this.log(
       `[Player] playing via ${entry?.isHls ? 'HLS' : 'direct'} — muted=${this.video.muted} volume=${this.video.volume} audioTracks=${audioTracksLen ?? 'n/a'}`
     );
-    if (entry?.isHls) {
-      // Remember which encode session is now live so a later track/quality
-      // change can tell the server to stop it before starting the replacement.
-      this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, entry.src);
-    }
-    // Restore the playhead once the fresh source is playable. This runs for a
-    // full stream swap (audio-restore reload or track/quality change, which
-    // stash the position in pendingLocalSeekSeconds) and for a plain resume
-    // (opts.startPositionTicks). It's a NATIVE seek: the stream is a full VOD
+    // Restore the playhead once the fresh source is playable: the resume point
+    // on a first load, the held position after a stream swap. It's a NATIVE seek: the stream is a full VOD
     // playlist from 0:00, so hls.js just fetches the target segment — Jellyfin
     // serves it (restarting the transcode server-side at that point if the
     // encoder hasn't reached it yet) in ~1s. No client-side rebuild, so the
     // movie can never bounce back to 0:00.
-    const restoreTo =
-      this.pendingLocalSeekSeconds ??
-      (this.opts?.startPositionTicks ? this.opts.startPositionTicks / TICKS_PER_SECOND : 0);
+    const restoreTo = this.pendingLocalSeekSeconds ?? 0;
     this.pendingLocalSeekSeconds = null;
     if (restoreTo > 0.5 && Math.abs((this.video.currentTime || 0) - restoreTo) > 0.5) {
       this.video.currentTime = restoreTo;
@@ -1184,6 +1204,7 @@ export class VideoPlayer {
       // moment between stalls must still burn through its budget so the
       // fallback ladder can be reached. The watchdog clears it on real
       // progress instead.
+      this.sourcePlayed = true;
       this.setSpinner(false);
       this.setPlayIcon(false);
       this.nudgeControls();
@@ -1313,8 +1334,13 @@ export class VideoPlayer {
    * The element is recreated rather than re-`src`'d because a <track> that has
    * already loaded keeps its cues when only the src changes in some engines —
    * leaving the old language's captions on screen under the new one's name.
+   *
+   * The text is fetched here and handed over as a blob, because a <track> may
+   * only load from the page's own origin unless the whole <video> is switched
+   * to CORS mode, and a media server is never the page's own origin.
    */
   private setSubtitleSidecar(url: string | null): void {
+    if (this.subtitleTrackEl?.src) URL.revokeObjectURL(this.subtitleTrackEl.src);
     this.subtitleTrackEl?.remove();
     this.subtitleTrackEl = null;
     if (!url) {
@@ -1327,15 +1353,22 @@ export class VideoPlayer {
     el.kind = 'subtitles';
     el.label = 'Subtitles';
     el.default = true;
-    el.src = url;
     // A sidecar that 404s (wrong index, server without the converter) must not
     // take the film down with it — log and leave the picture playing.
-    el.addEventListener('error', () => {
+    const failed = () => {
+      if (this.subtitleTrackEl !== el) return;
       this.opts?.log?.('[Video] Subtitle track failed to load; playing without captions.');
       this.subtitlesBtn.setAttribute('hidden', '');
-    });
+    };
     this.video.appendChild(el);
     this.subtitleTrackEl = el;
+    fetchText(url, {}, SUBTITLE_SILENCE_MS).then(({ response, text }) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (this.subtitleTrackEl !== el) return; // another pick, or closed, meanwhile
+      // Only now: a <track> also reports an error for having no address yet.
+      el.addEventListener('error', failed);
+      el.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+    }).catch(failed);
     // The TextTrack behind a freshly-appended <track> only becomes usable once
     // the browser has registered it, hence the deferred hookup.
     setTimeout(() => this.setupSubtitlesIfAvailable(), 0);
@@ -1352,7 +1385,7 @@ export class VideoPlayer {
     for (let i = 0; i < tracks.length; i++) tracks[i].mode = 'hidden';
     this.activeSubtitleTrack = tracks[0];
     this.subtitlesBtn.removeAttribute('hidden');
-    if (this.opts?.subtitlesDefaultOn) {
+    if (this.captionsOn) {
       this.activeSubtitleTrack.mode = 'showing';
       this.subtitlesBtn.classList.add('is-active');
     } else {
@@ -1363,6 +1396,7 @@ export class VideoPlayer {
   private toggleSubtitles(): void {
     if (!this.activeSubtitleTrack) return;
     const showing = this.activeSubtitleTrack.mode === 'showing';
+    this.captionsOn = !showing;
     this.activeSubtitleTrack.mode = showing ? 'hidden' : 'showing';
     this.subtitlesBtn.classList.toggle('is-active', !showing);
     this.nudgeControls();
@@ -1449,6 +1483,7 @@ export class VideoPlayer {
     else if (row.group === 'audio') this.audioIndex = row.value as number;
     else if (row.group === 'subs') {
       this.subtitleIndex = row.value as number | null;
+      this.captionsOn = this.subtitleIndex !== null;
       // A text subtitle (or turning them off) needs no new stream at all —
       // swap the sidecar and keep playing. Only a bitmap track, or dropping a
       // burn-in already baked into the picture, has to go back to the server.
@@ -1523,13 +1558,11 @@ export class VideoPlayer {
       subtitleStreamIndex: burnIn,
     };
     const src = build(sel);
-    // Adopt the new session id immediately: a second change before this stream
-    // goes live must stop THIS job, not the one before it.
-    this.currentPlaySessionId = currentTranscodeSessionId(this.opts?.server?.kind, src);
-    this.pendingLocalSeekSeconds = resumeAt > 0.5 ? resumeAt : null;
+    this.pendingLocalSeekSeconds = resumeAt;
     this.pendingLocalSeekSetAtMs = Date.now();
     this.sources = [{ src, isHls: true }];
     this.sourceIndex = 0;
+    this.sourcePlayed = false;
     this.setSpinner(true);
     this.tryCurrentSource();
   }
@@ -1560,11 +1593,13 @@ export class VideoPlayer {
     // returned, with the movie frozen behind the spinner. Past the deadline we
     // assume the swap is dead and drive the element directly; the watchdog is
     // separately working to get a live stream back under it.
-    if (this.pendingLocalSeekSeconds !== null && Date.now() - this.pendingLocalSeekSetAtMs < PENDING_SEEK_MAX_MS) {
-      this.pendingLocalSeekSeconds = target;
-      this.updateProgressUI();
-      this.reportProgressNow();
-      return;
+    if (this.pendingLocalSeekSeconds !== null) {
+      this.pendingLocalSeekSeconds = target; // a stream that arrives late still lands here
+      if (Date.now() - this.pendingLocalSeekSetAtMs < PENDING_SEEK_MAX_MS) {
+        this.updateProgressUI();
+        this.reportProgressNow();
+        return;
+      }
     }
     this.log(`[Player] seek → ${target.toFixed(1)}s (native)`);
     this.video.currentTime = target;
@@ -1617,6 +1652,7 @@ export class VideoPlayer {
     if (this.progressTimer !== null) { clearInterval(this.progressTimer); this.progressTimer = null; }
     this.stopStallWatchdog();
     this.pendingLocalSeekSeconds = null;
+    this.setSubtitleSidecar(null);
     this.video.pause();
     this.disposeHls();
     this.removeNativeListener();

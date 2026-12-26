@@ -1,3 +1,4 @@
+import { paintAtUpload } from './painted-when-drawn';
 import { createSeriesCaseGeometry } from './series-case-model';
 import { caseFallbackShader } from './case-fallback-shader';
 import { setMaterialEnvironment } from './material-environment';
@@ -8,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Movie, Episode } from './jellyfin';
 import { loadGameFaceTexture, isTwoFlapSpine, jewelSpineComposite, uprightSpine } from './game-case-art';
 import { BLURAY_KEEPCASE_DIMS, isJewelCasePlatform, JEWEL_FAT_DEPTH_IN, gameConstruction, WHITE_CLAMSHELL_DIMS, isWhiteClamshell, type CaseDimensions, GAME_BOX_IN } from './packaging-formats';
+import { joinSides } from './material-groups';
 import { modelCaseGeometry, cloneCaseGeometry, withCaseConstructionMaterials, clearCaseModels, isCaseConstructionMaterial } from './packaging-model';
 import { getReviewSnippetForMovie } from './review-snippets';
 import { getActiveTheme } from './themes';
@@ -17,6 +19,7 @@ import type { BrandPackWrapSpec } from './brand-pack';
 import { brandAssetUrl, brandString, getBrandPack } from './brand-pack';
 import type { DecodeMode } from './poster-worker';
 import { getRommConfig, authHeader } from './romm';
+import { coverIsKept } from './poster-pixel-store';
 import { prefetchPosterBytes, takePrefetchedPosterBytes, setSharedDecodeEnabled, sharedDecodeGet, sharedDecodePut } from './poster-prefetch';
 import { drawTechSpecsTable, TECH_SPECS_TABLE_H } from './tech-specs';
 import { isRequestTitle } from './request-title';
@@ -24,6 +27,7 @@ import { getJellyseerrConfig } from './jellyseerr';
 import { stampCollectionGapSticker } from './case-corner-stickers';
 import { perfTrace, perfSlot } from './perf-trace';
 import { LruByteCache } from './lru-byte-cache';
+import { ArtCache } from './art-cache';
 import { guardPosterRequest } from './poster-request-lifecycle';
 import { reflectionProbes, setReflectionProbes, onProbesReplaced } from './case-env-probes';
 // Re-exported so the probes keep their long-standing import site: three-scene
@@ -137,34 +141,40 @@ async function fetchPosterBytes(url: string): Promise<ArrayBuffer | null> {
 }
 
 /**
- * Start downloading these titles' covers now (see poster-prefetch.ts): called
- * at the top of the StoreScene constructor so the bytes stream in during the
- * synchronous store build instead of after it. Titles whose pixels are already
- * decoded (a settings rebuild) are skipped — their bytes are never asked for.
+ * Start downloading covers before the boxes that wear them exist (see
+ * poster-prefetch.ts), so the bytes stream in while the room builds: `first`,
+ * the titles by the door. `movies` is the whole stock. Titles whose pixels are
+ * already decoded (a settings rebuild) are skipped, their bytes never asked for.
  */
-export function prefetchCoverBytes(movies: Iterable<Movie>): number {
-  const urls: string[] = [];
+export function prefetchCoverBytes(movies: Iterable<Movie>, first: Iterable<Movie> = movies): number {
   const rommConfig = getRommConfig();
   let titles = 0;
-  for (const m of movies) {
-    if (!m.posterUrl || posterPixelCache.has(m.id)) continue;
-    titles++;
-    // In a public store these ARE the first shelves: start downloading their
-    // covers while the room builds. Local-library boots keep their own
-    // covers ahead of optional third-party streaming sections.
-    if (m.streaming && !isPublicDemo) continue;
-    // Romm art needs the auth header + proxy dance fetchPosterBytes does; a
-    // plain prefetch of it would only 401.
-    if (rommConfig && rewriteLocalhost(m.posterUrl).startsWith(rommConfig.url)) continue;
-    urls.push(m.posterUrl);
-  }
+  const collect = (from: Iterable<Movie>, count: () => void) => {
+    const urls: string[] = [];
+    for (const m of from) {
+      if (!m.posterUrl || posterPixelCache.has(m.id)) continue;
+      count();
+      // In a public store these ARE the first shelves: start downloading their
+      // covers while the room builds. Local-library boots keep their own
+      // covers ahead of optional third-party streaming sections.
+      if (m.streaming && !isPublicDemo) continue;
+      // Romm art needs the auth header + proxy dance fetchPosterBytes does; a
+      // plain prefetch of it would only 401.
+      if (rommConfig && rewriteLocalhost(m.posterUrl).startsWith(rommConfig.url)) continue;
+      urls.push(m.posterUrl);
+    }
+    return urls;
+  };
+  const urls = collect(movies, () => { titles++; });
   // A catalog wearing far fewer poster files than it has titles (the demo's
   // 42 across ~2,300) decodes each file once and copies (poster-prefetch.ts).
   const unique = new Set(urls).size;
   setSharedDecodeEnabled(titles >= 64 && unique * 2 < titles);
   // Give the first shelf a head start without racing the entire public
   // catalog against scene/worker startup on a phone connection.
-  return prefetchPosterBytes(isPublicDemo ? [...new Set(urls)].slice(0, 8) : urls, rewriteLocalhost);
+  return prefetchPosterBytes(isPublicDemo ? [...new Set(urls)].slice(0, 8) : collect(first, () => {}), rewriteLocalhost,
+    // The desktop app fetches covers on this thread and never asks the kept copies.
+    (window as any).__TAURI_INTERNALS__ === undefined ? coverIsKept : undefined);
 }
 
 /**
@@ -1434,6 +1444,7 @@ export function clearVideoCaseCache(mode: 'full' | 'rebuild' = 'full') {
   backCoverTextPlacementCache.clear();
   disposeHeroFrontDetail();
   disposeHeroBackdrop();
+  backdropImageCache.clear(); episodeThumbCache.clear(); seasonThumbCache.clear();
   posterQueue.clear();
 }
 
@@ -1619,6 +1630,7 @@ export function createClonedCaseGeometry(
 ): THREE.BufferGeometry {
   const baseGeo = rental ? getRentalGeometry(isAnimated, dims) : getGeometry(isAnimated, dims);
   const geo = cloneCaseGeometry(baseGeo);
+  if (!rental) joinSides(geo); // getGlobalFrontMaterials: one spine finish on both sides
 
   const texIndices = new Float32Array(count);
   const texIdxAttr = new THREE.InstancedBufferAttribute(texIndices, 1);
@@ -1908,7 +1920,7 @@ class PosterLoadingQueue {
           // texSubImage3D calls) in a single frame. The queue tasks flip the
           // shader loaded-flags themselves once the pixels are really up.
           textureArrayManager.queueLowRes(renderer, item.movieId, finalLowRes);
-          if (item.priority >= 1) {
+          if (textureArrayManager.needsHighRes(item.movieId, item.priority)) {
             textureArrayManager.queueHighRes(renderer, item.movieId, finalHighRes);
           }
         }
@@ -2448,27 +2460,29 @@ function getRentalBackMaterial(movie: Movie, probeIdx?: number): THREE.MeshStand
   canvas.width = COVER_WIDTH;
   canvas.height = COVER_HEIGHT;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalBackArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
+    drawRentalBackArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+      paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
+      tex.needsUpdate = true;
+    });
+    // GH #139: the front panel already paints a margin matching the case's
+    // molded edge (paintRentalRimBorder, GH #42) so a residual viewing angle
+    // that reveals a sliver of the case's +X/+Y/-Y edge faces blends in rather
+    // than reading as a mismatched border — the back panel never got the same
+    // treatment, which is what let a white edge (or black, off-VHS) show up
+    // unexplained on the back of the rental clamshell ("white edge on the
+    // wrong side of the back of the family vhs box"). That fix put the strip on
+    // canvas-right like the front, which the back's mirrored UVs land on the
+    // spine instead of the rim — hence the 'back' flag here.
     paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
-    tex.needsUpdate = true;
   });
-  // GH #139: the front panel already paints a margin matching the case's
-  // molded edge (paintRentalRimBorder, GH #42) so a residual viewing angle
-  // that reveals a sliver of the case's +X/+Y/-Y edge faces blends in rather
-  // than reading as a mismatched border — the back panel never got the same
-  // treatment, which is what let a white edge (or black, off-VHS) show up
-  // unexplained on the back of the rental clamshell ("white edge on the
-  // wrong side of the back of the family vhs box"). That fix put the strip on
-  // canvas-right like the front, which the back's mirrored UVs land on the
-  // spine instead of the rim — hence the 'back' flag here.
-  paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT, edgeColor, 'back');
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
 
@@ -2491,20 +2505,22 @@ function getRentalSpineMaterial(movie: Movie, probeIdx?: number): THREE.MeshStan
   canvas.width = spineDims.w;
   canvas.height = spineDims.h;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, spineDims.w, spineDims.h);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalSpineArt(ctx, spineDims.w, spineDims.h, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, spineDims.w, spineDims.h);
+    drawRentalSpineArt(ctx, spineDims.w, spineDims.h, movie, () => {
+      paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
+      tex.needsUpdate = true;
+    });
+    // Continue the front/back black rim across the spine: the top and bottom edges
+    // of the spine read black too, matching the wrap that borders the whole box.
     paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
-    tex.needsUpdate = true;
   });
-  // Continue the front/back black rim across the spine: the top and bottom edges
-  // of the spine read black too, matching the wrap that borders the whole box.
-  paintRentalRimBorder(ctx, spineDims.w, spineDims.h, '#0a0a0a', 'spine');
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
 
@@ -3384,6 +3400,26 @@ export function rentalWrapFaceImages(): Promise<{
   });
 }
 
+/** A case's front, back and spine are cut from one wrap, one right after the other: print it once for the three. */
+let lastWrap: { img: unknown; medium: CaseMedium; movie: Movie | null; full: HTMLCanvasElement } | null = null;
+function printedWrap(img: CanvasImageSource, medium: CaseMedium, L: BoxLayout, movie: Movie | null): HTMLCanvasElement {
+  if (lastWrap && lastWrap.img === img && lastWrap.medium === medium && lastWrap.movie === movie) return lastWrap.full;
+  const full = document.createElement('canvas');
+  full.width = L.imgW;
+  full.height = L.imgH;
+  const fctx = full.getContext('2d')!;
+  fctx.drawImage(img, 0, 0, L.imgW, L.imgH);
+  drawBoxOverlays(fctx, L, movie);
+  if (!lastWrap) queueMicrotask(() => { lastWrap = null; }); // never kept past this task
+  lastWrap = { img, medium, movie, full };
+  return full;
+}
+
+/** Print a panel when it is uploaded if its wrap is drawn right here; one that is fetched has to start now. */
+function printPanel(tex: THREE.CanvasTexture, print: () => void): void {
+  if (activeCoverVariant(effectiveArtMedium()).procedural) paintAtUpload(tex, print); else print();
+}
+
 // Composite the scan (with this movie's overlays) and crop one face into ctx.
 function renderBoxPanel(
   ctx: CanvasRenderingContext2D,
@@ -3396,12 +3432,7 @@ function renderBoxPanel(
   const medium = effectiveArtMedium();
   const L = activeBoxLayout(medium);
   loadBoxImage(medium, (img) => {
-    const full = document.createElement('canvas');
-    full.width = L.imgW;
-    full.height = L.imgH;
-    const fctx = full.getContext('2d')!;
-    fctx.drawImage(img, 0, 0, L.imgW, L.imgH);
-    drawBoxOverlays(fctx, L, movie);
+    const full = printedWrap(img, medium, L, movie);
 
     const crop = L[panel];
     const sx = crop[0] * L.imgW;
@@ -3638,7 +3669,8 @@ export function loadArt(url: string, maxWidth: number, finish: (art: CachedArt |
 // made every title pay its own decode+resize (the synthetic harness shares ONE
 // backdrop across all titles, so flipping along a shelf decoded it 60 times,
 // and real libraries dedupe repeated art the same way).
-const backdropImageCache = new Map<string, CachedArt>();
+// ~70 backdrops. Every title browsed paints one, so this must not follow the catalog.
+const backdropImageCache = new ArtCache<CachedArt>(64 * 1024 * 1024);
 const backdropLoadingMap = new Map<string, Array<() => void>>();
 const backdropKey = (movie: Movie) => movie.backdropUrl || movie.id;
 
@@ -3652,11 +3684,10 @@ const SHELF_BACKDROP_MAX_W = 640;
 // canvas while the photo behind it stayed soft, which reads as a bad scan rather
 // than a budget.
 //
-// One slot, not a second cache. backdropImageCache is unbounded and keyed by URL
-// — every title flipped leaves a bitmap in it — so simply raising its cap would
-// have tripled the bytes of a cache that already grows with the session. Only
-// one case is ever inspected, so the hero copy is a single entry, replaced when
-// the inspected title changes.
+// One slot, not a second cache. Raising the shelf cache's width cap would cost
+// three times the bytes for every title browsed. Only one case is ever
+// inspected, so the hero copy is a single entry, replaced when the inspected
+// title changes.
 let heroBackdropKey: string | null = null;
 let heroBackdrop: CachedArt | null = null;
 let heroBackdropPending: string | null = null;
@@ -3749,7 +3780,7 @@ export function getBackdropArt(movie: Movie, onArt: (art: ImageBitmap | HTMLImag
 // placeholder. Mirrors the backdrop loader's dedupe-by-in-flight pattern.
 // Keyed by thumb URL (same reason as backdropImageCache — ImageBitmaps don't
 // share the browser's decoded-image cache, and episodes can share art).
-const episodeThumbCache = new Map<string, CachedArt | null>();
+const episodeThumbCache = new ArtCache<CachedArt>(32 * 1024 * 1024); // ~140 stills
 const episodeThumbLoading = new Map<string, Array<() => void>>();
 const episodeThumbKey = (ep: Episode) => ep.thumbUrl || ep.id;
 
@@ -3782,7 +3813,7 @@ function loadEpisodeThumb(ep: Episode, onLoaded: () => void) {
 // Season POSTER (2:3) images, keyed by their image URL (a season is shared by
 // many episodes, so id-keying like the episode still cache doesn't fit). Same
 // coalescing contract as loadEpisodeThumb.
-const seasonThumbCache = new Map<string, CachedArt | null>();
+const seasonThumbCache = new ArtCache<CachedArt>(32 * 1024 * 1024); // ~50 posters
 const seasonThumbLoading = new Map<string, Array<() => void>>();
 
 function loadSeasonThumb(url: string, onLoaded: () => void) {
@@ -4303,7 +4334,7 @@ function drawJellyfinBackImpl(
   // back to the shelf one until it lands.
   const wantHeroArt = w > SHELF_BACKDROP_MAX_W && heroDetailArtEnabled();
   const backdrop = (wantHeroArt ? heroBackdropFor(movie, onUpdate) : null)
-    ?? backdropImageCache.get(backdropKey(movie));
+    ?? backdropImageCache.get(backdropKey(movie)) ?? undefined;
   if (!backdrop && movie.backdropUrl) {
     loadBackdropImage(movie, () => {
       if (onUpdate) onUpdate();
@@ -5127,18 +5158,20 @@ function getRentalFrontMaterial(movie: Movie, probeIdx?: number, isAnimated: boo
   canvas.width = COVER_WIDTH;
   canvas.height = COVER_HEIGHT;
   const ctx = canvas.getContext('2d')!;
-  paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
 
-  drawRentalFrontArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+  printPanel(tex, () => {
+    paintPlaceholderBase(ctx, COVER_WIDTH, COVER_HEIGHT);
+    drawRentalFrontArt(ctx, COVER_WIDTH, COVER_HEIGHT, movie, () => {
+      paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
+      tex.needsUpdate = true;
+    });
     paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
-    tex.needsUpdate = true;
   });
-  paintRentalRimBorder(ctx, COVER_WIDTH, COVER_HEIGHT);
 
   const env = (probeIdx !== undefined && reflectionProbes[probeIdx]) ? reflectionProbes[probeIdx] : null;
   const mat = makePlasticMaterial({ map: tex, envMap: env, isRentalCase: true });

@@ -52,6 +52,7 @@ const SKIP_KEYS = new Set([
   'bb_hero_art',
   'bb_device_gate',
   'bb_boot_context_loss_attempts',
+  'bb_shadow_reading_stopped', // what THIS graphics chip could not take
   // Device-local playback: whether THIS machine hands films to a local mpv.
   'bb_local_mpv',
   // Hosting + kiosk state. A second machine must not decide it is also the
@@ -95,6 +96,15 @@ const SKIP_KEYS = new Set([
  */
 export const HARNESS_PIN_KEY = 'bb_config_pins';
 
+/**
+ * One synced value's ceiling. Jellyfin keeps these in a relational column, and
+ * a single oversized value fails the whole save, taking every OTHER setting
+ * down with it, so the client leaves such a value off the push. Shared with
+ * applyConfigSnapshot below because the omission has to be read back as "never
+ * sent", not as "cleared on another machine".
+ */
+export const MAX_SYNCED_VALUE_LEN = 8192;
+
 function readPinnedKeys(): Set<string> {
   try {
     const raw = localStorage.getItem(HARNESS_PIN_KEY);
@@ -134,6 +144,9 @@ export function snapshotLocalConfig(): Record<string, string> {
  * would make "switch a library off on the laptop" un-doable from the TV — the
  * excluded-library keys are exactly the ones whose ABSENCE is meaningful.
  *
+ * Except a value too large for the server ever to have held (an uploaded cover
+ * wrap): its absence there is our own doing and says nothing about the user.
+ *
  * Returns what changed, for the boot log.
  */
 export function applyConfigSnapshot(values: Record<string, string>): {
@@ -165,6 +178,7 @@ export function applyConfigSnapshot(values: Record<string, string>): {
     const key = localStorage.key(i);
     if (!key || !isSyncedConfigKey(key)) continue;
     if (pinned.has(key) || key in values) continue;
+    if ((localStorage.getItem(key)?.length ?? 0) > MAX_SYNCED_VALUE_LEN) continue;
     stale.push(key);
   }
   for (const key of stale) {

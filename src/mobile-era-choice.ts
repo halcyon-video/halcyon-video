@@ -1,4 +1,5 @@
 import { getSetting, setSetting } from './settings';
+import { fetchRoomWhileReading } from './entry-files';
 import { loadMediaReleasePin, saveMediaReleasePin } from './media-release-date';
 import { THEMES, resolveThemeId, getActiveTheme, applyThemeCssVars } from './themes';
 
@@ -97,6 +98,8 @@ export function beginMobileEraChoice(): void {
     if (!dialog.isConnected) return;
     dialog.close(); dialog.remove(); resolve(years[index].id);
   }));
+  // boot-flow.ts asks for the same script; the module is only loaded once.
+  if (getSetting<string>('bb_render_mode') !== 'flat') fetchRoomWhileReading(years[index].id, import('./three-scene'), pending);
   document.body.append(dialog); dialog.showModal();
   const fitLines = () => {
     for (const line of [titleLine, storeLine]) {

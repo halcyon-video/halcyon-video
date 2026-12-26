@@ -5,6 +5,7 @@
 // file is actually installed; the 404 when it isn't is the normal case and
 // stays silent. Surface PBR sets additionally fall back to the CC0 scans
 // shipped at public/textures/surfaces/ before the procedural maps win.
+import { roomFile } from './entry-files.ts';
 import * as THREE from 'three';
 import { assetUrl, HOSTED_BUILD } from './asset-url';
 import { brandPackDir } from './brand-pack';
@@ -13,14 +14,20 @@ import { tryLoadShippedSurfaceKtx2 } from './surface-textures';
 
 // A shared download is independent of each material's repeat, color space and disposal.
 const imageLoads = new Map<string, Promise<HTMLImageElement>>();
+// The kept image holds its own handlers for good, so they are made where no
+// caller's callback is in scope: one closure here would pin a retired store.
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image(); image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image); image.onerror = reject; image.src = url;
+  });
+}
 function loadOne(urlPath: string, onLoad: (tex: THREE.Texture) => void, srgb: boolean, onMiss: () => void): void {
   const url = assetUrl(urlPath);
   let load = imageLoads.get(url);
   if (!load) {
-    load = new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image(); image.crossOrigin = 'anonymous';
-      image.onload = () => resolve(image); image.onerror = reject; image.src = url;
-    });
+    load = loadImage(url);
+    if (urlPath.startsWith('textures/surfaces/')) roomFile(load);
     imageLoads.set(url, load);
   }
   load.then(image => {

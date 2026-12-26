@@ -11,6 +11,7 @@ import {
   loadOperatorDefaults,
   operatorAuthHeaders,
   operatorDefault,
+  operatorEnvProblems,
   operatorRequestAllowed,
   operatorServiceForTarget,
   publicOperatorDefaults,
@@ -160,4 +161,24 @@ test('browser loads runtime hint while saved server and build fallback retain pr
   setOperatorDefaults(null);
   assert.equal(defaultJellyfinUrl(null, 'https://build.test'), 'https://build.test');
   assert.equal(defaultJellyfinUrl(null), '');
+});
+
+test('an address the server cannot use is named at startup, without its contents', () => {
+  const problems = (env: Record<string, string | undefined>) => operatorEnvProblems(env);
+  assert.deepEqual(problems({}), []);
+  assert.deepEqual(problems({ ...ROMM, HALCYON_SEERR_URL: ' ', HALCYON_JELLYFIN_URL: 'https://films.test/jellyfin/',
+    HALCYON_PROXY_ALLOWED_URLS: 'http://box:8080, https://other.test/base,' }), []);
+  for (const [name, value] of [
+    ['HALCYON_ROMM_URL', 'box:8080'],
+    ['HALCYON_OVERSEERR_URL', 'htp://box:5055'],
+    ['HALCYON_JELLYFIN_URL', 'http://box:80960'],
+    ['HALCYON_JELLYFIN_URL', 'https://films.test/?api_key=sekrit'],
+    ['HALCYON_ROMM_URL', 'http://devin:sekrit@box:8080'],
+    ['HALCYON_PROXY_ALLOWED_URLS', 'http://box:8080,sekrit.test'],
+  ]) {
+    const [line, ...rest] = problems({ [name]: value });
+    assert.ok(line?.startsWith(`${name} `), `${value} -> ${line}`);
+    assert.deepEqual(rest, []);
+    assert.doesNotMatch(line, /sekrit|devin/);
+  }
 });

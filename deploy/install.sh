@@ -24,15 +24,19 @@ fi
 
 # 2. Materialise the unit with this checkout's actual path substituted in.
 mkdir -p "$UNIT_DIR"
-sed "s|%h/media-server-video-store|$REPO_DIR|g" "$UNIT_SRC" > "$UNIT_DST"
+# systemd reads % as its own, and sed reads the other three.
+UNIT_PATH="$(printf '%s' "$REPO_DIR" | sed 's/%/%%/g; s/[&|\\]/\\&/g')"
+sed "s|%h/media-server-video-store|$UNIT_PATH|g" "$UNIT_SRC" > "$UNIT_DST"
 echo "==> Wrote $UNIT_DST (WorkingDirectory + ExecStart -> $REPO_DIR)"
 
 # 3. Import the graphical-session env so the --user manager can reach the display.
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR 2>/dev/null || true
 
-# 4. Enable + start.
+# 4. Enable + start. "restart", because on an update the old one is running and
+#    "enable --now" would leave it so.
 systemctl --user daemon-reload
-systemctl --user enable --now halcyon.service
+systemctl --user enable halcyon.service
+systemctl --user restart halcyon.service
 
 echo
 echo "==> Installed and started. Useful commands:"

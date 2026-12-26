@@ -1,6 +1,7 @@
 import { keyboardOwnedByControl } from './text-entry-focus';
 import { OVERVIEW_POS } from './scene-shared';
 import { mobileStoreActive } from './mobile-store';
+import { answerMissedTap } from './walk-tap';
 import { constrainWalkObstacles, constrainWalkPeople } from './walk-collision';
 import { vestibuleSide, vestibuleStraightSide, clampVestibuleSide, vestibuleBackHalf } from './vestibule-layout';
 // First-person walk-around mode — extracted from StoreScene (three-scene.ts
@@ -11,6 +12,7 @@ import { vestibuleSide, vestibuleStraightSide, clampVestibuleSide, vestibuleBack
 // scene state exactly as the original methods did.
 import * as THREE from 'three';
 import { MovieSlot } from './store-layout';
+import type { Movie } from './jellyfin';
 import { recordInspect } from './clerk-recommend';
 import { retailAudio } from './audio';
 import { takeTapeIntoCarry } from './store-checkout';
@@ -29,7 +31,7 @@ export function requestWalkPointerLock(scene: StoreScene) {
   } catch { /* pointer lock unsupported — movement-delta fallback covers it */ }
 }
 
-export function handleWalkClick(scene: StoreScene) {
+export function handleWalkClick(scene: StoreScene): boolean {
   if (scene.walkPressStartedLocked && scene.isPointerLocked) {
     scene._mouse.set(0, 0);
   } else {
@@ -43,7 +45,8 @@ export function handleWalkClick(scene: StoreScene) {
     );
   }
   scene._raycaster.setFromCamera(scene._mouse, scene.camera);
-  resolveWalkRaycastHit(scene, scene._raycaster.intersectObjects(scene.scene.children, true));
+  const hits = scene._raycaster.intersectObjects(scene.scene.children, true);
+  return resolveWalkRaycastHit(scene, hits) || (mobileStoreActive() && answerMissedTap(scene, hits, WALK_INTERACT_RANGE));
 }
 
 // Shared tail of a walk-mode raycast pick, regardless of where the ray came
@@ -149,15 +152,26 @@ export function walkInspectSlot(scene: StoreScene, slot: MovieSlot) {
   scene.onConsoleLog(`[System] Picked up "${slot.movie.title}" — Back returns to where you stood.`, "system");
 }
 
+/** Cases with no tape behind them: at the counter they would start a film that is not there. */
+function whyNotCarried({ title, streaming, comingSoon, discovery, collectionGap, game, isSeries }: Movie): string | null {
+  if (streaming) return `"${title}" is on streaming — inspect it to open the service.`;
+  if (comingSoon) return `"${title}" is on its way, hon — it isn't in the store yet.`;
+  if (discovery || collectionGap) return `"${title}" isn't in stock, hon — inspect it to ask for a copy.`;
+  if (game) return `"${title}" is a game — inspect it to rent and play.`;
+  if (isSeries) return `"${title}" is a whole series — inspect it to pick an episode.`;
+  return null;
+}
+
 // VR carry pickup (issue #97): a headset trigger pull on a shelf case goes
 // straight into the carried stack instead of walkInspectSlot's flat inspect
 // view — no mode change, so walk-around (and the VR session running over it,
 // see store-vr.ts) never ends here. The player physically carries the case
 // to the checkout counter and confirms there.
 export function walkTakeSlot(scene: StoreScene, slot: MovieSlot): void {
-  if (slot.movie.streaming) {
+  const refusal = whyNotCarried(slot.movie);
+  if (refusal) {
     retailAudio.playDenyBuzz();
-    showClerkToast(`"${slot.movie.title}" is on streaming — inspect it to open the service.`);
+    showClerkToast(refusal);
     return;
   }
   if (!takeTapeIntoCarry(scene, slot.movie, slot)) return;

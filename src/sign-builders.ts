@@ -1,6 +1,7 @@
 // Builders for the 3D signage and shelf-end fixtures: layered "extruded" sign
 // meshes, the trapezoid cross-section used by the freestanding units, and the
 // endcap materials. Stateless — callers position the returned objects.
+import { FLAT_SIDE } from './painted-once';
 import * as THREE from 'three';
 import { registerBrandRepaint } from './brand-live';
 import { getActiveTheme } from './themes';
@@ -444,8 +445,7 @@ export function createLibraryEndCapMaterial(isBack: boolean = false): THREE.Mesh
   }
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 2048;
+  canvas.width = canvas.height = FLAT_SIDE; // one colour, no print
   const ctx = canvas.getContext('2d')!;
 
   // Background colour: the house colour on a chain's painted end panel, the
@@ -453,7 +453,7 @@ export function createLibraryEndCapMaterial(isBack: boolean = false): THREE.Mesh
   // DATA (theme palette / format preset) — signage rule 2 either way.
   const paintPanel = () => {
     ctx.fillStyle = wood ? wood.endPanelHex : getActiveTheme().palette.primary;
-    ctx.fillRect(0, 0, 1024, 2048);
+    ctx.fillRect(0, 0, FLAT_SIDE, FLAT_SIDE);
   };
   paintPanel();
 

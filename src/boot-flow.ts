@@ -1,7 +1,7 @@
 import { operatorDefault } from './operator-defaults';
 import { mobileStoreActive } from './mobile-store';
 import { resetStoreLoading, updateStoreLoading } from './store-loading';
-import { catalogLoadingReporter, shouldPauseStoreConnection, requiresStoreSignIn } from './boot-loading';
+import { CATALOG_STALL_MS, catalogLoadingReporter, shouldPauseStoreConnection, requiresStoreSignIn } from './boot-loading';
 // The boot / credentials flow — every path from "the app just loaded" to "the
 // store is stocked and revealed": saved-session auto-connect with its stall
 // watchdog and backoff retry, the membership-card picker hand-off, the classic
@@ -29,6 +29,8 @@ import {
   setupPlexSignInHandlers,
 } from './plex-signin';
 import { forgetPlexClientIdentity } from './plex';
+import { showClerkToast } from './clerk-toast';
+import { missingStockNotice } from './missing-stock';
 import { blurFocusWithin } from './text-entry-focus';
 import {
   openMembershipCardPicker,
@@ -292,6 +294,9 @@ function stallMessage(displayName: string, stallMs: number, lastStage: string): 
   );
 }
 
+/** Said once the loading screen is gone: behind it nobody could read it. */
+let stockNotice: string | null = null;
+
 async function restoreStoreSettings(onProgress?: (stage: string) => void): Promise<void> {
   // BEFORE the catalog, not after (GH #123): the carried-library choices are
   // part of the configuration being fetched, and they decide which libraries
@@ -337,6 +342,10 @@ async function syncAllSources(
   for (const failure of result.failures) {
     deps?.log(`[System] ${failure.source.name} did not answer: ${failure.error}`, 'system');
   }
+  for (const { source, library, error } of result.missing) {
+    deps?.log(`[System] ${source.name} did not give out the library "${library}": ${error}`, 'system');
+  }
+  stockNotice = missingStockNotice(result.missing.map((m) => m.library), result.failures.map((f) => f.source.name));
   if (result.synced.length > 1) {
     const names = result.synced.map((s) => s.name).join(', ');
     deps?.log(`[System] Stocked from ${result.synced.length} servers: ${names}.`, 'system');
@@ -360,7 +369,7 @@ async function syncForSetup(
 ): Promise<void> {
   if (!deps) throw new Error('Boot flow not initialized.');
   const d = deps;
-  const LOGIN_STALL_MS = 45_000;
+  const LOGIN_STALL_MS = CATALOG_STALL_MS;
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
   let onStall: (() => void) | null = null;
   const armStall = () => {
@@ -428,6 +437,8 @@ export function hideLoginOverlay() {
 
 export function hideBootOverlay() {
   updateStoreLoading(100);
+  if (stockNotice) showClerkToast(stockNotice, 9000);
+  stockNotice = null;
   const overlay = document.getElementById('boot-overlay');
   if (overlay) {
     // Restore the stylesheet's fade for the way OUT (showBootOverlay suppresses
@@ -500,7 +511,7 @@ async function finishLoginAndLaunch(
   deps.log('[System] Downloading movie libraries and catalog metadata...', 'system');
   // Stall watchdog, not a deadline — see the auto-login path for why a fixed
   // cap on total sync duration is unsurvivable for a large enough library.
-  const LOGIN_STALL_MS = 45_000;
+  const LOGIN_STALL_MS = CATALOG_STALL_MS;
   let loginStallTimer: ReturnType<typeof setTimeout> | null = null;
   let onLoginStall: (() => void) | null = null;
   let lastLoginStage = 'Contacting server';
@@ -829,10 +840,16 @@ export async function checkCredentialsAndLoad() {
     d.log('[System] File credentials (.env.local) found. Authenticating automatically...', 'system');
     try {
       const session = await provider().authenticate(envUrl, { username: envUser, password: envPass });
-      localStorage.setItem('jellyfin_url', envUrl);
+      // Through the source list, which is what the sync reads: the bare keys
+      // alone would leave a source from an earlier session on its dead token.
+      addMediaSource({
+        kind: provider().id,
+        url: envUrl,
+        token: session.accessToken,
+        userId: session.userId,
+        userName: session.userName,
+      });
       localStorage.setItem('jellyfin_username', envUser);
-      localStorage.setItem('jellyfin_token', session.accessToken);
-      localStorage.setItem('jellyfin_userid', session.userId);
       localStorage.setItem('jellyfin_last_userid', session.userId);
       jellyfinUrl = envUrl;
       token = session.accessToken;
@@ -907,12 +924,17 @@ export async function checkCredentialsAndLoad() {
     // Sync duration scales with library size and is not a fault; silence is.
     // The watchdog therefore fires only when the server has sent nothing at
     // all for this long, and every page resets it.
-    const STALL_MS = 45_000;
+    const STALL_MS = CATALOG_STALL_MS;
     let currentDelay = 10_000; // starts at 10s
     const MAX_DELAY = 5 * 60 * 1000; // 5min cap
 
+    // The timer below, RETRY NOW and a paused first try can all ask for an
+    // attempt while one is running. Two would both open the store, the second
+    // one over whoever is already walking around in it.
+    let attempting = false;
     const attemptSync = async () => {
-      if (escaped) return;
+      if (escaped || attempting) return;
+      attempting = true;
 
       // The token/user id below are only for the PRIMARY source's stale-session
       // re-auth in the retry tail; the sync itself reads each source's own
@@ -963,7 +985,9 @@ export async function checkCredentialsAndLoad() {
         closeMembershipCardPicker();
         // A recovered notice-mode boot (#41) is docked at the empty store's
         // setup terminal — leave it cleanly, and re-raise the boot overlay it
-        // hid so the stocked rebuild happens behind the usual reveal.
+        // hid so the stocked rebuild happens behind the usual reveal. If that
+        // empty store was never shown, its notice must not wait for this one.
+        pendingSetup = null;
         closeSetupTerminal({ keepCamera: true });
         showBootOverlay();
         // Boot overlay stays up (see waitForFontsAndInit/initializeStoreScene) until
@@ -1048,6 +1072,8 @@ export async function checkCredentialsAndLoad() {
 
           attemptSync();
         }, currentDelay);
+      } finally {
+        attempting = false;
       }
     };
 

@@ -16,6 +16,7 @@
 // and plex.tv sends `access-control-allow-origin: *`. Verified on the wire, so
 // this backend needs no Rust command and behaves the same in the browser build
 // as in the desktop one.
+import { fetchText } from './fetch-text.ts';
 import type {
   Episode,
   Library,
@@ -427,15 +428,11 @@ async function plexJson<T = any>(
   init?: { method?: string; timeoutMs?: number; label?: string }
 ): Promise<T> {
   const timeoutMs = init?.timeoutMs ?? PLEX_SYNC_TIMEOUT_MS;
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = setTimeout(() => controller?.abort(), timeoutMs);
   let res: Response;
+  let text: string;
   try {
-    res = await fetch(url, {
-      method: init?.method ?? 'GET',
-      headers: plexHeaders(token),
-      signal: controller?.signal,
-    });
+    ({ response: res, text } = await fetchText(
+      url, { method: init?.method ?? 'GET', headers: plexHeaders(token) }, timeoutMs));
   } catch (e: any) {
     if (e?.name === 'AbortError') {
       throw new Error(
@@ -444,8 +441,6 @@ async function plexJson<T = any>(
       );
     }
     throw e;
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const target = init?.label ?? hostLabel(url);
@@ -454,7 +449,6 @@ async function plexJson<T = any>(
     }
     throw new Error(`Plex HTTP error ${res.status} for ${init?.label ? `${init.label} (${redactToken(url)})` : redactToken(url)}`);
   }
-  const text = await res.text();
   if (!text) return {} as T;
   try {
     return JSON.parse(text) as T;
@@ -516,11 +510,14 @@ export async function createPlexPin(): Promise<PlexPin> {
  * One poll. Returns the account token once the person has authorized, null
  * while they haven't. THROWS if the PIN is gone (expired or already consumed),
  * because "keep waiting" and "start over" are different things for the caller.
+ * A question that got lost is the first kind: there are hundreds of them in a
+ * code's lifetime, and one dropped request must not throw the sign-in away.
  */
 export async function pollPlexPin(pinId: number): Promise<string | null> {
   const res = await fetch(`${PLEX_TV}/api/v2/pins/${pinId}`, {
     headers: plexHeaders(),
-  });
+  }).catch(() => null);
+  if (!res || res.status === 429 || res.status >= 500) return null;
   if (res.status === 404) throw new Error('This sign-in code expired — start again.');
   if (!res.ok) throw new Error(`Plex PIN poll failed (HTTP ${res.status})`);
   const pin = JSON.parse(await res.text());
@@ -764,12 +761,14 @@ function versionsFrom(item: any): MovieVersion[] | undefined {
   const medias: any[] = toArray(item.Media);
   if (medias.length < 2) return undefined;
   return medias
-    .map((m) => {
+    .map((m, mediaIndex) => {
       const part = toArray(m?.Part)[0];
       const w = m?.width ?? 0;
       return {
         itemId: String(item.ratingKey),
-        mediaSourceId: String(m?.id ?? ''),
+        // The transcoder addresses a version by its place in this list, not by
+        // Media.id, so the place is the id. Taken before the sort below.
+        mediaSourceId: String(mediaIndex),
         // A curator-entered edition name beats an inferred quality string —
         // this is what capabilities.namedEditions is about, and Jellyfin has
         // no equivalent field.
@@ -1051,7 +1050,7 @@ export interface PlexHlsOpts {
 function plexTranscodeParams(token: string, itemId: string, sessionId: string, opts?: PlexHlsOpts): URLSearchParams {
   const params = new URLSearchParams({
     path: `/library/metadata/${itemId}`,
-    mediaIndex: '0',
+    mediaIndex: opts?.mediaSourceId || '0', // see versionsFrom
     partIndex: '0',
     protocol: 'hls',
     directPlay: '0',

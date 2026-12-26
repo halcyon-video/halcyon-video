@@ -102,6 +102,24 @@ export function readOperatorEnv(env: Record<string, string | undefined>): Operat
   return out;
 }
 
+function protocolOf(url: string): string {
+  try { return new URL(url).protocol; } catch { return ''; }
+}
+
+/**
+ * The addresses that are set but cannot be used, one line each for the server's
+ * log. The value itself stays out of it: it may carry a login.
+ */
+export function operatorEnvProblems(env: Record<string, string | undefined>): string[] {
+  const names = [...Object.values(ENV_PREFIXES).flat(), 'HALCYON_JELLYFIN'].map((prefix) => `${prefix}_URL`);
+  const bad = names.filter((name) => env[name]?.trim() && !publicServerUrl(env[name]));
+  const extra = (env.HALCYON_PROXY_ALLOWED_URLS || '').split(',').map((url) => url.trim()).filter(Boolean);
+  // These are only compared with, so all they need is to be an address.
+  if (extra.some((url) => !/^https?:$/.test(protocolOf(url)))) bad.push('HALCYON_PROXY_ALLOWED_URLS');
+  return bad.map((name) => `${name} holds an address that cannot be used and is ignored. Write it in full, `
+    + 'as in http://192.168.1.20:8080, without a login, "?" or "#".');
+}
+
 /** The same config with every credential stripped — this is what the browser gets. */
 export function publicOperatorDefaults(cfg: OperatorEnvConfig): OperatorDefaults {
   const out: OperatorDefaults = {};
@@ -197,12 +215,10 @@ export function operatorAuthHeaders(
   return { 'x-api-key': secret.apiKey };
 }
 
-// btoa in the browser, Buffer under node — this module is loaded by both and
-// imports nothing, so it cannot just reach for either one.
-function base64(s: string): string {
-  const g = globalThis as any;
-  if (typeof g.btoa === 'function') return g.btoa(s);
-  return g.Buffer.from(s, 'utf8').toString('base64');
+// btoa takes bytes, not text: given a letter outside Latin-1 it throws, and
+// given an accented one it encodes something else than the UTF-8 servers expect.
+export function base64(s: string): string {
+  return btoa(Array.from(new TextEncoder().encode(s), (byte) => String.fromCharCode(byte)).join(''));
 }
 
 // ─── Client side: what this server told us ───────────────────────────────────

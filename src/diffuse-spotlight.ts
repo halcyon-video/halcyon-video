@@ -23,7 +23,8 @@ export function installDiffuseSpotlights(): void {
       !source.slice(start, end).includes(call)) throw new Error('Unsupported Three spotlight shader');
   ShaderChunk.lights_pars_begin = ShaderChunk.lights_pars_begin.replace(attenuation,
     'getDistanceAttenuation( lightDistance, spotLight.distance, abs( spotLight.decay ) )');
-  const spot = source.slice(start, end).replace(call, `{
+  // Every copy: the shared spotlight loop (spotlight-loop.ts) has a second one.
+  const spot = source.slice(start, end).split(call).join(`{
     vec3 priorSpecular = reflectedLight.directSpecular;
     #ifdef USE_CLEARCOAT
       vec3 priorClearcoat = clearcoatSpecularDirect;

@@ -23,7 +23,7 @@ let activeDiscoveryMovies: Movie[] = [];
  * Uses a pre-rendered PNG of the film-strip collage, with CSS sprocket
  * holes and text overlay.
  */
-function buildAwning(): HTMLElement {
+export function buildAwning(name = brandString('brand-wordmark', 'HALCYON')): HTMLElement {
   const awning = document.createElement('div');
   awning.className = 'flat-awning';
 
@@ -41,7 +41,8 @@ function buildAwning(): HTMLElement {
   letters.className = 'flat-awning-letters';
   const text = document.createElement('span');
   text.className = 'flat-awning-text';
-  text.textContent = brandString('brand-wordmark', 'HALCYON');
+  text.textContent = name;
+  text.style.setProperty('--awning-letters', String(name.length)); // sizes the line, see flat.css
   letters.appendChild(text);
   awning.appendChild(letters);
 

@@ -16,6 +16,7 @@ import {
   classifySeerrError,
   type SeerrConfig,
 } from './seerr-config';
+import { fetchText } from './fetch-text';
 import { operatorDefault } from './operator-defaults';
 import { activeSuggestionWindow, titleInWindow, windowGteParam, windowLteParam } from './media-release-date';
 import {
@@ -133,15 +134,13 @@ async function jellyseerrRequest(
     // X-Api-Key header triggers, so a direct fetch dies in the browser every
     // time. Route through the vite dev/preview server's /dev-proxy middleware
     // (vite.config.ts) instead, which forwards to the real URL host-side.
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
     // The host validates this session against the request service's Jellyfin.
     // No user id or API key is trusted as proof of this visitor's identity.
     const requestToken = config.viaOperator && method === 'POST' && path === '/api/v1/request'
       && (localStorage.getItem('provider_kind') || 'jellyfin') === 'jellyfin'
       ? localStorage.getItem('jellyfin_token') : null;
     try {
-      const response = await fetch('/dev-proxy', {
+      const { response, text } = await fetchText('/dev-proxy', {
         method,
         headers: {
           'X-Proxy-Target': url,
@@ -152,16 +151,12 @@ async function jellyseerrRequest(
           'Content-Type': 'application/json',
         },
         body: bodyStr,
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+      }, 20000);
       if (!response.ok) {
-        const text = await response.text();
         throw new Error(`HTTP error ${response.status}: ${text}`);
       }
-      responseStr = await response.text();
+      responseStr = text;
     } catch (e: any) {
-      clearTimeout(timeoutId);
       if (e.name === 'AbortError') {
         throw new Error(`Request to ${url} timed out.`);
       }

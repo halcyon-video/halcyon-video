@@ -56,6 +56,33 @@ export function resolveActiveItemTiming(
   };
 }
 
+// Past this much of the runtime a stop counts as finished, which is where the
+// servers draw the line too (and what reportPlexPlaybackStopped applies).
+const FINISHED_RATIO = 0.9;
+
+/**
+ * Keep the resume point the store holds in step with where playback stopped.
+ * The next launch reads it back through resolveActiveItemTiming, and nothing
+ * re-fetches the library in between: left alone, a film stopped halfway and
+ * put on again this evening starts from wherever it was when the store opened,
+ * and then reports THAT to the server over the real position.
+ */
+function rememberStop(
+  movie: Movie,
+  endedNaturally: boolean,
+  queue: SeriesQueue | null,
+  playbackId: string,
+  stop: { positionTicks: number; durationTicks: number }
+): void {
+  const item = movie.isSeries
+    ? (queue?.seriesId === movie.id ? queue.episodes.find((e) => e.id === playbackId) : undefined)
+    : movie;
+  if (!item) return;
+  const finished = endedNaturally
+    || (stop.durationTicks > 0 && stop.positionTicks >= stop.durationTicks * FINISHED_RATIO);
+  item.resumePositionTicks = !finished && stop.positionTicks > 0 ? stop.positionTicks : undefined;
+}
+
 /**
  * Optimistic local watch-state update + up-next lookup, shared by both
  * playback paths' exit handling (feedback/055's fix, now with a second
@@ -71,8 +98,11 @@ export function markWatchedAndFindNext(
   endedNaturally: boolean,
   queue: SeriesQueue | null,
   playbackId: string,
-  restock: () => void
+  restock: () => void,
+  /** Where it stopped, and how long the item runs (0 = unknown). */
+  stop?: { positionTicks: number; durationTicks: number }
 ): Episode | null {
+  if (stop) rememberStop(movie, endedNaturally, queue, playbackId, stop);
   if (!endedNaturally) return null;
   movie.played = true;
   movie.playCount = (movie.playCount ?? 0) + 1;

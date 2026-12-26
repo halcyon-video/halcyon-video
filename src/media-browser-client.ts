@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 // under `node --test`'s type-stripping loader, which can't resolve the bare
 // sibling specifier (same note as media-date-screen.ts).
 import { activeMediaCutoff, movieAddedTime, titleReleasedBy } from './media-release-date.ts';
+import { fetchText } from './fetch-text.ts';
+import { MAX_SYNCED_VALUE_LEN } from './store-config-keys.ts';
 import { HEVC_MAIN_SUPPORTED, HEVC_MAIN10_SUPPORTED } from './playback-capability.ts';
 import type { Movie, MediaStreamInfo, MovieVersion, MediaPlaybackInfo, Episode, JellyfinLibrary, LibrarySummary } from './providers/media-source-provider.ts';
 
@@ -269,24 +271,13 @@ async function jellyfinRequest(
       if (dialect === "emby" && token) headers["X-Emby-Token"] = token;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60-second timeout
-
     try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body || undefined,
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
+      const { response, text } = await fetchText(url, { method, headers, body: body || undefined }, 60_000);
       if (!response.ok) {
-        const text = await response.text();
         throw new Error(`HTTP error ${response.status}: ${dialect === "emby" ? "Media server request failed" : text}`);
       }
-      return await response.text();
+      return text;
     } catch (e: any) {
-      clearTimeout(timeoutId);
       if (e.name === 'AbortError') {
         throw new Error("Media server request timed out after 60 seconds");
       }
@@ -638,8 +629,8 @@ const CATALOG_PAGE_SIZE = 500;
 /**
  * Fetch every item of a catalog Items query in CATALOG_PAGE_SIZE chunks.
  * `itemsUrl` must already carry its query string; StartIndex/Limit plus a
- * stable SortBy (required for consistent pagination — downstream re-sorts
- * anyway, see store-plan's shelfTitleCompare) are appended here. Throws on
+ * stable SortBy (required for consistent pagination — shelves re-sort anyway,
+ * see store-plan's shelfTitleCompare; episodes ask for theirs) are appended here. Throws on
  * an unparseable page; callers keep their existing error handling.
  */
 // Liveness tap for the paged catalog walk. Every library sync fans out into
@@ -650,15 +641,50 @@ const CATALOG_PAGE_SIZE = 500;
 // listener, which is exactly the semantics a stall watchdog wants.
 let pageProgressTick: (() => void) | null = null;
 
-async function fetchItemsPaged(itemsUrl: string, token: string): Promise<any[]> {
+// How long to wait before asking again for a page that got lost. A library sync
+// makes hundreds of requests, often on wifi, against a server that is also
+// scanning or transcoding; without this a single dropped one lost the whole
+// library it belonged to. Refusals (4xx) and our own 60 s timeout are final:
+// neither gets better by repeating it.
+const PAGE_RETRY_DELAYS_MS = [500, 2000];
+
+async function requestPage(url: string, token: string): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await jellyfinRequest("GET", url, undefined, token);
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      const final = /timed out/.test(msg) || /^HTTP error 4(?!08|29)/.test(msg);
+      if (final || attempt >= PAGE_RETRY_DELAYS_MS.length) throw e;
+      await new Promise((resolve) => setTimeout(resolve, PAGE_RETRY_DELAYS_MS[attempt]));
+    }
+  }
+}
+
+// Pages asked for at once when the first one says how many there are. One after
+// the other, a library of 15,000 waits for thirty answers in a row. Three leave
+// the browser connections for the other libraries, and the server its breath.
+const PAGES_AT_ONCE = 3;
+
+async function fetchItemsPaged(itemsUrl: string, token: string, sortBy = 'SortName'): Promise<any[]> {
   const items: any[] = [];
+  const ask = (start: number) => requestPage(
+    `${itemsUrl}&SortBy=${sortBy}&SortOrder=Ascending&StartIndex=${start}&Limit=${CATALOG_PAGE_SIZE}`, token);
+  // Asked for ahead, by where they start. Read strictly in order below: a page
+  // that comes back short moves the start of the next, and what was asked for
+  // beyond it is left unread.
+  const ahead = new Map<number, Promise<string>>();
+  let expected = 0;
   for (;;) {
-    const responseStr = await jellyfinRequest(
-      "GET",
-      `${itemsUrl}&SortBy=SortName&SortOrder=Ascending&StartIndex=${items.length}&Limit=${CATALOG_PAGE_SIZE}`,
-      undefined,
-      token
-    );
+    for (let i = 0; i < PAGES_AT_ONCE; i++) {
+      const start = items.length + i * CATALOG_PAGE_SIZE;
+      if ((i > 0 && start >= expected) || ahead.has(start)) continue;
+      const page = ask(start);
+      page.catch(() => {}); // reported when its turn comes
+      ahead.set(start, page);
+    }
+    const responseStr = await ahead.get(items.length)!;
+    ahead.delete(items.length);
 
     let pageData: any;
     try {
@@ -673,6 +699,7 @@ async function fetchItemsPaged(itemsUrl: string, token: string): Promise<any[]> 
     pageProgressTick?.();
 
     const total = typeof pageData.TotalRecordCount === "number" ? pageData.TotalRecordCount : Infinity;
+    expected = Number.isFinite(total) ? total : 0;
     // Empty-page guard keeps a server that under-reports pages from spinning forever.
     if (pageItems.length === 0 || items.length >= total || (total === Infinity && pageItems.length < CATALOG_PAGE_SIZE)) break;
   }
@@ -1043,6 +1070,8 @@ async function fetchJellyfinLibrariesAndMovies(
      * toggles (Settings → Connection / the setup terminal's checkbox rows).
      */
     excludeLibraryIds?: ReadonlySet<string>;
+    /** Told about each library that is left out because it could not be read. */
+    onLibraryMissing?: (name: string, error: string) => void;
   }
 ): Promise<JellyfinLibrary[]> {
   if (!token || !jellyfinUrl || !userId) {
@@ -1072,6 +1101,7 @@ async function fetchJellyfinLibrariesAndMovies(
       : allVideoViews;
 
     const librariesList: JellyfinLibrary[] = [];
+    const missing: [name: string, error: string][] = [];
 
     let completedLibraries = 0;
     const libraryPromises = movieLibraries.map(async (lib: any) => {
@@ -1144,6 +1174,7 @@ async function fetchJellyfinLibrariesAndMovies(
       } catch (err) {
         if (dialect === "emby") throw err;
         console.error(`[Media server] Failed to sync library "${lib.Name}":`, err);
+        missing.push([lib.Name, String((err as any)?.message ?? err)]);
         return null;
       } finally {
         onProgress?.(`catalog ${++completedLibraries} of ${movieLibraries.length}`);
@@ -1178,6 +1209,9 @@ async function fetchJellyfinLibrariesAndMovies(
         throw new Error("No movies found in your Jellyfin libraries.");
       }
     }
+
+    // Not after the global fallback, which stocks the films of all of them.
+    else for (const [name, error] of missing) opts?.onLibraryMissing?.(name, error);
 
     onProgress?.('collection membership');
     await applyCollectionMembership(librariesList, url, token, userId);
@@ -1237,19 +1271,16 @@ async function fetchSeriesEpisodes(
 ): Promise<Episode[]> {
   const url = normalizeUrl(jellyfinUrl);
   try {
-    const responseStr = await jellyfinRequest(
-      "GET",
+    let items = await fetchItemsPaged(
       // SortBy=ParentIndexNumber,IndexNumber is season-then-episode ORDER.
       // SortName sorts lexically by episode TITLE, which scrambled the list:
       // the season panel's "first episode of season N" lookup, the episode
       // selector's index, and playback's up-next step all walk this array, so
       // they were all reading a mis-ordered series.
-      `${url}/Users/${userId}/Items?ParentId=${seriesId}&IncludeItemTypes=Episode&Recursive=true&Fields=Path,Overview,RunTimeTicks,PremiereDate,UserData${dialect === "emby" ? ",MediaSources" : ""}&SortBy=ParentIndexNumber,IndexNumber&SortOrder=Ascending&Limit=500`,
-      undefined,
-      token
+      `${url}/Users/${userId}/Items?ParentId=${seriesId}&IncludeItemTypes=Episode&Recursive=true&Fields=Path,Overview,RunTimeTicks,PremiereDate,UserData${dialect === "emby" ? ",MediaSources" : ""}`,
+      token,
+      'ParentIndexNumber,IndexNumber'
     );
-    const data = JSON.parse(responseStr);
-    let items: any[] = data.Items || [];
     if (dialect === "emby") for (const item of items) extractPlaybackInfo(item, url, token);
     // Media Release Date pin (#42): a series that premiered before the rolling
     // cutoff still shelves, but episodes that aired after it haven't happened
@@ -1680,15 +1711,6 @@ function isStreamCopyUrl(src: string): boolean {
 const DISPLAY_PREFS_ID = 'usersettings';
 const DISPLAY_PREFS_CLIENT = 'halcyon';
 
-/**
- * One CustomPrefs value's ceiling. Jellyfin stores these in a relational
- * column, and a single oversized value fails the whole POST — which would take
- * every OTHER setting down with it. Anything past this is dropped from the
- * push (and said so, loudly) rather than being allowed to poison the snapshot.
- * No setting the store writes today comes near it.
- */
-const MAX_PREF_VALUE_LEN = 8192;
-
 function displayPreferencesUrl(jellyfinUrl: string, userId: string): string {
   const base = normalizeUrl(jellyfinUrl);
   const params = new URLSearchParams({ userId, client: DISPLAY_PREFS_CLIENT });
@@ -1797,9 +1819,9 @@ async function saveUserConfigPrefs(
   }
   const custom: Record<string, string> = {};
   for (const [k, v] of Object.entries(prefs)) {
-    if (v.length > MAX_PREF_VALUE_LEN) {
+    if (v.length > MAX_SYNCED_VALUE_LEN) {
       console.warn(
-        `[Media server] Store config: "${k}" is ${v.length} chars, past the ${MAX_PREF_VALUE_LEN} ` +
+        `[Media server] Store config: "${k}" is ${v.length} chars, past the ${MAX_SYNCED_VALUE_LEN} ` +
         `limit — left off the server (it stays set on this machine).`
       );
       continue;

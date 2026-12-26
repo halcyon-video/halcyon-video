@@ -47,6 +47,10 @@ final class RemoteSession: ObservableObject {
     /// machine) or a private instance (permanent for this server).
     private var fatalReason: String?
     private var fatalFromShared = false
+    /// Candidates gathered while the answer is still being made and posted. The
+    /// host drops any that reach it before the answer does, and separate POSTs
+    /// do overtake each other. Nil means nothing is held back.
+    private var heldCandidates: [IceCandidateSpec?]?
     /// Grows while reconnects keep failing, resets the moment frames arrive.
     private var backoff = Backoff.initial
 
@@ -64,7 +68,10 @@ final class RemoteSession: ObservableObject {
         static let privateInstance: TimeInterval = 60
     }
 
-    init() {
+    private let makeSignaling: (URL) -> SignalingClient
+
+    init(makeSignaling: @escaping (URL) -> SignalingClient = { SignalingClient(base: $0) }) {
+        self.makeSignaling = makeSignaling
         manager.onVideoTrack = { [weak self] track in
             self?.videoTrack = track
         }
@@ -86,7 +93,7 @@ final class RemoteSession: ObservableObject {
         stop()
         currentOrigin = origin
         self.settings = settings
-        signaling = SignalingClient(base: origin)
+        signaling = makeSignaling(origin)
         fatalReason = nil
         backoff = Backoff.initial
         Log.info("connecting to \(origin.absoluteString)")
@@ -107,6 +114,7 @@ final class RemoteSession: ObservableObject {
         legendTimer?.cancel()
         legendTimer = nil
         manager.close()
+        heldCandidates = nil
         signaling = nil
         currentOrigin = nil
         videoTrack = nil
@@ -115,7 +123,7 @@ final class RemoteSession: ObservableObject {
         isLegendVisible = false
         clearMessage()
         if let client {
-            Task { await client.send(to: host, type: "bye", payload: nil) }
+            Task { await client.send(.bye, to: host) }
         }
     }
 
@@ -151,11 +159,18 @@ final class RemoteSession: ObservableObject {
 
     // MARK: - The loop
 
+    //
+    // `stop()` cancels the loop but cannot wait for it, so a cancelled loop may
+    // still wake up inside the NEXT session. Every `await` that is followed by a
+    // write is therefore followed by a cancellation check first.
+
     private func run() async {
         while !Task.isCancelled {
             guard let signaling else { return }
 
-            guard let remote = await signaling.status() else {
+            let answer = await signaling.status()
+            guard !Task.isCancelled else { return }
+            guard let remote = answer else {
                 setStatus("Store server unreachable — retrying…")
                 await pause(2.5)
                 continue
@@ -202,6 +217,7 @@ final class RemoteSession: ObservableObject {
                 continue
             }
 
+            guard !Task.isCancelled else { return }
             manager.close()
             videoTrack = nil
             isConnected = false
@@ -218,7 +234,9 @@ final class RemoteSession: ObservableObject {
         let reuse = settings?.instanceId
         setStatus(reuse == nil ? "Opening your own private store… (~30s)" : "Reconnecting to your store…")
 
-        switch await signaling.requestInstance(reuse: reuse) {
+        let result = await signaling.requestInstance(reuse: reuse)
+        guard !Task.isCancelled else { return false }
+        switch result {
         case .ready(let id, _):
             settings?.instanceId = id
             hostPeer = "host-\(id)"
@@ -246,7 +264,7 @@ final class RemoteSession: ObservableObject {
         videoTrack = nil
         isConnected = false
 
-        await signaling.send(to: hostPeer, type: "hello", payload: nil)
+        await signaling.send(.hello, to: hostPeer)
         var helloAt = Date()
         var negotiating = false
 
@@ -269,6 +287,7 @@ final class RemoteSession: ObservableObject {
                 await pause(1.5)
                 continue
             }
+            guard !Task.isCancelled else { return }
 
             for message in messages {
                 switch message.type {
@@ -280,7 +299,7 @@ final class RemoteSession: ObservableObject {
                 case "ice":
                     guard negotiating,
                           let payload = message.payload,
-                          let candidate = PeerConnectionManager.candidate(from: payload) else { break }
+                          let candidate = IceCandidateSpec(payload: payload) else { break }
                     manager.add(candidate: candidate)
 
                 case "retry":
@@ -289,7 +308,8 @@ final class RemoteSession: ObservableObject {
                     // a store that is answering perfectly well.
                     setStatus("Store is still booting…")
                     await pause(3)
-                    await signaling.send(to: hostPeer, type: "hello", payload: nil)
+                    guard !Task.isCancelled else { return }
+                    await signaling.send(.hello, to: hostPeer)
                     helloAt = Date()
 
                 case "fatal":
@@ -313,9 +333,14 @@ final class RemoteSession: ObservableObject {
 
     private func answer(offer sdp: String) async -> Bool {
         guard let signaling else { return false }
+        heldCandidates = []
         do {
             let answerSDP = try await manager.accept(offerSDP: sdp, iceServers: iceServers)
-            await signaling.send(to: hostPeer, type: "answer", payload: ["sdp": answerSDP])
+            await signaling.send(.answer(sdp: answerSDP), to: hostPeer)
+            guard !Task.isCancelled else { return false }
+            let held = heldCandidates ?? []
+            heldCandidates = nil
+            for candidate in held { forwardLocalCandidate(candidate) }
             return true
         } catch {
             Log.error("could not answer the store's offer: \(error.localizedDescription)")
@@ -325,14 +350,14 @@ final class RemoteSession: ObservableObject {
 
     // MARK: - Peer callbacks
 
-    private func forwardLocalCandidate(_ candidate: RTCIceCandidate?) {
+    private func forwardLocalCandidate(_ candidate: IceCandidateSpec?) {
+        if heldCandidates != nil {
+            heldCandidates?.append(candidate)
+            return
+        }
         guard let signaling else { return }
-        // An explicit JSON null is how end-of-gathering is spelled on this wire,
-        // so the nil case is sent rather than skipped.
-        var payload: Any = NSNull()
-        if let candidate { payload = PeerConnectionManager.json(for: candidate) }
         let host = hostPeer
-        Task { await signaling.send(to: host, type: "ice", payload: payload) }
+        Task { await signaling.send(.ice(candidate), to: host) }
     }
 
     private func handleConnectionState(_ state: RTCPeerConnectionState) {

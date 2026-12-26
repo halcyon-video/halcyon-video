@@ -1,6 +1,6 @@
 [package]
 name = "tauri-app"
-version = "0.30.5"
+version = "0.31.0"
 description = "Halcyon Video — a 3D video store for your media server"
 authors = ["Halcyon Video"]
 edition = "2021"
@@ -31,6 +31,10 @@ hyper-util = { version = "0.1", features = ["tokio", "server", "http1"] }
 hmac = "0.12"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+
+# Tauri's stand-in window, to call the commands as the page does.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 # Not used by our code: it's here to force a vendored (statically linked) dbus
 # into the Linux bundle. The crate's build script hard-errors with "Unsupported

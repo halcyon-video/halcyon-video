@@ -3,14 +3,71 @@ import Foundation
 /// One ICE server as the store's `/__remote/status` endpoint describes it.
 /// `urls` is normalised here because the endpoint may send a string or an
 /// array, exactly as `RTCIceServer` in the browser accepts either.
-struct IceServerSpec {
+struct IceServerSpec: Equatable, Sendable {
     let urls: [String]
     let username: String?
     let credential: String?
 }
 
+/// One ICE candidate, in the shape of the browser's `RTCIceCandidate.toJSON()`.
+/// The host feeds it straight into `addIceCandidate`, so the field names matter.
+struct IceCandidateSpec: Equatable, Sendable {
+    let sdp: String
+    let sdpMid: String?
+    let sdpMLineIndex: Int32
+}
+
+extension IceCandidateSpec {
+    /// Nil for the browser's "done gathering" shapes: no candidate, or an empty one.
+    init?(payload: [String: Any]) {
+        guard let sdp = payload["candidate"] as? String, !sdp.isEmpty else { return nil }
+        self.init(
+            sdp: sdp,
+            sdpMid: payload["sdpMid"] as? String,
+            sdpMLineIndex: (payload["sdpMLineIndex"] as? NSNumber)?.int32Value ?? 0
+        )
+    }
+
+    var json: [String: Any] {
+        var json: [String: Any] = ["candidate": sdp, "sdpMLineIndex": Int(sdpMLineIndex)]
+        if let sdpMid { json["sdpMid"] = sdpMid }
+        return json
+    }
+}
+
+/// Everything this client ever posts to `/__remote/send`. An enum rather than a
+/// type string and a loose dictionary, so a signal the host does not know
+/// cannot be written.
+enum OutgoingSignal: Equatable, Sendable {
+    case hello
+    case answer(sdp: String)
+    /// Nil is end-of-candidates, which goes on the wire as an explicit `null`.
+    case ice(IceCandidateSpec?)
+    case bye
+
+    var type: String {
+        switch self {
+        case .hello: return "hello"
+        case .answer: return "answer"
+        case .ice: return "ice"
+        case .bye: return "bye"
+        }
+    }
+
+    func body(to host: String, from peerId: String) -> [String: Any] {
+        var body: [String: Any] = ["to": host, "from": peerId, "type": type]
+        switch self {
+        case .hello, .bye: break
+        case .answer(let sdp): body["payload"] = ["sdp": sdp]
+        case .ice(let candidate?): body["payload"] = candidate.json
+        case .ice(nil): body["payload"] = NSNull()
+        }
+        return body
+    }
+}
+
 /// The parsed body of `GET /__remote/status`.
-struct RemoteStatus {
+struct RemoteStatus: Equatable, Sendable {
     let hostOnline: Bool
     let instanceCap: Int
     let instancesRunning: Int
@@ -30,7 +87,7 @@ struct SignalMessage {
 }
 
 /// The three shapes `POST /__remote/instance` answers with.
-enum InstanceResult {
+enum InstanceResult: Equatable, Sendable {
     case ready(id: String, fresh: Bool)
     /// Every private slot is taken. Transient — the browser client retries.
     case atCapacity
@@ -49,7 +106,7 @@ enum InstanceResult {
 /// `POST /__remote/instance/beat`: the heartbeat is sent by the *host* browser
 /// (`src/remote-play.ts` beats every 20s with its live viewer count), not by
 /// viewers. A viewer beating would tell the reaper the wrong thing.
-final class SignalingClient {
+final class SignalingClient: Sendable {
     let base: URL
     /// Chosen once per app launch and never regenerated, matching the
     /// browser's `'v' + Math.random().toString(36).slice(2, 10)`.
@@ -64,7 +121,12 @@ final class SignalingClient {
     /// Spawning a private instance boots a whole headless Chromium.
     private let instanceSession: URLSession
 
-    init(base: URL, peerId: String = SignalingClient.makePeerId()) {
+    /// `protocolClasses` is for the tests, which answer these routes in-process.
+    init(
+        base: URL,
+        peerId: String = SignalingClient.makePeerId(),
+        protocolClasses: [AnyClass]? = nil
+    ) {
         self.base = base
         self.peerId = peerId
 
@@ -75,6 +137,7 @@ final class SignalingClient {
             config.waitsForConnectivity = false
             config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             config.allowsCellularAccess = true
+            if let protocolClasses { config.protocolClasses = protocolClasses }
             return URLSession(configuration: config)
         }
 
@@ -102,16 +165,7 @@ final class SignalingClient {
         do {
             let (data, response) = try await shortSession.data(from: url)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return nil }
-            guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-
-            let instances = object["instances"] as? [String: Any] ?? [:]
-            return RemoteStatus(
-                hostOnline: object["hostOnline"] as? Bool ?? false,
-                instanceCap: intValue(instances["cap"]) ?? 0,
-                instancesRunning: intValue(instances["running"]) ?? 0,
-                seeded: instances["seeded"] as? Bool ?? false,
-                iceServers: Self.parseIceServers(object["iceServers"])
-            )
+            return Self.parseStatus(data)
         } catch {
             return nil
         }
@@ -120,14 +174,12 @@ final class SignalingClient {
     /// `POST /__remote/send`. Fire-and-forget by design: the browser ignores
     /// the reply too, and a dropped signal is recovered by the session restart.
     /// `to` is `"host"` for the shared kiosk mirror or `"host-<instanceId>"`
-    /// for a private one. `payload` may be `NSNull()` to send an explicit
-    /// `null`, which is how end-of-candidates is spelled.
-    func send(to host: String, type: String, payload: Any?) async {
+    /// for a private one.
+    func send(_ signal: OutgoingSignal, to host: String) async {
         guard let url = url(path: "/__remote/send") else { return }
-        var body: [String: Any] = ["to": host, "from": peerId, "type": type]
-        if let payload { body["payload"] = payload }
+        let body = signal.body(to: host, from: peerId)
         guard let data = try? JSONSerialization.data(withJSONObject: body) else {
-            Log.error("signal \(type): body would not serialise")
+            Log.error("signal \(signal.type): body would not serialise")
             return
         }
 
@@ -138,7 +190,7 @@ final class SignalingClient {
         do {
             _ = try await shortSession.data(for: request)
         } catch {
-            Log.error("signal \(type) failed: \(error.localizedDescription)")
+            Log.error("signal \(signal.type) failed: \(error.localizedDescription)")
         }
     }
 
@@ -158,18 +210,7 @@ final class SignalingClient {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw SignalingError.badStatus((response as? HTTPURLResponse)?.statusCode ?? -1)
         }
-        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw SignalingError.malformed
-        }
-        let raw = object["msgs"] as? [[String: Any]] ?? []
-        return raw.compactMap { entry in
-            guard let type = entry["type"] as? String else { return nil }
-            return SignalMessage(
-                from: entry["from"] as? String ?? "host",
-                type: type,
-                payload: entry["payload"] as? [String: Any]
-            )
-        }
+        return try Self.parseMessages(data)
     }
 
     /// `POST /__remote/instance`. `reuse` is a previously-issued id; the server
@@ -188,23 +229,9 @@ final class SignalingClient {
 
         do {
             let (responseData, response) = try await instanceSession.data(for: request)
-            let object = (try? JSONSerialization.jsonObject(with: responseData)) as? [String: Any] ?? [:]
-            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-
-            if code == 200, let id = object["id"] as? String, !id.isEmpty {
-                return .ready(id: id, fresh: object["fresh"] as? Bool ?? true)
-            }
-            let error = object["error"] as? String ?? ""
-            if error == "no-webgl2" {
-                let message = object["message"] as? String
-                    ?? "This store's machine can't render a private store."
-                return .unavailable(message: message)
-            }
-            if code == 503 {
-                return .atCapacity
-            }
-            Log.error("instance request: HTTP \(code) \(error)")
-            return .failed
+            return Self.parseInstance(
+                responseData, status: (response as? HTTPURLResponse)?.statusCode ?? -1
+            )
         } catch {
             Log.error("instance request failed: \(error.localizedDescription)")
             return .failed
@@ -217,10 +244,56 @@ final class SignalingClient {
         URL(string: path, relativeTo: base)?.absoluteURL
     }
 
-    private func intValue(_ any: Any?) -> Int? {
+    private static func intValue(_ any: Any?) -> Int? {
         if let number = any as? NSNumber { return number.intValue }
         if let string = any as? String { return Int(string) }
         return nil
+    }
+
+    // The parsers are static and take bytes, so the wire format can be tested
+    // without a server.
+
+    static func parseStatus(_ data: Data) -> RemoteStatus? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let instances = object["instances"] as? [String: Any] ?? [:]
+        return RemoteStatus(
+            hostOnline: object["hostOnline"] as? Bool ?? false,
+            instanceCap: intValue(instances["cap"]) ?? 0,
+            instancesRunning: intValue(instances["running"]) ?? 0,
+            seeded: instances["seeded"] as? Bool ?? false,
+            iceServers: parseIceServers(object["iceServers"])
+        )
+    }
+
+    static func parseMessages(_ data: Data) throws -> [SignalMessage] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SignalingError.malformed
+        }
+        let raw = object["msgs"] as? [[String: Any]] ?? []
+        return raw.compactMap { entry in
+            guard let type = entry["type"] as? String else { return nil }
+            return SignalMessage(
+                from: entry["from"] as? String ?? "host",
+                type: type,
+                payload: entry["payload"] as? [String: Any]
+            )
+        }
+    }
+
+    static func parseInstance(_ data: Data, status code: Int) -> InstanceResult {
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        if code == 200, let id = object["id"] as? String, !id.isEmpty {
+            return .ready(id: id, fresh: object["fresh"] as? Bool ?? true)
+        }
+        let error = object["error"] as? String ?? ""
+        if error == "no-webgl2" {
+            let message = object["message"] as? String
+                ?? "This store's machine can't render a private store."
+            return .unavailable(message: message)
+        }
+        if code == 503 { return .atCapacity }
+        Log.error("instance request: HTTP \(code) \(error)")
+        return .failed
     }
 
     /// The status endpoint's `iceServers` is handed to `RTCPeerConnection`

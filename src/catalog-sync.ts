@@ -43,11 +43,15 @@ export interface SourceSyncFailure {
   error: string;
 }
 
+export interface MissingLibrary { source: MediaSource; library: string; error: string }
+
 export interface CatalogSyncResult {
   /** Every carried library across every reachable source, namespaced. */
   libraries: Library[];
   /** Sources that couldn't be reached or refused — never fatal on its own. */
   failures: SourceSyncFailure[];
+  /** Libraries a reachable source would not give out. */
+  missing: MissingLibrary[];
   /** Sources that did answer. */
   synced: MediaSource[];
 }
@@ -68,11 +72,12 @@ export async function fetchCatalogFromAllSources(opts?: {
   registerBuiltInProviders();
   collectionMetadata = { art: new Map(), tmdbIds: new Map(), syncStats: { boxSets: 0, scraped: 0, rejectedVersionPairs: 0 } };
   const sources = listMediaSources();
-  if (!sources.length) return { libraries: [], failures: [], synced: [] };
+  if (!sources.length) return { libraries: [], failures: [], missing: [], synced: [] };
 
   const multi = sources.length > 1;
   const collected: { source: MediaSource; libraries: Library[] }[] = [];
   const failures: SourceSyncFailure[] = [];
+  const missing: MissingLibrary[] = [];
 
   for (const source of sources) {
     const stage = (s: string) => {
@@ -84,6 +89,7 @@ export async function fetchCatalogFromAllSources(opts?: {
       const provider = createProvider(source.kind);
       const libs = await provider.fetchLibraries(source.url, sessionForSource(source), stage, {
         excludeLibraryIds: excludedBareIdsForSource(source.id),
+        onLibraryMissing: (library, error) => { missing.push({ source, library, error }); },
       });
       const metadata = provider.getCollectionMetadata?.();
       if (metadata) {
@@ -115,6 +121,7 @@ export async function fetchCatalogFromAllSources(opts?: {
   return {
     libraries: collected.flatMap((c) => c.libraries),
     failures,
+    missing,
     synced: collected.map((c) => c.source),
   };
 }

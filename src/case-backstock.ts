@@ -1,4 +1,5 @@
 // Decorative rental repeats: one compact opaque batch per physical shell class.
+import { standStill } from './stand-still';
 import * as THREE from 'three';
 import type { StoreScene } from './three-scene';
 import type { MovieSlot } from './store-layout';
@@ -27,7 +28,7 @@ export function updateBackstock(scene: StoreScene, copies: Map<MovieSlot, { coun
       const first = entries[0].slot.movie;
       mesh = new THREE.InstancedMesh(createClonedCaseGeometry(count,false,true,first.game ? gameRentalDims(first.platform) : undefined),getGlobalBackMaterials(),count);
       mesh.name = `rental-backstock-${key}`; mesh.castShadow = mesh.receiveShadow = true;
-      cache.set(key,mesh); scene.scene.add(mesh); scene.meshes.push(mesh);
+      standStill(mesh); cache.set(key,mesh); scene.scene.add(mesh); scene.meshes.push(mesh);
     }
     let index=0;
     for (const {slot,count,pitch} of entries) {

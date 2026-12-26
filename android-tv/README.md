@@ -17,10 +17,15 @@ like any other app.
 
 ## Using it
 
+0. On the store's machine, start the store with
+   `HALCYON_TRUSTED_NETWORK_CONTROLS=1` in its environment. Without it the
+   store refuses Remote Play to every other device, this one included. Private
+   networks only: Remote Play has no login.
 1. Sideload the APK (below).
 2. Open **Halcyon Video** from the launcher.
 3. Type your store's address — the one shown in the store's Connection
    settings, e.g. `192.168.1.20:1420`. It is remembered; you do this once.
+   A store that is not running yet opens by itself once it answers.
 
 Then:
 

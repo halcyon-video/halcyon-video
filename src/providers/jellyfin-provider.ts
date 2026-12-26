@@ -111,7 +111,7 @@ export class JellyfinProvider implements MediaSourceProvider {
     server: string,
     session: ProviderSession,
     onProgress?: (stage: string) => void,
-    opts?: { excludeLibraryIds?: ReadonlySet<string> }
+    opts?: { excludeLibraryIds?: ReadonlySet<string>; onLibraryMissing?: (name: string, error: string) => void }
   ): Promise<Library[]> {
     return this.client.fetchJellyfinLibrariesAndMovies(
       server,

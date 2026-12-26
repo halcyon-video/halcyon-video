@@ -8,9 +8,9 @@
 // of three.js and app imports: this page must load instantly on a phone or an
 // old laptop — the whole point of server-side rendering the store.
 
-import { installTouchControls, isTouchPrimary } from './remote-touch';
-import { installTvControls, isTvViewer } from './remote-tv';
-import { installGamepadForwarding } from './remote-gamepad';
+import { installTouchControls, isTouchPrimary } from './remote-touch.ts';
+import { installTvControls, isTvViewer } from './remote-tv.ts';
+import { installGamepadForwarding } from './remote-gamepad.ts';
 
 const video = document.getElementById('screen') as HTMLVideoElement;
 const stage = document.getElementById('stage') as HTMLDivElement;
@@ -178,10 +178,25 @@ async function signalSend(type: string, payload?: unknown): Promise<void> {
   } catch { /* server unreachable — the outer loop keeps retrying */ }
 }
 
+// The poll in flight, so that losing the stream can end it. The server holds a
+// quiet one for 25 s, and one sent over a network that has since gone away may
+// never be answered: waiting it out left the viewer on a frozen picture.
+let polling: AbortController | null = null;
+const POLL_TIMEOUT_MS = 35_000;
+
+const connectionLost = () => ['failed', 'closed', 'disconnected'].includes(pc?.connectionState ?? '');
+
 async function signalPoll(): Promise<Array<{ type: string; payload?: any }>> {
-  const r = await fetch(`/__remote/poll?peer=${peerId}`, { signal: AbortSignal.timeout(35_000) });
-  if (!r.ok) throw new Error(`poll ${r.status}`);
-  return (await r.json()).msgs ?? [];
+  const mine = new AbortController();
+  polling = mine;
+  const timer = setTimeout(() => mine.abort(), POLL_TIMEOUT_MS); // not AbortSignal.any: older TV browsers lack it
+  try {
+    const r = await fetch(`/__remote/poll?peer=${peerId}`, { signal: mine.signal });
+    if (!r.ok) throw new Error(`poll ${r.status}`);
+    return (await r.json()).msgs ?? [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 interface RemoteStatus {
@@ -190,9 +205,11 @@ interface RemoteStatus {
   iceServers?: RTCIceServer[];
 }
 
-async function getStatus(): Promise<RemoteStatus | null> {
+/** 'refused': the server is there, but keeps Remote Play to its own machine. */
+async function getStatus(): Promise<RemoteStatus | 'refused' | null> {
   try {
     const r = await fetch('/__remote/status', { signal: AbortSignal.timeout(5_000) });
+    if (r.status === 403) return 'refused';
     if (!r.ok) return null;
     const st: RemoteStatus = await r.json();
     // Credentials expire, so every status poll refreshes them; a session
@@ -318,6 +335,8 @@ async function onOffer(sdp: string) {
       statusEl.style.whiteSpace = 'nowrap'; // restore pill styling for reuse
       setStatus(null);
       showHint(HINT_MS);
+    } else if (connectionLost()) {
+      polling?.abort(); // session() sees the state and reconnects
     }
   };
   // If a whole offer/answer/ICE round doesn't reach "connected", the pill would
@@ -337,8 +356,7 @@ async function session(patienceMs: number): Promise<void> {
   let helloAt = Date.now();
   for (;;) {
     if (pc) {
-      const st = pc.connectionState;
-      if (st === 'failed' || st === 'closed' || st === 'disconnected') return;
+      if (connectionLost()) return;
     } else if (Date.now() - helloAt > patienceMs) {
       return; // host never answered the hello
     }
@@ -346,12 +364,14 @@ async function session(patienceMs: number): Promise<void> {
     try {
       msgs = await signalPoll();
     } catch {
+      if (connectionLost()) return;
       await sleep(1500);
       continue;
     }
     for (const m of msgs) {
       if (m.type === 'offer') {
-        await onOffer(String(m.payload?.sdp ?? ''));
+        // An offer this browser can't take ends the attempt, not the page.
+        try { await onOffer(String(m.payload?.sdp ?? '')); } catch { return; }
       } else if (m.type === 'ice' && pc) {
         try {
           if (m.payload) {
@@ -408,6 +428,11 @@ function updateModeBtn(st: RemoteStatus) {
 async function main() {
   for (;;) {
     const st = await getStatus();
+    if (st === 'refused') {
+      showMessage('This store does not let other devices use Remote Play. On a private network, its owner can allow it by starting the store with HALCYON_TRUSTED_NETWORK_CONTROLS=1.');
+      await sleep(5000);
+      continue;
+    }
     if (!st) {
       setStatus('Store server unreachable — retrying…');
       await sleep(2500);

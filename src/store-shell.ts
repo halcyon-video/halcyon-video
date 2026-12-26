@@ -53,6 +53,7 @@ import { SlottedFixture } from './fixtures';
 import { AmbientTvs } from './ambient-tvs';
 import { EntranceCheckout } from './entrance';
 import { installHalloween } from './entrance/halloween';
+import { afterRoomFiles } from './entry-files';
 import { prefetchCounterModel } from './entrance/counter-model';
 import { installHalloweenEndcapCutouts } from './halloween-endcap-cutouts';
 import { HALLOWEEN_PUMPKIN_COUNTER_U, HALLOWEEN_PUMPKIN_DESK_U, halloweenPumpkinCounterPosition } from './entrance/halloween-layout';
@@ -60,6 +61,7 @@ import { buildWindowBays } from './entrance/windows';
 import { windowBayLayout } from './storefront-window-layout';
 import { facadeDimensions, facadeStyle } from './storefront-architecture';
 import { addGlassReflectionPane } from './glass-reflection';
+import { leaveOutdoorsBehindWalls } from './outdoors-behind-walls';
 import { buildExteriorEnvironment } from './exterior-environment';
 import { buildExteriorPanorama } from './exterior-panorama';
 import { wallBankShelfPlan } from './wall-bank-profile';
@@ -111,6 +113,7 @@ import { retailAudio } from './audio';
 import { buildSignage, SignSlot } from './fixtures/signage';
 import { buildWallStripe1990 } from './wall-stripe-1990';
 import { isJellyseerrAvailable } from './jellyseerr';
+import { describeSunlitRoom, type SunlitRoom } from './indoor-sun';
 import type { StoreScene } from './three-scene';
 
 // Chrome+mirror ceiling cornice intrusion (see buildCeilingFrame): standoff
@@ -319,10 +322,11 @@ export function buildStore(scene: StoreScene) {
   scene.storefrontSpec = { ...getStorefrontSpec(storeWidth), ...(angularFrontEra(getActiveTheme().id) ? { frontPlan: 'angular' as const } : {}) };
   // The entrance below holds the startup splash for its counter model; start
   // that download ahead of the decorative fixtures built in between. On phone
-  // and hosted entry their model downloads wait for its bytes, rather than
+  // and hosted entry their model downloads wait for its bytes (and a phone's
+  // for the room's light and surfaces, src/entry-files.ts), rather than
   // splitting a slow connection two dozen ways (src/model-download-gate.ts).
   const counterBytes = prefetchCounterModel(scene.storefrontSpec);
-  if (isPublicDemo || mobileStoreActive()) holdModelDownloads(counterBytes);
+  if (isPublicDemo || mobileStoreActive()) holdModelDownloads(Promise.all([counterBytes, afterRoomFiles()]));
   const panoramaWalkDepth = activeStoreFormat().facadeStyle === 'storefront' ? 4.7
     : facadeDimensions(scene.ceilingY, vestibuleHalfWidth(scene.storefrontSpec), facadeStyle()).sidewalkDepth;
   const sky = buildExteriorPanorama(storeWidth, scene.backWallZ, scene.ceilingY, panoramaWalkDepth, scene.effectiveQuality === 'high');
@@ -381,21 +385,13 @@ export function buildStore(scene: StoreScene) {
   };
 
   // The baked scene.environment is an INTERIOR capture (mid-store, troffers
-  // and all) and at night its display gain rises to 2.6 — every exterior
-  // surface it touches was rendering noon-bright brick under a starry sky.
-  // Exterior dressing takes only a whisper of it (real night facades are lit
-  // by sign glow, window spill and the lamp pools, all of which are separate
-  // meshes/decals). Day loses almost nothing: the sun dominates out there.
-  const dimEnvOutside = (root: THREE.Object3D) => {
+  // and all). Exterior building surfaces take the outdoor rig's sky dome
+  // instead (exterior-sky-light.ts): sky above, lot below, so the sun by day
+  // and the lot, sign, entrance and awning lamps by night are what light them.
+  // Set before the first compile so the lit programs are prepared with it.
+  const lightFromSky = (root: THREE.Object3D) => {
     scene.exteriorEnvRoots.push(root);
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = 0.22;
-      }
-    });
+    scene.outdoor.exteriorSky?.apply(scene.exteriorEnvRoots, scene.scene);
   };
 
   const KNEE_EXT_H = 2.0; // matches createWindowSection's knee-wall height
@@ -416,7 +412,7 @@ export function buildStore(scene: StoreScene) {
     if (!isShopFacade) mapFacadeUV(veneer.geometry, veneer.position);
     veneer.castShadow = true;
     veneer.receiveShadow = true;
-    dimEnvOutside(veneer);
+    lightFromSky(veneer);
     if (coneSlateHandle) veneer.addEventListener('removed', () => coneSlateHandle.dispose());
     scene.scene.add(veneer);
   });
@@ -456,12 +452,12 @@ export function buildStore(scene: StoreScene) {
         sideRibbon: scene.sideRibbon,
         frontCornerMargin: actualFrontCornerMargin,
       });
-  dimEnvOutside(facade.group);
+  lightFromSky(facade.group);
   scene.scene.add(facade.group);
   setFacadeEntryLighting(scene.scene, scene.outdoor.outsideMode);
   if (!isShopFacade && localStorage.getItem('bb_window_awnings') !== '0') {
     const awnings = buildWindowAwnings(scene.fixtureContext(), extVestibuleGapHalf);
-    dimEnvOutside(awnings);
+    lightFromSky(awnings);
     scene.scene.add(awnings);
     setWindowAwningLighting(scene.scene, scene.outdoor.outsideMode);
   }
@@ -517,7 +513,11 @@ export function buildStore(scene: StoreScene) {
   scene.exterior.setOutsideMode(scene.outdoor.outsideMode);
   scene.exterior.setGroundColor(scene.outdoor.getGroundColor());
   scene.outdoor.setGroundColorListener((color, panorama) => scene.exterior?.setGroundColor(color, panorama));
-  dimEnvOutside(scene.exterior.group);
+  leaveOutdoorsBehindWalls(scene.scene, scene.camera,
+    { left: STORE_CENTER_X - storeWidth / 2, right: STORE_CENTER_X + storeWidth / 2, back: scene.backWallZ, front: FRONT_GLASS_Z, ceiling: scene.ceilingY },
+    () => [...scene.exteriorEnvRoots, scene.exterior?.group, scene.outdoor.skyMesh]);
+  // The lot, cars and walks are not sky-lit roots: their paint and tones are
+  // matched to the photograph under the room's environment (GH #398).
 
   // Initialize 3D wall signage textures and materials
   scene.nrTextTex = createNewReleasesSignTexture();
@@ -1043,7 +1043,7 @@ export function buildStore(scene: StoreScene) {
   {
     const keyY = ceilingY - 0.2; // just under the tiles, below the roof slab
     const halfAngle = THREE.MathUtils.degToRad(62);
-    const trofferShadows = (scene.effectiveQuality !== 'low' || mobileStoreActive()) && !scene.softwareGL;
+    const trofferShadows = (scene.effectiveQuality !== 'low' || mobileStoreActive()) && scene.renderer.shadowMap.enabled;
     const trofferMapSize = scene.effectiveQuality === 'high' ? 1024 : 512;
     // FRAGMENT-SAMPLER BUDGET — why every troffer can't cast a shadow.
     //
@@ -2506,6 +2506,8 @@ export function buildStore(scene: StoreScene) {
   // bottom rim off the same geometry constants, so wherever there is no
   // cornice they would be a ring of bulbs hanging in mid-air — same gate.
   if (wantsCornice) scene.buildMarqueeBulbs(storeWidth, backWallZ);
+  // The window posters hang by now: the sun's way in is settled.
+  describeSunlitRoom(sunlitRoom(scene, storeWidth));
 
   // --- Front entrance/exit vestibule + walk-in checkout counter ---
   scene.entrance = new EntranceCheckout(scene.fixtureContext());
@@ -3021,6 +3023,25 @@ export function buildStore(scene: StoreScene) {
   // from the constructor once the scene exists.
 }
 
+/** What indoor-sun.ts has to know: the walls, the side windows and what hangs in them. */
+function sunlitRoom(scene: StoreScene, storeWidth: number): SunlitRoom {
+  const left = STORE_CENTER_X - storeWidth / 2, right = STORE_CENTER_X + storeWidth / 2;
+  const ribbon = scene.sideRibbon;
+  const at = new THREE.Vector3();
+  const posters: SunlitRoom['posters'] = [];
+  for (const { anchor, width, height } of scene.posterMarqueeFrames) {
+    anchor.updateWorldMatrix(true, false);
+    at.setFromMatrixPosition(anchor.matrixWorld);
+    if (Math.min(at.x - left, right - at.x) > 1) continue; // in the front windows
+    posters.push({ wall: at.x - left < 1 ? 'left' : 'right', z: at.z, y: at.y, width, height });
+  }
+  return {
+    left, right, back: scene.backWallZ, front: FRONT_GLASS_Z, roof: scene.ceilingY + .8, posters,
+    // Glass between the frame's own rails, above the knee wall (createWindowSection).
+    windows: ribbon && { from: ribbon.backZ, to: ribbon.frontZ, sill: 2.2, head: WINDOW_HEAD_Y - .2, pane: SIDE_RIBBON_PANE_W },
+  };
+}
+
 export function validateStoreLayout(scene: StoreScene, fixtureFootprints: Footprint[], storeWidth: number, backWallZ: number) {
   const bounds = {
     minX: STORE_CENTER_X - storeWidth / 2,
@@ -3201,7 +3222,10 @@ export function buildMarqueeBulbs(scene: StoreScene, storeWidth: number, backWal
 
   if (spots.length === 0) return;
 
-  const bulbGeo = new THREE.SphereGeometry(bulbRadius, 8, 6);
+  // Nine hundred bulbs of a pixel or two. The modelled lamp below has 280
+  // triangles, a quarter of everything a phone drew; a plain bead has 20.
+  const plain = mobileStoreActive();
+  const bulbGeo = plain ? new THREE.SphereGeometry(bulbRadius, 5, 3) : new THREE.SphereGeometry(bulbRadius, 8, 6);
   const bulbMat = selfLit(new THREE.MeshStandardMaterial({
     color: 0x20140a,
     emissive: new THREE.Color(0xffd9a0),
@@ -3243,7 +3267,7 @@ totalEmissiveRadiance *= vColor.rgb;
 
   scene.scene.add(mesh);
   scene.marqueeBulbsMesh = mesh;
-  installMarqueeModel(mesh, () => scene.requestRender());
+  if (!plain) installMarqueeModel(mesh, () => scene.requestRender());
 
   const anim = (localStorage.getItem('bb_marquee_anim') || 'steady') as 'off' | 'steady' | 'chase';
   scene.setMarqueeAnimMode(anim);

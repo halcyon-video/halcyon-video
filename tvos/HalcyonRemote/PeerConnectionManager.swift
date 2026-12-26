@@ -1,6 +1,6 @@
 import AVFoundation
 import Foundation
-import WebRTC
+@preconcurrency import WebRTC
 
 /// The WebRTC half of a Remote Play session: one answering peer connection, the
 /// host's video track, and the input data channel.
@@ -11,21 +11,24 @@ import WebRTC
 /// on the Apple TV, which is also why the audio session below asks for playback
 /// rather than play-and-record.
 ///
-/// Threading: libwebrtc calls its delegate on its own signaling thread. Every
-/// callback out of this class is hopped onto the main actor first, so the
-/// SwiftUI side never has to think about it.
+/// Threading: libwebrtc calls its delegates on its own signaling thread. The
+/// class is main-actor bound, the delegate methods are not, and each of them does
+/// nothing but hop across. An event is ignored unless it comes from the peer
+/// connection in use now: one that was just closed still has news in flight, and
+/// its `closed` must not be read as the new session failing.
+@MainActor
 final class PeerConnectionManager: NSObject {
 
-    // MARK: - Callbacks (main actor)
+    // MARK: - Callbacks
 
     /// The host's video track, once one exists. Handed straight to the renderer.
-    var onVideoTrack: (@MainActor (RTCVideoTrack) -> Void)?
+    var onVideoTrack: ((RTCVideoTrack) -> Void)?
     /// One locally gathered candidate, or nil for "done gathering" — which the
     /// protocol says to forward as an explicit JSON null.
-    var onLocalCandidate: (@MainActor (RTCIceCandidate?) -> Void)?
-    var onConnectionState: (@MainActor (RTCPeerConnectionState) -> Void)?
+    var onLocalCandidate: ((IceCandidateSpec?) -> Void)?
+    var onConnectionState: ((RTCPeerConnectionState) -> Void)?
     /// `{"t":"state","playback":bool}` from the host: are these frames a film?
-    var onPlaybackState: (@MainActor (Bool) -> Void)?
+    var onPlaybackState: ((Bool) -> Void)?
 
     // MARK: - Factory
     //
@@ -51,8 +54,7 @@ final class PeerConnectionManager: NSObject {
 
     private var peer: RTCPeerConnection?
     private var channel: RTCDataChannel?
-    /// Tracks already handed up, so a second delegate route (see
-    /// `adoptRemoteTracks`) doesn't re-deliver the same one.
+    /// Tracks already handed up: up to three routes report the same one.
     private var deliveredTrackIds = Set<String>()
 
     /// Last reported peer state, so the session loop can ask rather than having
@@ -80,11 +82,6 @@ final class PeerConnectionManager: NSObject {
         config.bundlePolicy = .maxBundle
         config.rtcpMuxPolicy = .require
 
-        // NOTE FOR WHOEVER COMPILES THIS: `peerConnectionWithConfiguration:` is
-        // declared nullable in the M100-and-later ObjC SDK, which is what the
-        // version range in project.yml resolves to. If a build lands on an
-        // older SDK where it is non-optional, this `guard let` is the one line
-        // that will not compile — make it a plain `let`.
         guard let peer = Self.factory.peerConnection(
             with: config, constraints: Self.emptyConstraints, delegate: self
         ) else {
@@ -95,19 +92,30 @@ final class PeerConnectionManager: NSObject {
 
         try await setRemote(RTCSessionDescription(type: .offer, sdp: offerSDP), on: peer)
         let answer = try await makeAnswer(on: peer)
-        try await setLocal(answer, on: peer)
+        try await setLocal(RTCSessionDescription(type: .answer, sdp: answer), on: peer)
+        // Closed or replaced while this was waiting: the answer belongs to
+        // nobody, and its tracks must not reach the screen.
+        guard self.peer === peer else { throw PeerError.superseded }
         // Belt and braces: whichever of the two "a track arrived" delegate
         // routes libwebrtc takes for this SDK version, the receivers exist by
         // the time the answer is applied.
-        adoptRemoteTracks(on: peer)
-        return answer.sdp
+        for receiver in peer.receivers {
+            if let track = receiver.track as? RTCVideoTrack { deliver(track, from: peer) }
+        }
+        return answer
     }
 
     /// One candidate from the host. Failures are ignored on purpose: a stale
     /// candidate arriving after a re-offer is normal, and the browser client
     /// swallows the same error.
-    func add(candidate: RTCIceCandidate) {
-        peer?.add(candidate)
+    func add(candidate: IceCandidateSpec) {
+        peer?.add(
+            RTCIceCandidate(
+                sdp: candidate.sdp, sdpMLineIndex: candidate.sdpMLineIndex, sdpMid: candidate.sdpMid
+            )
+        ) { @Sendable error in
+            if let error { Log.info("candidate not used: \(error.localizedDescription)") }
+        }
     }
 
     func close() {
@@ -135,25 +143,12 @@ final class PeerConnectionManager: NSObject {
         return channel.sendData(RTCDataBuffer(data: data, isBinary: false))
     }
 
-    // MARK: - Candidate JSON
-    //
-    // The host feeds whatever arrives straight into the browser's
-    // `addIceCandidate`, so these two functions have to speak the browser's
-    // `RTCIceCandidate.toJSON()` shape exactly — field names included.
-
-    static func json(for candidate: RTCIceCandidate) -> [String: Any] {
-        var json: [String: Any] = [
-            "candidate": candidate.sdp,
-            "sdpMLineIndex": Int(candidate.sdpMLineIndex),
-        ]
-        if let mid = candidate.sdpMid { json["sdpMid"] = mid }
-        return json
-    }
-
-    static func candidate(from payload: [String: Any]) -> RTCIceCandidate? {
-        guard let sdp = payload["candidate"] as? String, !sdp.isEmpty else { return nil }
-        let index = (payload["sdpMLineIndex"] as? NSNumber)?.int32Value ?? 0
-        return RTCIceCandidate(sdp: sdp, sdpMLineIndex: index, sdpMid: payload["sdpMid"] as? String)
+    /// The host's one message, `{"t":"state","playback":bool}`. Nil for anything
+    /// else, so a message type added later is ignored rather than misread.
+    nonisolated static func playbackState(from data: Data) -> Bool? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["t"] as? String == "state" else { return nil }
+        return object["playback"] as? Bool ?? false
     }
 
     // MARK: - Audio session
@@ -184,11 +179,12 @@ final class PeerConnectionManager: NSObject {
     // MARK: - SDP plumbing
     //
     // The SDK is completion-handler based. These three wrappers are the only
-    // reason the session loop above can read as a straight line.
+    // reason the session loop above can read as a straight line. The handlers
+    // run on the SDK's thread, hence `@Sendable`; only strings and errors cross.
 
     private func setRemote(_ sdp: RTCSessionDescription, on peer: RTCPeerConnection) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            peer.setRemoteDescription(sdp) { error in
+            peer.setRemoteDescription(sdp) { @Sendable error in
                 if let error { cont.resume(throwing: error) } else { cont.resume(returning: ()) }
             }
         }
@@ -196,17 +192,17 @@ final class PeerConnectionManager: NSObject {
 
     private func setLocal(_ sdp: RTCSessionDescription, on peer: RTCPeerConnection) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            peer.setLocalDescription(sdp) { error in
+            peer.setLocalDescription(sdp) { @Sendable error in
                 if let error { cont.resume(throwing: error) } else { cont.resume(returning: ()) }
             }
         }
     }
 
-    private func makeAnswer(on peer: RTCPeerConnection) async throws -> RTCSessionDescription {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<RTCSessionDescription, Error>) in
-            peer.answer(for: Self.emptyConstraints) { sdp, error in
-                if let sdp {
-                    cont.resume(returning: sdp)
+    private func makeAnswer(on peer: RTCPeerConnection) async throws -> String {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
+            peer.answer(for: Self.emptyConstraints) { @Sendable answer, error in
+                if let text = answer?.sdp {
+                    cont.resume(returning: text)
                 } else {
                     cont.resume(throwing: error ?? PeerError.noAnswer)
                 }
@@ -214,131 +210,119 @@ final class PeerConnectionManager: NSObject {
         }
     }
 
-    // MARK: - Remote tracks
+    // MARK: - Events, back on the main actor
 
-    private func adoptRemoteTracks(on peer: RTCPeerConnection) {
-        for receiver in peer.receivers {
-            tuneLatency(on: receiver)
-            if let track = receiver.track as? RTCVideoTrack { deliver(track) }
-        }
+    private func deliver(_ track: RTCVideoTrack, from source: RTCPeerConnection) {
+        guard source === peer, deliveredTrackIds.insert(track.trackId).inserted else { return }
+        onVideoTrack?(track)
     }
 
-    private func deliver(_ track: RTCVideoTrack) {
-        guard deliveredTrackIds.insert(track.trackId).inserted else { return }
-        let callback = onVideoTrack
-        Task { @MainActor in callback?(track) }
+    private func forward(_ candidate: IceCandidateSpec?, from source: RTCPeerConnection) {
+        guard source === peer else { return }
+        onLocalCandidate?(candidate)
     }
 
-    /// Zero the receive jitter buffer.
-    ///
-    /// The protocol doc asks every client to do this: the store is interactive,
-    /// so every frame is the answer to a keypress, and a conferencing-sized
-    /// jitter buffer reads as input lag rather than smoothness. The browser sets
-    /// `jitterBufferTarget`/`playoutDelayHint`; the ObjC SDK's equivalent is
-    /// `setJitterBufferMinimumDelay:`, which only exists on newer builds — hence
-    /// the runtime check rather than a hard call that would pin the SDK version.
-    private func tuneLatency(on receiver: RTCRtpReceiver) {
-        let selector = NSSelectorFromString("setJitterBufferMinimumDelay:")
-        guard receiver.responds(to: selector) else { return }
-        _ = receiver.perform(selector, with: NSNumber(value: 0.0))
+    private func report(_ state: RTCPeerConnectionState, from source: RTCPeerConnection) {
+        guard source === peer, connectionState != state else { return }
+        connectionState = state
+        onConnectionState?(state)
+    }
+
+    private func adopt(_ dataChannel: RTCDataChannel, from source: RTCPeerConnection) {
+        guard source === peer else { return }
+        channel = dataChannel
+    }
+
+    private func report(playback: Bool, from source: RTCDataChannel) {
+        guard source === channel else { return }
+        onPlaybackState?(playback)
     }
 }
 
 enum PeerError: Error {
     case connectionRefused
     case noAnswer
+    case superseded
 }
 
 // MARK: - RTCPeerConnectionDelegate
 
 extension PeerConnectionManager: RTCPeerConnectionDelegate {
 
-    func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
-        let callback = onLocalCandidate
-        Task { @MainActor in callback?(candidate) }
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
+        let spec = IceCandidateSpec(
+            sdp: candidate.sdp, sdpMid: candidate.sdpMid, sdpMLineIndex: candidate.sdpMLineIndex
+        )
+        Task { @MainActor in self.forward(spec, from: peerConnection) }
     }
 
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {
         // "Complete" is how the ObjC SDK spells the browser's null candidate;
         // the host reads that null as end-of-gathering.
         guard newState == .complete else { return }
-        let callback = onLocalCandidate
-        Task { @MainActor in callback?(nil) }
+        Task { @MainActor in self.forward(nil, from: peerConnection) }
     }
 
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCPeerConnectionState) {
-        report(newState)
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCPeerConnectionState) {
+        Task { @MainActor in self.report(newState, from: peerConnection) }
     }
 
-    func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
         // The host opens exactly one channel ("input") and keeps it for the life
-        // of the session; this side only ever receives it.
-        channel = dataChannel
+        // of the session; this side only ever receives it. The delegate is set
+        // here, not after the hop: the host may speak the moment it opens.
         dataChannel.delegate = self
+        Task { @MainActor in self.adopt(dataChannel, from: peerConnection) }
     }
 
-    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {
-        if let track = stream.videoTracks.first { deliver(track) }
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {
+        guard let track = stream.videoTracks.first else { return }
+        Task { @MainActor in self.deliver(track, from: peerConnection) }
     }
 
-    func peerConnection(
+    nonisolated func peerConnection(
         _ peerConnection: RTCPeerConnection,
         didAdd rtpReceiver: RTCRtpReceiver,
         streams mediaStreams: [RTCMediaStream]
     ) {
-        tuneLatency(on: rtpReceiver)
-        if let track = rtpReceiver.track as? RTCVideoTrack { deliver(track) }
+        guard let track = rtpReceiver.track as? RTCVideoTrack else { return }
+        Task { @MainActor in self.deliver(track, from: peerConnection) }
+    }
+
+    /// The ICE state is a second witness to the peer connection state above. It
+    /// only ever promotes to connected or reports a terminal failure: ICE
+    /// `disconnected` is routinely transient, and treating it as a drop would
+    /// restart sessions that were about to recover on their own.
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
+        Log.info("ice \(newState.rawValue)")
+        let state: RTCPeerConnectionState
+        switch newState {
+        case .connected, .completed: state = .connected
+        case .failed: state = .failed
+        case .closed: state = .closed
+        default: return
+        }
+        Task { @MainActor in self.report(state, from: peerConnection) }
     }
 
     // The rest of the protocol is required by Obj-C and uninteresting here: this
-    // side never renegotiates, never removes a stream it added, and treats ICE
-    // connection state as advisory next to the peer connection state above.
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
-    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
-    func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
-    /// The ICE state is a second, older witness to the same thing.
-    ///
-    /// `didChangeConnectionState:` is the callback that matters and has been in
-    /// the ObjC SDK for years — but it is an OPTIONAL protocol method, so a
-    /// version whose Swift name differs by a word would simply never call the
-    /// one above and this class would sit at `.new` while frames poured in.
-    /// This one has never been optional. It only ever promotes to connected or
-    /// reports a terminal failure: ICE `disconnected` is routinely transient,
-    /// and treating it as a drop would restart sessions that were about to
-    /// recover on their own.
-    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
-        Log.info("ice \(newState.rawValue)")
-        switch newState {
-        case .connected, .completed: report(.connected)
-        case .failed: report(.failed)
-        case .closed: report(.closed)
-        default: break
-        }
-    }
-
-    private func report(_ state: RTCPeerConnectionState) {
-        guard connectionState != state else { return }
-        connectionState = state
-        let callback = onConnectionState
-        Task { @MainActor in callback?(state) }
-    }
-    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+    // side never renegotiates and never removes a stream it added.
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+    nonisolated func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
 }
 
 // MARK: - RTCDataChannelDelegate
 
 extension PeerConnectionManager: RTCDataChannelDelegate {
 
-    func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
+    nonisolated func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
         Log.info("data channel \(dataChannel.readyState.rawValue)")
     }
 
-    func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
-        guard !buffer.isBinary,
-              let object = try? JSONSerialization.jsonObject(with: buffer.data) as? [String: Any],
-              object["t"] as? String == "state" else { return }
-        let playback = object["playback"] as? Bool ?? false
-        let callback = onPlaybackState
-        Task { @MainActor in callback?(playback) }
+    nonisolated func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
+        guard !buffer.isBinary, let playback = Self.playbackState(from: buffer.data) else { return }
+        Task { @MainActor in self.report(playback: playback, from: dataChannel) }
     }
 }

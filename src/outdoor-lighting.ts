@@ -17,11 +17,24 @@ import { tryLoadUserAssetTexture } from './user-assets';
 import { buildPartialPanorama } from './partial-panorama';
 import { setPanoramaProjection, disposeInactivePanoramaGeometry } from './panorama-projection';
 import { CEILING_Y } from './store-layout';
+import { ExteriorSkyLight } from './exterior-sky-light';
 
 export type { OutsideMode } from './exterior-panorama-profile';
 
 // Restrained shared bounce preserves contrast between windows and the back.
 export const DAY_ENV_DISPLAY_GAIN = 0.7;
+// The facade's own sky light (exterior-sky-light.ts) turns the photograph's
+// display values into radiance: enough sky and lot bounce to read the shaded
+// walls, little enough that the sun and the lamps model the brick.
+const EXTERIOR_SKY_GAIN = 0.5;
+const EXTERIOR_GROUND_GAIN = 0.65;
+// The photographed lot's brightness after dark IS its lamps' light; part of
+// it fills the walls facing the lot, the rest is the night key light below.
+// Dusk lamps barely register.
+const EXTERIOR_LAMP_GAIN = 0.4;
+// The lot's sodium pole lamps as the night's directional light.
+const NIGHT_LOT_LAMPS = 0.5;
+const _skyFill = new THREE.Color(), _zenith = new THREE.Color(), _horizon = new THREE.Color(), _ground = new THREE.Color(), _lamps = new THREE.Color();
 
 export interface OutdoorLightingDeps {
   getScene: () => THREE.Scene;
@@ -38,6 +51,9 @@ export interface OutdoorLightingDeps {
   // After a re-bake the per-library reflection probes (case-material env maps)
   // were captured under stale lighting — the scene recaptures and re-applies.
   onEnvironmentRebaked: (captureProbes?: boolean) => void;
+  // The sliced bake for a new time of day has landed. The reflections captured
+  // under the old light are the scene's to renew, in its own idle slices.
+  onTimeOfDayBaked?: (mode: OutsideMode) => void;
   // Per-mode interior light retune (e.g. troffer key spots carry the floor at
   // night). Called from updateSkybox BEFORE the re-bake, so the change is
   // folded into the captured environment too.
@@ -92,28 +108,56 @@ export class OutdoorLightingRig {
   private skyTex = new Map<string, THREE.Texture>();
 
   private groundColor = new THREE.Color('#80766b');
+  // The photograph's sky above the treeline, sampled with the ground below.
+  private skyColor = new THREE.Color('#a0b0d0');
+  public exteriorSky: ExteriorSkyLight | null = null;
   private groundColorListener: ((color: THREE.Color, panorama: HTMLImageElement | null) => void) | null = null;
   private photographicGround = false;
   getGroundColor() { return this.groundColor; }
   setGroundColorListener(fn: (color: THREE.Color, panorama: HTMLImageElement | null) => void) { this.groundColorListener = fn; }
   private sampleGround(tex: THREE.Texture) {
     const canvas = document.createElement('canvas'); canvas.width = 16; canvas.height = 8;
-    const ctx = canvas.getContext('2d');
+    // Read back at once: a GPU-backed canvas would wait behind the store's shaders.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const image = tex.image as HTMLImageElement;
     if (!ctx || !image?.width) return;
     // A complete panorama is sampled where visitors actually look across the
     // lot, 12-30 degrees below the horizon (about 10-25 ft out); its nadir
     // renders darker than any ground in view (GH #398). Partial strips keep
     // their lower band.
-    const [top, band] = this.photographicGround ? [.5 + 12 / 180, 18 / 180] : [.82, .12];
-    ctx.drawImage(image, image.width*.25, image.height*top, image.width*.5, image.height*band, 0,0,16,8);
-    const data = ctx.getImageData(0,0,16,8).data; let r=0,g=0,b=0;
-    for (let i=0;i<data.length;i+=4) {r+=data[i];g+=data[i+1];b+=data[i+2];}
-    const n=data.length/4;
-    this.groundColor.setRGB(r/n/255,g/n/255,b/n/255,THREE.SRGBColorSpace);
+    const average = (top: number, band: number, target: THREE.Color) => {
+      ctx.drawImage(image, image.width*.25, image.height*top, image.width*.5, image.height*band, 0,0,16,8);
+      const data = ctx.getImageData(0,0,16,8).data; let r=0,g=0,b=0;
+      for (let i=0;i<data.length;i+=4) {r+=data[i];g+=data[i+1];b+=data[i+2];}
+      const n=data.length/4;
+      target.setRGB(r/n/255,g/n/255,b/n/255,THREE.SRGBColorSpace);
+    };
+    average(...(this.photographicGround ? [.5 + 12 / 180, 18 / 180] : [.82, .12]) as [number, number], this.groundColor);
+    // The sky 15-50 degrees up: clear of trees and rooftops, and well below a
+    // panorama's stretched zenith. A partial strip offers only its top band.
+    average(...(this.photographicGround ? [.5 - 50 / 180, 35 / 180] : [.02, .15]) as [number, number], this.skyColor);
     // A complete panorama also hands over its image so the ground surround can
     // match the photograph's own tone near the horizon (GH #398).
     this.groundColorListener?.(this.groundColor, this.photographicGround ? image : null);
+    this.refreshExteriorSky();
+  }
+
+  // Outside surfaces are lit by this photograph's sky and lot, never by the
+  // interior capture (see exterior-sky-light.ts). Skylight falling on a wall
+  // is far paler than the deep blue band a camera records, so half its colour
+  // goes. Rare: time-of-day and panorama changes only.
+  private refreshExteriorSky() {
+    if (this.disposed) return;
+    this.exteriorSky ??= new ExteriorSkyLight(this.deps.getRenderer());
+    const lamps = EXTERIOR_LAMP_GAIN * (this.outsideMode === 'night' ? 1 : this.outsideMode === 'sunset' ? .2 : 0);
+    const c = this.skyColor, grey = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+    _skyFill.copy(c).lerp(_ground.setRGB(grey, grey, grey), .5);
+    this.exteriorSky.update({
+      zenith: _zenith.copy(_skyFill).multiplyScalar(EXTERIOR_SKY_GAIN * .8),
+      horizon: _horizon.copy(_skyFill).multiplyScalar(EXTERIOR_SKY_GAIN * 1.2),
+      ground: _ground.copy(this.groundColor).multiplyScalar(EXTERIOR_GROUND_GAIN),
+      lamps: _lamps.copy(this.groundColor).multiplyScalar(lamps),
+    });
   }
 
   // Baked-environment state (see bakeEnvironment): the PMREM currently installed
@@ -259,15 +303,14 @@ export class OutdoorLightingRig {
       envIntensity = DAY_ENV_DISPLAY_GAIN;
     } else if (this.outsideMode === 'night') {
       // A lit night pano (streetlamp glow, lit shopfronts/windows) — the view
-      // out the glass after dark is a real street, not a void. It contributes
-      // no directional light (sunIntensity 0 below): the troffers captured in
-      // the environment bake are still the room's whole light source, so the
-      // pano only changes what's SEEN, not how the store is lit.
-      // Dim + cool the photograph so it reads as night rather than dusk
-      // (see NIGHT_SKY_TINT).
+      // out the glass after dark is a real street, not a void. The troffers
+      // captured in the environment bake are still the room's light source;
+      // the directional light becomes the lot's sodium pole lamps (see the
+      // night profile), dim beside the troffers but the key light outside:
+      // it lights the storefront from the lot and casts its shadows.
       this.skyTint.set('#ffffff');
-      sunColor = '#a0b0ff';
-      sunIntensity = 0.0;
+      sunColor = '#ffc183';
+      sunIntensity = NIGHT_LOT_LAMPS;
       hemisphereSky = '#040812';
       hemisphereGround = '#010205';
       hemisphereIntensity = 0.015;
@@ -321,12 +364,13 @@ export class OutdoorLightingRig {
       if (!litNow) this.sunLight.shadow.needsUpdate = true;
     }
 
-    // Set temporary color representation of sky parameters until texture loads
-    if (this.skyMesh.material instanceof THREE.MeshBasicMaterial) {
-      this.skyMesh.material.color.set(
-        this.outsideMode === 'night' ? '#010206'
-        : this.outsideMode === 'sunset' ? '#c9a183' : '#a0b0d0');
-    }
+    // Set temporary color representation of sky parameters until texture loads;
+    // the facade's sky light starts from the same stand-in until the
+    // photograph arrives and is sampled (sampleGround).
+    const standIn = this.outsideMode === 'night' ? '#010206' : this.outsideMode === 'sunset' ? '#c9a183' : '#a0b0d0';
+    if (this.skyMesh.material instanceof THREE.MeshBasicMaterial) this.skyMesh.material.color.set(standIn);
+    this.skyColor.set(standIn);
+    this.refreshExteriorSky();
 
     // Load or apply cached texture — every mode's pool is keyed into the
     // same cache by resolved URL (see skyTex).
@@ -592,7 +636,9 @@ export class OutdoorLightingRig {
       do { await yieldForPrograms(controller.signal); }
       while (this.deps.isInteractionActive() || performance.now() - getLastUserActivity() < 2500);
     };
-    void this.rebakeEnvironmentInSlices(wait, controller.signal).catch(error => {
+    void this.rebakeEnvironmentInSlices(wait, controller.signal).then(() => {
+      if (!controller.signal.aborted) this.deps.onTimeOfDayBaked?.(this.outsideMode);
+    }).catch(error => {
       if (!controller.signal.aborted && !this.disposed) console.warn('Exterior lighting refresh failed:', error);
     });
   }
@@ -627,6 +673,8 @@ export class OutdoorLightingRig {
     this.envRenderTarget = null;
     this.envPmremGen?.dispose();
     this.envPmremGen = null;
+    this.exteriorSky?.dispose();
+    this.exteriorSky = null;
     this.skyTex.forEach((t) => t.dispose());
     this.skyTex.clear();
   }

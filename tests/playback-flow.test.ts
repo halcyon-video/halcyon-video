@@ -130,3 +130,32 @@ test('isMpvNaturalFinish: within tolerance of the known runtime counts as finish
   assert.equal(isMpvNaturalFinish(duration - 2 * TICKS_PER_SECOND, duration), true); // within tolerance
   assert.equal(isMpvNaturalFinish(duration - 30 * TICKS_PER_SECOND, duration), false); // an early quit
 });
+
+test('stopping a film and playing it again picks up where it was stopped', () => {
+  const T = 10_000_000;
+  const film = mkMovie({ isSeries: false, resumePositionTicks: 60 * T, runTimeTicks: 7200 * T });
+  const stop = (positionTicks: number, ended = false) =>
+    markWatchedAndFindNext(film, ended, null, film.id, () => {}, { positionTicks, durationTicks: 7200 * T });
+  const again = () => resolveActiveItemTiming(film, undefined, null).resumeTicks;
+
+  stop(2400 * T);
+  assert.equal(again(), 2400 * T, 'not the minute it was at when the library was loaded');
+  stop(6900 * T);
+  assert.equal(again(), 0, 'stopped in the credits: that is finished, as it is on the server');
+  stop(2400 * T);
+  stop(7200 * T, true);
+  assert.equal(again(), 0, 'played to the end: the next showing starts at the beginning');
+});
+
+test('an episode keeps its own place, and never lends it to its series or its neighbours', () => {
+  const T = 10_000_000;
+  const series = mkMovie();
+  const queue: SeriesQueue = {
+    seriesId: 'series-1',
+    episodes: [mkEpisode('e1', 1, 1, { runTimeTicks: 3000 * T }), mkEpisode('e2', 1, 2, { runTimeTicks: 3000 * T })],
+  };
+  markWatchedAndFindNext(series, false, queue, 'e1', () => {}, { positionTicks: 900 * T, durationTicks: 3000 * T });
+  assert.equal(resolveActiveItemTiming(series, 'e1', queue).resumeTicks, 900 * T);
+  assert.equal(resolveActiveItemTiming(series, 'e2', queue).resumeTicks, 0);
+  assert.equal(series.resumePositionTicks, undefined);
+});

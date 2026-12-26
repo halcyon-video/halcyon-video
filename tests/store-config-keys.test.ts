@@ -221,3 +221,30 @@ test('machine A configured, machine B hydrated, same store', () => {
   assert.equal(localStorage.getItem('bb_render_mode'), 'flat');
   assert.equal(localStorage.getItem('jellyfin_token'), 'B-OWN-TOKEN');
 });
+
+// ─── What the server could never have held ───────────────────────────────────
+
+test('an uploaded cover wrap, too large for the server, survives the next boot', async (t) => {
+  // End to end through the client that drops it: save, read back, apply.
+  const { createMediaBrowserClient } = await import('../src/media-browser-client.ts');
+  const client = createMediaBrowserClient('jellyfin');
+  let record: any = null;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') { record = JSON.parse(String(init.body)); return new Response(null, { status: 204 }); }
+    return new Response(record ? JSON.stringify(record) : '{}');
+  });
+  t.mock.method(console, 'warn', () => {});
+
+  const wrap = `data:image/jpeg;base64,${'A'.repeat(200_000)}`;
+  store.set('bb_wrap_user_vhs', wrap);
+  store.set('bb_theme', 'bb-2000');
+  store.set('bb_medium', 'vhs');
+  await client.saveUserConfigPrefs('http://media.local', 'tok', 'u', snapshotLocalConfig());
+  assert.equal(record.CustomPrefs.bb_wrap_user_vhs, undefined, 'the server cannot hold it');
+
+  const saved = await client.fetchUserConfigPrefs('http://media.local', 'tok', 'u');
+  delete saved!.bb_medium; // cleared on another machine in the meantime
+  applyConfigSnapshot(saved!);
+  assert.equal(store.get('bb_wrap_user_vhs'), wrap, 'its absence there says nothing about what the user wants here');
+  assert.equal(store.has('bb_medium'), false, 'an ordinary cleared setting is still cleared');
+});

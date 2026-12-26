@@ -1,8 +1,9 @@
 import { setChangedShelfMatrix } from './shelf-instance-matrix';
 import { releaseUploadRenderer } from './poster-textures';
+import { retireRenderer } from './retire-renderer';
 import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
-import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, updateMobileRoomLighting } from './mobile-room-lighting';
+import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
 import { streamingInspectPose } from './streaming-case-pose';
 import { capturePinPng } from './feedback-image';
@@ -26,7 +27,20 @@ import * as THREE from 'three';
 import { notifyWalkBlocked } from './walk-bump';
 import { paintStoreLoading } from './store-loading';
 import { installDirectLightVisibility } from './direct-light-visibility';
+import { installSpotlightLoop } from './spotlight-loop';
+import { shareSolidShadowDepth } from './shadow-depth-maps';
+import { installIndoorSun } from './indoor-sun';
+import { dropSpotShadows, mayReadShadows } from './shadow-reading';
+import { PhoneFrames } from './phone-frames';
+import { cullByBox } from './cull-by-box';
 installDirectLightVisibility();
+installSpotlightLoop();
+shareSolidShadowDepth();
+installIndoorSun();
+cullByBox();
+import { standStill } from './stand-still';
+import { coversNear } from './entrance-covers';
+import { OVERVIEW_POS } from './scene-shared';
 import { isPublicDemo } from './demo-mode';
 import { Movie, JellyfinLibrary, Episode } from './jellyfin';
 import { assetUrl } from './asset-url';
@@ -403,6 +417,9 @@ export class StoreScene {
   // frame's timestamp that measures it (see store-resolution.ts).
   public resScaleWorstMs = 0;
   public resScalePrevTime = 0;
+  /** Sharpest this session goes: a phone that needed help is held lower (phone-frames.ts). */
+  public resScaleCap = RES_SCALE_MAX;
+  public phoneFrames: PhoneFrames | null = null;
 
   // Scene components
   public meshes: THREE.Object3D[] = []; // Track all added meshes (including instanced ones) for disposal
@@ -509,33 +526,20 @@ export class StoreScene {
       this.bootstrapPmremGen = null;
       this.bootstrapRoomEnv = null;
     },
+    onTimeOfDayBaked: (mode) => this.mirrorCubemap.relit(mode),
     onModeLighting: (mode) => this.applyModeLighting(mode),
   });
-  // Exterior dressing roots (facade, lot, cars, sidewalk furniture) whose
-  // materials must NOT be lit by the interior-baked environment at full
-  // strength — see applyExteriorEnvClamp().
+  // Exterior building roots (masonry, facade, awnings) that are lit by the
+  // sky and lot instead of the interior-baked environment — see
+  // applyExteriorEnvClamp().
   public exteriorEnvRoots: THREE.Object3D[] = [];
 
-  // The baked scene.environment is an INTERIOR capture, and its display gain
-  // is per-mode (night runs at 2.6 so the troffers can carry the room). A
-  // static material envMapIntensity would therefore make the facade BRIGHTER
-  // at night than day (0.22 × 2.6 vs 0.22 × 0.95). Retarget on every rebake
-  // so the exterior's effective env contribution stays a constant faint fill
-  // (~0.2), whatever the interior gain is doing. Re-traverses the roots each
-  // time, which also catches the async-loaded car GLBs.
+  // The baked scene.environment is an INTERIOR capture. Outside surfaces take
+  // the outdoor rig's own sky dome instead (exterior-sky-light.ts); re-applied
+  // on every rebake so late-built exterior parts and indoor sharing are caught.
   private applyExteriorEnvClamp() {
     const gain = Math.max(0.2, this.scene.environmentIntensity);
-    const intensity = 0.2 / gain;
-    for (const root of this.exteriorEnvRoots) {
-      root.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) {
-          if (m instanceof THREE.MeshStandardMaterial) m.envMapIntensity = intensity;
-        }
-      });
-    }
+    this.outdoor.exteriorSky?.apply(this.exteriorEnvRoots, this.scene);
     // Architectural glass (userData.envGainTarget): near-mirror surfaces where
     // the env term IS the material. The per-mode display gain exists to scale
     // the room's DIFFUSE light (night runs it at 3.0 so the troffers can carry
@@ -939,7 +943,7 @@ export class StoreScene {
   }
   
   // Render loop tracking
-  private isRendering = true;
+  public isRendering = true;
   private rafId: number | null = null;
   private frameCount = 0;
   // Render-on-demand (issue #24): the requestAnimationFrame loop runs forever (a
@@ -1130,8 +1134,10 @@ export class StoreScene {
     // builds and nothing is fetched.
     this.gameMovies = gameMovies;
     // Start the cover downloads NOW, before the synchronous store build below
-    // holds the thread for seconds — see poster-prefetch.ts.
-    prefetchCoverBytes([...libraries.flatMap((l) => l.movies), ...gameMovies, ...comingSoonMovies, ...discoveryMovies]);
+    // holds the thread for seconds — see poster-prefetch.ts. A local store waits
+    // for its floor plan below, which says whose covers stand by the door.
+    const coverStock = [...libraries.flatMap((l) => l.movies), ...gameMovies, ...comingSoonMovies, ...discoveryMovies];
+    if (isPublicDemo) prefetchCoverBytes(coverStock);
 
     // The request-suggestion pool is the fresh trending/popular fetch PLUS
     // anything already sitting in Jellyseerr's own pending-request queue
@@ -1175,12 +1181,12 @@ export class StoreScene {
     {
       // Shelve them among the plain-movie stock: the library with the most
       // non-series, non-game titles (gaps/suggestions excluded so a huge gap
-      // count can't outvote the real catalog).
+      // count can't outvote the real catalog, nor a streaming aisle).
       let shelfLib: JellyfinLibrary | null = null;
       let best = -1;
       for (const lib of this.libraries) {
         if (lib.id === ABOVE_R_LIBRARY_ID) continue;
-        const n = lib.movies.filter((m) => !m.isSeries && !m.game && !m.collectionGap).length;
+        const n = lib.movies.filter((m) => !m.isSeries && !m.game && !m.collectionGap && !m.streaming).length;
         if (n > best) { best = n; shelfLib = lib; }
       }
       if (shelfLib) {
@@ -1307,6 +1313,7 @@ export class StoreScene {
     // (Floor plan already computed above, before the NR wall derivation.)
 
     this.initThree();
+    if (mobileStoreActive()) this.phoneFrames = new PhoneFrames(this);
     if ((isPublicDemo || mobileStoreActive()) && this.effectiveQuality !== 'high') {
       this.detailLoads = new DeferredModelLoads(this.programWarmupController.signal);
     }
@@ -1319,6 +1326,7 @@ export class StoreScene {
     }
     this.setupLighting();
     this.buildStore();
+    if (!this.renderer.shadowMap.enabled) dropSpotShadows(this.scene);
     const wash = createNrBayWash(this);
     this.applyNrBayWash = wash.apply;
     const finishes = installStoreSurfaceFinishes(this.scene, wash.apply);
@@ -1332,6 +1340,7 @@ export class StoreScene {
     // whole scene renders blank. Bake it once here so the shadow sampler is valid before
     // anything renders the scene.
     this.renderer.shadowMap.needsUpdate = true;
+    if (!isPublicDemo) prefetchCoverBytes(coverStock, coversNear(OVERVIEW_POS, this.plan, this.slottedFixtures));
     this.ready = this.finishStockBuild();
   }
 
@@ -1432,11 +1441,14 @@ export class StoreScene {
 
     // The public overview needs the room's shaders, not dry-run inspections.
     // Inspection variants prepare after main.ts has wired input and revealed it.
-    if (mobileStoreActive() && this.effectiveQuality !== 'high') {
+    const entranceOnly = mobileStoreActive() && this.effectiveQuality !== 'high';
+    if (!entranceOnly) settleMobileRoomLighting(this.scene, this.outdoor.outsideMode);
+    if (entranceOnly) {
       // Keep original textured, lit materials. Draw only the opening view;
       // off-camera program preparation must not hold the entrance closed.
       await programWarmup.prepareInitialViewPrograms(this);
       await paintStoreLoading(80);
+      settleMobileRoomLighting(this.scene, this.outdoor.outsideMode);
       this.animate();
       programWarmup.markStoreEntered(this);
       this.onConsoleLog("[System] 3D Store rendering active in Library Select mode.", "system");
@@ -1665,6 +1677,7 @@ export class StoreScene {
 
     // Create scene
     this.scene = new THREE.Scene();
+    standStill(this.scene); // a root that is composed anew makes Three place everything under it again
     this.scene.background = new THREE.Color('#040a15');
     // Volumetric haze removed: interior is lit by the drop-ceiling troffer lights instead.
     this.scene.fog = null;
@@ -1705,7 +1718,7 @@ export class StoreScene {
     // shadows + SSAO). Default THOSE to 'medium' — an explicit bb_quality
     // pick always wins, this only changes the first-run default. Discrete
     // parts (GeForce/Radeon RX/Arc) keep defaulting to 'high'.
-    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno/i.test(gpuName)
+    const integratedGL = /intel.*(uhd|hd graphics|iris)|iris ?xe|radeon\(tm\) graphics|radeon \d\d\dm|radeon.*m graphics|vega \d|\bmali\b|adreno|powervr/i.test(gpuName)
       && !/arc|rtx|gtx|geforce|radeon rx/i.test(gpuName);
     console.log(`[GPU] WebGL renderer: ${gpuName}${softwareGL ? ' — SOFTWARE RENDERING, no GPU acceleration; clamping quality to low' : integratedGL ? ' — integrated GPU, defaulting quality to medium' : ''}`);
     // Three-way waterfall (src/quality-calibrate.ts): explicit bb_quality
@@ -1850,7 +1863,8 @@ export class StoreScene {
     // shaders compile without any shadow sampling at all (smaller programs =
     // faster Subzero JIT too) and all shadowMap.needsUpdate requests below
     // become harmless no-ops.
-    this.renderer.shadowMap.enabled = !softwareGL;
+    // And off on the phones whose driver cannot take reading one: shadow-reading.ts.
+    this.renderer.shadowMap.enabled = !softwareGL && mayReadShadows(gpuName, _gl);
     // Three r184 replaces PCFSoft with PCF on first shadow draw. Select the
     // actual mode now so asynchronous warmup compiles the runtime variant.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1890,26 +1904,29 @@ export class StoreScene {
     // pile of RectAreaLights/washes that flattened everything. The environment
     // gives soft, omnidirectional, physically-plausible fill *and* the correct
     // reflections on the glossy DVD cases — both for free, from one source.
-    const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
-    pmremGenerator.compileEquirectangularShader();
-    const roomEnv = new RoomEnvironment();
-    // Phones swap in the shipped baked map once it downloads, often while the
-    // opening view's programs are preparing. Match its CubeUV size so that swap
-    // keeps the same lit-material variants instead of recompiling the room.
-    const bootstrapRT = pmremGenerator.fromScene(roomEnv, 0.04, 0.1, 100,
-      mobileRoomLightingExpected() ? { size: BAKED_ROOM_CUBE_SIZE } : {});
-    this.scene.environment = bootstrapRT.texture;
-    // Held only until the constructor's first outdoor.bakeEnvironment() call
-    // installs the real baked environment, then disposed (issue #121).
-    this.bootstrapEnvRT = bootstrapRT;
-    this.bootstrapPmremGen = pmremGenerator;
-    this.bootstrapRoomEnv = roomEnv;
+    const bakeBootstrap = () => {
+      const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      pmremGenerator.compileEquirectangularShader();
+      const roomEnv = new RoomEnvironment();
+      // Phones light the room with the shipped baked map once it downloads, often
+      // while the opening view's programs are preparing. Match its CubeUV size so
+      // that swap keeps the same lit-material variants instead of recompiling them.
+      const bootstrapRT = pmremGenerator.fromScene(roomEnv, 0.04, 0.1, 100,
+        mobileRoomLightingExpected() ? { size: BAKED_ROOM_CUBE_SIZE } : {});
+      // Held only until the constructor's first outdoor.bakeEnvironment() call
+      // installs the real baked environment, then disposed (issue #121).
+      this.bootstrapEnvRT = bootstrapRT;
+      this.bootstrapPmremGen = pmremGenerator;
+      this.bootstrapRoomEnv = roomEnv;
+      return bootstrapRT.texture;
+    };
     // Tuned against the baked-room environment (see bakeEnvironment), which is
     // considerably dimmer than the synthetic RoomEnvironment this value was
     // originally set for (0.55): the real room needs more of its own bounce.
     this.scene.environmentIntensity = (isPublicDemo || mobileStoreActive()) ? 0.55 : 0.95;
 
-    this.disposeMobileLighting = loadMobileRoomLighting(this.scene, this.programWarmupController.signal, () => { this.applyExteriorEnvClamp(); this.requestRender(); }, () => this.outdoor.outsideMode);
+    this.disposeMobileLighting = loadMobileRoomLighting(this.scene, this.programWarmupController.signal, bakeBootstrap,
+      () => { this.applyExteriorEnvClamp(); this.requestRender(); }, () => this.outdoor.outsideMode);
     this.container.appendChild(this.renderer.domElement);
 
     // Let the texture upload queue drive GPU uploads through this renderer so
@@ -2372,7 +2389,7 @@ export class StoreScene {
     // before the cases are placed (see mirrorCubemap.pending).
     (window as any).debugForceStockedRebake = () => {
       if ([...this.dirtySlots].some(slot => slot.needsInitialMatrixUpdate)) return false;
-      this.mirrorCubemap.settled();
+      this.mirrorCubemap.settled(this.outdoor.outsideMode);
       this.outdoor.rebakeEnvironment(true);
       this.requestRender();
       return true;
@@ -3989,8 +4006,10 @@ export class StoreScene {
 
     // A new visit: the outside light moves (and may flip day/night) every time
     // you come back in through the doors, and the entrance chime greets you.
+    const lightBefore = this.getOutsideMode();
     this.outdoor.rerollOutsideLighting();
     this.exterior?.setOutsideMode(this.outdoor.outsideMode);
+    if (this.getOutsideMode() !== lightBefore) refreshStoreCustomers(this);
     this.playDoorChime();
     this.onConsoleLog("[System] Welcome back — returned through the entrance.", "system");
 
@@ -4260,6 +4279,7 @@ export class StoreScene {
 
     const time = performance.now();
     perfTrace.frameTick(time);
+    this.phoneFrames?.begin(time);
     perfTrace.begin(SP_SIM);
     const clerkDt = Math.min(0.1, (time - this.lastUpdateTime) / 1000.0);
     this.updateWalkClaspFocus();
@@ -4721,7 +4741,7 @@ export class StoreScene {
     }
 
     // Undersampling disabled when nothing is moving: snap resScale to full crispness.
-    const idleScale = this.softwareGL ? this.resScaleMin : RES_SCALE_MAX;
+    const idleScale = this.softwareGL ? this.resScaleMin : this.resScaleCap;
     if (!cameraMoving && !sceneChanging && this.resScale !== idleScale &&
         time - this.lastCameraMotionTime >= StoreScene.QUALITY_DOWNSHIFT_MS) {
       this.resScale = idleScale;
@@ -4826,7 +4846,7 @@ export class StoreScene {
       resolution.resetScalerWindow(this, time);
       // Software GL never snaps up for the parked frame — one full-res
       // SwiftShader composite costs multiple seconds.
-      const idleScale = this.softwareGL ? this.resScaleMin : RES_SCALE_MAX;
+      const idleScale = this.softwareGL ? this.resScaleMin : this.resScaleCap;
       if (this.resScale !== idleScale) {
         this.resScale = idleScale;
         this.applyRenderResolution();
@@ -5424,6 +5444,7 @@ export class StoreScene {
       this.renderer.render(this.scene, this.camera);
     }
     this.fullComposites++;
+    this.phoneFrames?.drawn();
     // Arms (or disarms) the partial path for the frames that follow: this frame
     // has left a beauty buffer behind that the next one may patch.
     this.partial?.afterFullFrame();
@@ -5489,13 +5510,14 @@ export class StoreScene {
     this.ambientTvs?.pause();
   }
 
-  public resumeAmbientTvs(): void { if (!isStoreForeground()) return;
+  public resumeAmbientTvs(): void { if (!isStoreForeground() || this.backRoom) return; // home for the lockout: the store sleeps
     this.ambientTvs?.resume();
   }
 
   // Halt rendering loop to yield system resources during video playback
   public pauseRendering() {
     this.isRendering = false;
+    this.phoneFrames?.rest();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -5768,6 +5790,7 @@ export class StoreScene {
 
   // Clean up WebGL resources
   public destroy(preservePosterCache = false) {
+    this.phoneFrames?.rest();
     releaseUploadRenderer(this.renderer, preservePosterCache);
     this.disposeMobileLighting?.();
     this.programWarmupController.abort();
@@ -5941,8 +5964,7 @@ export class StoreScene {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
       this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
       this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
+      retireRenderer(this.renderer);
     }
     if (this.chimeCtx) {
       this.chimeCtx.close().catch(() => {});

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BB_OUTFIT, ensureBundledFont } from './bundled-fonts';
+import { BB_OUTFIT } from './bundled-fonts';
+import { paintWithFont } from './paint-with-font';
 import type { FixtureContext } from './fixtures';
 
 /** Standard blue permit-parking plate; its color belongs to traffic signage. */
@@ -30,7 +31,7 @@ export function createParkingPermitTexture(onReady?: () => void): THREE.CanvasTe
     texture.needsUpdate = true;
     onReady?.();
   };
-  paint(); ensureBundledFont(BB_OUTFIT, paint);
+  paintWithFont(BB_OUTFIT, paint);
   return texture;
 }
 

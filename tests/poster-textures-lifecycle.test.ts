@@ -63,3 +63,18 @@ test('queued atlas uploads survive same-allocation rebuild but stop at full tear
     globalThis.requestAnimationFrame = originalRaf;
   }
 });
+
+test('a title without a small layer goes up in full, however far away it stands', () => {
+  // 16 layers a bank: 20 titles overflow it, and the small array becomes the second bank
+  const small = { capabilities: { getMaxAnisotropy: () => 1 },
+    getContext: () => ({ MAX_ARRAY_TEXTURE_LAYERS: 0x88ff, getParameter: () => 16 }) } as unknown as THREE.WebGLRenderer;
+  try {
+    arrays.init(20, small);
+    for (let i = 0; i < 20; i++) arrays.getIndex(`title-${i}`);
+    assert.equal(arrays.usesHighResOnly('title-0'), true);
+    assert.equal(arrays.needsHighRes('title-0', 0), true, 'a sweep in the background paints it');
+    assert.equal(arrays.usesHighResOnly('title-19'), false);
+    assert.equal(arrays.needsHighRes('title-19', 0), false);
+    assert.equal(arrays.needsHighRes('title-19', 1), true, 'wanted sharp');
+  } finally { arrays.dispose(); }
+});

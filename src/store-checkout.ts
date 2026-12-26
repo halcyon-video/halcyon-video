@@ -40,7 +40,7 @@ export function ensureCarried(scene: StoreScene): CarriedTapes {
     // the never-added case (parent === null) gets fixed up.
     if (scene.camera.parent === null) scene.scene.add(scene.camera);
     // T23: with rental mode on, the carry limit is the weekday/weekend rule
-    // evaluated at first take (and revalidated at the register).
+    // (re-evaluated at every take and again at the register).
     const capacity = scene.rentalMode ? rentalCapacityAt(new Date()) : DEFAULT_CARRY_CAPACITY;
     scene.carried = new CarriedTapes(scene.scene, scene.camera, capacity,
       () => scene.onCarriedChange?.(scene.carried?.count ?? 0));
@@ -161,7 +161,9 @@ export function slotBackBoxPose(_scene: StoreScene, slot: MovieSlot): CarryPose 
 // or the camera — callers decide what happens to the view afterward.
 export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSlot | null): boolean {
   const carried = scene.ensureCarried();
-  const verdict = carried.canTake(movie.id);
+  // The stack outlives the evening it was created on: ask the calendar now.
+  if (scene.rentalMode) carried.setCapacity(rentalCapacityAt(new Date()));
+  const verdict = carried.canTake(movie);
   if (verdict === 'full') {
     retailAudio.playDenyBuzz();
     const cap = carried.capacity;
@@ -244,7 +246,7 @@ export function enterCheckout(scene: StoreScene): void {
     bagM.x + cf.ux * 3.4 + cf.nx * 0.9, 3.6,
     bagM.z + cf.uz * 3.4 + cf.nz * 0.9);
   else scene.targetLookAt.set(cf.fx + cf.nx * 1.6, 3.6, cf.fz + cf.nz * 1.6);
-  scene.clerk?.goToRegister();
+  scene.clerk?.waitAtRegisterWhile(() => scene.mode === 'checkout' || scene.checkoutRunning);
   scene.updateSelectionArrow();
   scene.triggerLibrarySelectUpdate(false);
   const n = scene.carried?.count ?? 0;
@@ -367,7 +369,7 @@ export function confirmCheckout(scene: StoreScene): boolean {
     return false;
   }
   // T23: revalidate the rental limit AT the register (the rule is evaluated
-  // at first take, but a stack picked before 17:00 Friday could straddle
+  // at each take, but a stack picked before 17:00 Friday could straddle
   // the window, or a Sunday-night pile can reach a weeknight counter).
   if (scene.rentalMode) {
     const cap = rentalCapacityAt(new Date());
@@ -702,7 +704,7 @@ export function updateCheckoutExit(scene: StoreScene, now: number): void {
       exit.onDone();
       return;
     }
-    const ids = exit.ids ?? scene.carried?.ids() ?? [];
+    const ids = exit.ids ?? scene.carried?.carryIds() ?? [];
     scene.finishCheckout(ids); // clears checkoutExit; whiteout stays up for playback
   }
 }

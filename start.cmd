@@ -2,9 +2,9 @@
 rem Halcyon Video - click-to-start (Windows).
 rem
 rem Double-click this file after cloning. It installs dependencies if they're
-rem missing, builds, serves on :1420, and opens your browser at it. Everything
-rem it does is a documented npm command; this file only saves you from running
-rem them in the right order.
+rem missing or out of date, builds, serves on :1420, and opens your browser at
+rem it. Everything it does is a documented npm command; this file only saves
+rem you from running them in the right order.
 rem
 rem   start.cmd          build + serve, open the browser at your store
 rem   start.cmd demo     ...at the built-in demo catalog instead (no media server)
@@ -52,10 +52,14 @@ if %NODE_MAJOR% LSS 20 (
 )
 
 rem --- Dependencies ----------------------------------------------------------
-if not exist "node_modules\" (
+rem The copy is the list the last finished install worked from. It is missing on
+rem a fresh clone, and differs after an update that changes the dependencies.
+fc /b package-lock.json "node_modules\.halcyon-installed" >nul 2>&1
+if errorlevel 1 (
   echo.
   echo ==^> Installing dependencies ^(first run takes a couple of minutes^)...
   call npm install || goto failed
+  copy /y package-lock.json "node_modules\.halcyon-installed" >nul
 )
 
 rem --- Serve -----------------------------------------------------------------

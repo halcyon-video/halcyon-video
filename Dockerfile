@@ -10,8 +10,8 @@
 # middleware in vite.config.ts), so the Jellyseerr/Romm integration proxy,
 # F8 feedback pins and the whole Remote Play stack work — including private
 # instances: open /remote.html on a phone or set-top box and the CONTAINER
-# renders the store and streams it over WebRTC (use host networking for
-# that; see docker-compose.yml). The one host-side feature that stays off
+# renders the store and streams it over WebRTC (that needs host networking
+# and HALCYON_TRUSTED_NETWORK_CONTROLS=1; see docker-compose.yml). The one host-side feature that stays off
 # is local mpv playback, which only ever applies on the HTPC itself.
 
 FROM node:22-alpine

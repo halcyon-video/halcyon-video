@@ -117,3 +117,21 @@ test('nearestWalkable snaps out of an obstacle and respects maxR', () => {
   assert.ok(grid.isWalkable(p!.x, p!.z));
   assert.equal(grid.nearestWalkable(10, 10, 0.5), null, 'snap outside maxR must fail');
 });
+
+test('one sweep answers for every target what a route to each would (issue #373)', () => {
+  // A sealed room, a pocket behind a rotated wall and open floor.
+  const rects: NavRect[] = [
+    { cx: 4, cz: 6, w: 6, d: .6, yaw: 0 }, { cx: 4, cz: 14, w: 6, d: .6, yaw: 0 },
+    { cx: 7, cz: 10, w: .6, d: 9, yaw: 0 }, { cx: 1, cz: 10, w: .6, d: 9, yaw: 0 },
+    { cx: 14, cz: 12, w: 9, d: 1, yaw: .7 },
+  ];
+  const grid = new ClerkNavGrid(BOUNDS, rects, OPTS), start = { x: 15, z: 4 };
+  const reachable = grid.reachableFrom(start.x, start.z);
+  let yes = 0, no = 0;
+  for (let x = .5; x < 20; x += .7) for (let z = .5; z < 20; z += .7) {
+    const route = grid.findPath(start.x, start.z, x, z) !== null;
+    assert.equal(reachable(x, z), route, `at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    if (route) yes++; else no++;
+  }
+  assert.ok(yes > 100 && no > 20, `${yes} reachable, ${no} not`);
+});

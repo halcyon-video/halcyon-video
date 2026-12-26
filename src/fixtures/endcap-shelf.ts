@@ -1,3 +1,4 @@
+import { paintedOnce } from '../painted-once';
 import { endcapFooterGeometry } from './endcap-footer-profile';
 // Shared aisle-end shelving construction for collection displays. Header
 // identity belongs to the concrete collection fixture, not this furniture.
@@ -222,11 +223,7 @@ export function buildEndcapFooter(
   if (opts.dressFront) {
     const W = 1024;
     const H = Math.round((W * ENDCAP_FOOTER_H) / w);
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = H;
-    opts.dressFront(canvas.getContext('2d')!, W, H);
-    tex = new THREE.CanvasTexture(canvas);
+    tex = paintedOnce(opts.dressFront, W, H);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     const front = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0.02 });

@@ -8,7 +8,7 @@ on an unattended restart).
 ## Quick install
 
 ```bash
-cd media-server-video-store
+cd halcyon-video
 ./deploy/install.sh
 # one-time, so it survives logout / starts on boot:
 sudo loginctl enable-linger "$USER"
@@ -16,8 +16,8 @@ sudo loginctl enable-linger "$USER"
 
 `install.sh` installs npm deps if needed, writes
 `~/.config/systemd/user/halcyon.service` with this checkout's real path
-substituted in, imports the graphical-session environment, and runs
-`systemctl --user enable --now halcyon.service`.
+substituted in, imports the graphical-session environment, then enables and
+(re)starts `halcyon.service`. Run it again after an update.
 
 ## What it runs
 

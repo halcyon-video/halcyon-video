@@ -45,6 +45,13 @@ export function buildLibraryRows(
     }
   });
 
+  // Home videos and films the server found no metadata for have no genre. In
+  // no row at all, they could only be found by someone who knew to search.
+  const noGenre = library.movies.filter(movie => !movie.genres?.length);
+  if (noGenre.length > 0) {
+    container.appendChild(createRowElement('More Titles', noGenre.slice(0, 60)));
+  }
+
   // 3. Game Rows (one row per platform)
   if (gameMovies.length > 0) {
     const platformMap = new Map<string, Movie[]>();

@@ -101,7 +101,8 @@ export class ShelfClasps {
   private hotEdgeMaterial: THREE.MeshPhysicalMaterial;
   private texture: THREE.CanvasTexture;
   private focused: THREE.Mesh | null = null;
-  private hitMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+  // Never drawn, only aimed at: a raycaster does not ask whether a material shows.
+  private hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
   private retireHardware: (() => void) | null = null;
   private prompt: HTMLDivElement | null = null;
   /** Last prompt rendered, so the walk-mode frame hook isn't rebuilding DOM. */

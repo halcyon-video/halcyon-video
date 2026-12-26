@@ -139,8 +139,9 @@ export function setupScreenKey(s: SetupScreen, key: SetupKey): { state: SetupScr
     case 'members':
     case 'sync':
     case 'arriving':
-    case 'plex-link':
       return { state: s }; // in-flight screens take no menu input
+    case 'plex-link': // waits on a person, for up to a quarter of an hour
+      return key === 'back' || (key === 'ok' && s.error) ? { state: s, action: 'back-home' } : { state: s };
     case 'manual-auth': {
       if (key === 'up' || key === 'down') {
         const row = (s.row + (key === 'up' ? -1 : 1) + AUTH_ROWS) % AUTH_ROWS;

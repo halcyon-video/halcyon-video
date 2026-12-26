@@ -328,7 +328,8 @@ async function dialPlex(address: string): Promise<void> {
   registerSensitiveString(typed);
   try {
     const pin = await createPlexPin();
-    screen = { kind: 'plex-link', code: pin.code, step: 'WAITING FOR AUTHORIZATION...' };
+    const waiting: SetupScreen = { kind: 'plex-link', code: pin.code, step: 'WAITING FOR AUTHORIZATION...' };
+    screen = waiting;
     render();
     deps.log(`[Setup] Plex sign-in code: ${pin.code}`);
 
@@ -336,11 +337,12 @@ async function dialPlex(address: string): Promise<void> {
     let token: string | null = null;
     while (Date.now() < deadline && !token) {
       await new Promise((r) => setTimeout(r, 2000));
-      token = await pollPlexPin(pin.id);
+      if (screen === waiting) token = await pollPlexPin(pin.id);
+      if (screen !== waiting) return; // they left: this code no longer concerns the terminal
     }
     if (!token) {
       recordSetupFailure('That code expired. Try again.', 'Plex link (PIN)');
-      screen = { kind: 'plex-link', code: pin.code, step: '', error: 'THAT CODE EXPIRED. TRY AGAIN.' };
+      screen = { kind: 'plex-link', code: pin.code, step: '', error: 'THAT CODE EXPIRED. OK TO START OVER.' };
       render();
       return;
     }
@@ -630,6 +632,8 @@ async function connectChosenPlexServers(rows: SetupServerRow[]): Promise<void> {
     screen = { ...initialHomeScreen(), row: 1,
       error: wrapSetupError(lastError || 'No server would connect.') };
     render();
+  } else if (!isSourceScreen(screen) && screen.kind !== 'libraries') {
+    showLibraryChoices(); // the last one failed: its screen is not where this ends
   }
 }
 

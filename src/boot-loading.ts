@@ -2,6 +2,9 @@
 export function shouldPauseStoreConnection(type: string, key?: string): boolean {
   return type === 'keydown' && key === 'Escape';
 }
+/** Silence after which a catalog sync is given up. Longer than the 60 s one
+ *  request may take, or a slow page is thrown away just before it arrives. */
+export const CATALOG_STALL_MS = 75_000;
 export function catalogLoadingReporter(
   update: (value: number, detail?: string) => void,
   onProgress?: (stage: string) => void,

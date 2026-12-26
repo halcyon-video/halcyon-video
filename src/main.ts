@@ -1,16 +1,17 @@
 import { quickPlayback, rememberPlaybackPosition, restorePlaybackPosition } from './playback-position';
 import { installReelRecorder, refreshReelControls, toggleReelRecording, toggleReelCamera, stopReelRecording, reelRecordingActive } from './reel-recorder';
-import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure } from './store-loading';
+import { paintStoreLoading, updateStoreLoading, showStoreLoadingFailure, describeBuildFailure } from './store-loading';
 import { mobileStoreActive } from './mobile-store';
 import { beginMobileEraChoice, finishMobileEraChoice } from './mobile-era-choice';
 import { isRequestTitle } from './request-title';
 import { buildSteamControls } from './steam-settings';
 import { buildEsControls, ES_GAMES_BUTTON_ID, hookUpEsGames } from './es-settings';
-import { esConfigured, isEsGame, loadEsGames } from './es-library';
+import { esConfigured, loadEsGames } from './es-library';
 import { loadSteamGames } from './providers/steam-provider';
 import { isExternalGameActive, onExternalGameChange } from './external-game-state.ts';
 import { isStoreForeground, onStoreForegroundChange, setWindowForeground } from './store-foreground';
-import { playSteamGame } from './steam-playback';
+import { StoreBuilds } from './store-builds';
+import { rentGame } from './game-rental';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { measureDisplayHz } from './display-hz';
@@ -60,6 +61,8 @@ import {
 // GH #84: a title knows which connected server shelved it, and every call
 // made ABOUT a title routes back to that one.
 import { connectionForTitle, findTitleByCarryId } from './media-sources';
+import { attemptLaunch, settleOwedLaunch } from './playback-launch';
+import { settleConnectionEdits } from './connection-edits';
 import { isMomAndPop } from './store-format';
 import {
   fetchComingSoonMovies,
@@ -74,8 +77,7 @@ import {
 } from './jellyseerr';
 import { reportError } from './error-telemetry';
 import { verifySeerrCredentialsLive } from './seerr-service-status';
-import { fetchGames, launchGame, getRommConfig } from './romm';
-import { rentEsGame } from './es-player';
+import { fetchGames, getRommConfig } from './romm';
 import { storeCatalog } from './games-only';
 import { buildStreamingLibraries, resolveEnabledServices, resolveStreamingCheckoutUrl } from './streaming-catalog';
 import { showStreamingHandoff } from './streaming-handoff';
@@ -122,6 +124,10 @@ import type { StoreScene } from './three-scene';
 import { waitForStartupModel } from './startup-reveal';
 import { InputManager, type InputCallbacks } from './input';
 import { configureFlatInput, flatInputTarget } from './flat/flat-input';
+import { installBrowserBack } from './browser-back';
+import { installContextLossRecovery, contextLossGaveUp, contextLossReloadPending, contextSurvivedBoot } from './context-loss';
+import { installStoreVoice } from './store-voice';
+import { isReturnVisit, resumeVisit } from './return-visit';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
 import { isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
@@ -268,93 +274,6 @@ function refreshStoreCatalog() {
 let staffPicks: StaffPicks = EMPTY_STAFF_PICKS;
 let storeScene: StoreScene | null = null;
 let videoPlayer: VideoPlayer | null = null;
-// WebGL context died during playback; reload when the player closes (issue #70).
-let pendingContextLostReload = false;
-
-// Bounded-retry bookkeeping for a context loss that hits DURING boot/rebuild
-// (storeScene is null the whole time the store is being built — see
-// installContextLossRecovery below). sessionStorage, not a module variable,
-// because the recovery for a boot-time loss IS a reload — the counter has to
-// survive that reload to ever notice a repeating cause. Cleared once a boot
-// actually finishes so an old, fully-recovered loss never eats into a later,
-// unrelated one's budget.
-const BOOT_CONTEXT_LOSS_KEY = 'bb_boot_context_loss_attempts';
-const BOOT_CONTEXT_LOSS_MAX_ATTEMPTS = 3;
-// Set once a boot-time loss exceeds the bound above and this run stops
-// retrying. texturesReadyPromise tracks DECODE, not GPU upload (see its
-// resolution in initializeStoreScene) — image decode keeps running on the CPU
-// even with the GPU context dead and preventDefault()ed, and on the demo's
-// small, browser-cached poster set it can still finish and resolve that
-// promise seconds later. Without this flag that resolution would go on to
-// call hideBootOverlay() anyway, silently swapping the give-up message for a
-// "ready" store that can't actually render anything — the exact blank-canvas
-// failure this fix exists to prevent, just delayed instead of immediate.
-let contextLossGaveUp = false;
-
-/**
- * WebGL context-loss recovery for the store canvas, wired ONCE per canvas
- * (a fresh canvas is born with every `new StoreScene(...)` — cold boot and
- * every settings rebuild alike, see initializeStoreScene). On a 24/7 kiosk
- * the GPU context can be lost (driver reset, GPU hang, VRAM pressure) at any
- * point in the store's life, including the heaviest GPU window there is: the
- * boot/rebuild texture load itself. That window used to have NO listener at
- * all (it was installed only after texturesReadyPromise resolved), so a loss
- * there left a permanently blank, dead canvas with nothing watching it and
- * nothing on screen to explain why (issue #78). Registering here, right
- * after the canvas exists, closes that gap; everything after boot keeps the
- * behaviour issue #70 already established (defer the reload past an active
- * movie), unified into this one handler instead of a second competing one.
- */
-function installContextLossRecovery(canvas: HTMLCanvasElement) {
-  canvas.addEventListener('webglcontextlost', (event) => {
-    // Without this, the browser treats the loss as permanent and never fires
-    // webglcontextrestored — reload is the only escape either way, but a
-    // future GPU-side recovery (or three.js's own restore path) needs this
-    // call to even be possible.
-    event.preventDefault();
-
-    if (!storeScene) {
-      // Still booting or rebuilding: texturesReadyPromise hasn't resolved
-      // (storeScene is set only once it has — see initializeStoreScene), so
-      // there is no scene to fall back on and no movie that could be
-      // playing. A transient loss here is worth a couple of automatic
-      // retries, but a DETERMINISTIC cause (a broken video decoder, a GPU
-      // that can't actually run this app) must not turn into an endless
-      // reload loop — bound it and say so on screen instead.
-      const attempts = Number(sessionStorage.getItem(BOOT_CONTEXT_LOSS_KEY) || '0') + 1;
-      sessionStorage.setItem(BOOT_CONTEXT_LOSS_KEY, String(attempts));
-      if (attempts > BOOT_CONTEXT_LOSS_MAX_ATTEMPTS) {
-        contextLossGaveUp = true;
-        showStoreLoadingFailure();
-        logToConsole(
-          `[System] WebGL context lost during startup (attempt ${attempts}) — giving up after ${BOOT_CONTEXT_LOSS_MAX_ATTEMPTS} retries. `
-          + 'Close and reopen Halcyon, or restart this device, to try again.',
-          'system'
-        );
-        return;
-      }
-      logToConsole(`[System] WebGL context lost during startup (attempt ${attempts}/${BOOT_CONTEXT_LOSS_MAX_ATTEMPTS}) — restarting...`, 'system');
-      setTimeout(() => location.reload(), 1000);
-      return;
-    }
-
-    if (ui.isPlaybackActive) {
-      // Don't interrupt the movie — but re-arm the reload so the store
-      // doesn't come back as a permanently dead context when playback
-      // ends (the player's onClose checks this flag). Issue #70.
-      pendingContextLostReload = true;
-      logToConsole('[System] WebGL context lost during playback — reload deferred to playback end.', 'system');
-      return;
-    }
-    logToConsole('[System] WebGL context lost — restarting front-end...', 'system');
-    setTimeout(() => location.reload(), 1000);
-  });
-
-  canvas.addEventListener('webglcontextrestored', () => {
-    logToConsole('[System] WebGL context restored.', 'system');
-  });
-}
-
 /**
  * Fetch Jellyseerr's coming-soon titles without ever letting a failure there
  * block Jellyfin login/sync -- the feature is purely additive.
@@ -1712,37 +1631,13 @@ function closeSettingsDrawer(returnToTerminal = true) {
   }
 }
 
-/**
- * Reload tail for drawer connection edits. If the user typed a new Jellyfin
- * password, exchange it for a fresh token right now (it only ever lives in
- * memory); otherwise, if the server/username changed, drop the stale token so
- * boot goes straight to the login/cards flow instead of retry-looping against
- * the new server with the old session. Non-Jellyfin edits (Jellyseerr/Romm)
- * fall through to a plain reload.
- */
+/** Reload tail for drawer connection edits — see settleConnectionEdits. */
 async function finishConnectionEditsAndReload() {
   await flushConfigPush();
-  const password = settingsPendingJellyfinPassword;
+  const edits = { password: settingsPendingJellyfinPassword, authReset: settingsPendingAuthReset };
   settingsPendingJellyfinPassword = null;
-  const url = localStorage.getItem('jellyfin_url');
-  const username = localStorage.getItem('jellyfin_username');
-  if (password && url && username) {
-    try {
-      const session = await provider().authenticate(url, { username, password });
-      localStorage.setItem('jellyfin_token', session.accessToken);
-      localStorage.setItem('jellyfin_userid', session.userId);
-      localStorage.setItem('jellyfin_last_userid', session.userId);
-      logToConsole('[Settings] Re-authenticated with the new credentials.', 'system');
-    } catch (e: any) {
-      logToConsole(`[Settings] Re-auth failed (${e?.message ?? e}) — boot will show the login screen.`, 'system');
-      localStorage.removeItem('jellyfin_token');
-      localStorage.removeItem('jellyfin_userid');
-    }
-  } else if (settingsPendingAuthReset) {
-    localStorage.removeItem('jellyfin_token');
-    localStorage.removeItem('jellyfin_userid');
-  }
   settingsPendingAuthReset = false;
+  await settleConnectionEdits(edits, provider(), (msg) => logToConsole(msg, 'system'));
   setTimeout(() => location.reload(), 400);
 }
 
@@ -2462,7 +2357,10 @@ async function switchRenderMode(target: 'flat' | '3d') {
   }
 }
 
-async function initializeStoreScene(preservePosterCache = false) {
+const storeBuilds = new StoreBuilds<StoreScene>(buildStoreScene);
+const initializeStoreScene = (preservePosterCache = false) => storeBuilds.request(preservePosterCache);
+
+async function buildStoreScene(preservePosterCache: boolean) {
   // Single funnel for every boot and rebuild, 3D and flat — resolve which
   // catalog this store is made of before anything reads it.
   await finishMobileEraChoice();
@@ -2473,6 +2371,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     // cache so a later swap back is fast) so the three.js render loop and GPU
     // resources don't keep running underneath the flat DOM. No-op on a cold
     // flat boot where no scene was ever built.
+    storeBuilds.discard(true);
     if (storeScene) {
       storeScene.destroy(true);
       storeScene = null;
@@ -2531,6 +2430,7 @@ async function initializeStoreScene(preservePosterCache = false) {
     const { teardownFlatStore } = await import('./flat/flat-store');
     teardownFlatStore(flatMount);
   }
+  storeBuilds.discard(preservePosterCache);
   if (storeScene) {
     storeScene.destroy(preservePosterCache);
     storeScene = null;
@@ -2594,12 +2494,13 @@ async function initializeStoreScene(preservePosterCache = false) {
     // batched and offscreen shelves culled without paging away departments.
     const plannedTitles = storeLibraries.reduce((sum, lib) => sum + lib.movies.length, 0) + storeGameMovies.length;
     logToConsole(`[System] Planning the store floor for ${plannedTitles} title(s)...`, 'system');
-    contextLossGaveUp = false;
     const scene = new StoreScene(canvasContainer, storeLibraries, logToConsole, jfUrl, jfToken, storeComingSoon.slice(0, 100), storeDiscovery.slice(0, 100), storeGameMovies, staffPicks, { libraries: storeLibraries, games: storeGameMovies });
     // ready includes asynchronous stock construction. A context can die during
     // that heavy startup work, so recovery must already be listening.
-    installContextLossRecovery(scene.renderer.domElement);
+    installContextLossRecovery(scene.renderer.domElement, { hasStore: () => !!storeScene, isPlaying: () => ui.isPlaybackActive,
+      showLoadingScreen: showBootOverlay, log: message => logToConsole(message, 'system') });
     try { await scene.ready; } catch (error) { scene.destroy(); throw error; }
+    storeBuilds.built(scene);
     updateStoreLoading(85, 'Preparing the entrance');
     armQualityBackstop();
     let lastLoggedPct = -1;
@@ -2798,19 +2699,21 @@ async function initializeStoreScene(preservePosterCache = false) {
     // Keep the existing splash over the counter's crude loading solids. Covers
     // still stream progressively in the public store; the model grace is bounded.
     ((isPublicDemo || mobileStoreActive()) ? Promise.resolve() : scene.texturesReadyPromise).then(async () => {
+      if (!storeBuilds.waiting(scene)) return; // thrown away for a newer store
       document.getElementById('boot-overlay')?.classList.add('preparing-models');
       await paintStoreLoading(92, 'Finishing the counter');
       await waitForStartupModel(scene.entrance?.whenCounterModelReady());
-      if (contextLossGaveUp || scene.renderer.getContext().isContextLost()) {
+      if (contextLossGaveUp() || scene.renderer.getContext().isContextLost()) {
         document.getElementById('boot-overlay')?.classList.remove('preparing-models');
         // A lost context cannot be a successful boot or clear the retry count.
         // A boot-time context loss may already have exhausted its retries and put the
-        // give-up message on screen (see installContextLossRecovery) — decode
+        // give-up message on screen (see context-loss.ts) — decode
         // finishing later doesn't change that the GPU context is still dead,
         // so don't swap that message for a "ready" reveal nothing can render.
         logToConsole('[System] Graphics context unavailable at startup completion — keeping recovery visible.', 'system');
         return;
       }
+      if (!storeBuilds.show(scene)) return;
       storeScene = scene;
       if (!isStoreForeground()) {
         scene.pauseRendering(); scene.pauseAmbientTvs(); scene.suspendChimeForIdle();
@@ -2820,7 +2723,7 @@ async function initializeStoreScene(preservePosterCache = false) {
       // without a context loss (or recovered from one) — a fully separate,
       // later loss shouldn't inherit whatever was left of this run's retry
       // budget. See installContextLossRecovery.
-      sessionStorage.removeItem(BOOT_CONTEXT_LOSS_KEY);
+      contextSurvivedBoot();
       // There is a canvas to capture again, so any "can never host" this store
       // reported earlier (2.5D, a renderer that threw) has stopped being true —
       // without this, switching a kiosk to 2D and back would leave Remote Play
@@ -2860,10 +2763,12 @@ async function initializeStoreScene(preservePosterCache = false) {
 
       logToConsole((isPublicDemo || mobileStoreActive()) ? '[System] Store ready. Artwork continues loading.' : '[System] All textures loaded. Store ready.', 'system');
       initSharedPlace(scene, isSetupPending(), () => storeScene, () => ui.isLoginOpen || textEntryHasFocus(), showClerkToast);
+      resumeVisit(scene);
       // Opening day (#41): dock the counter CRT's NEW STORE SETUP before the
       // overlay drops, so the player wakes already at the terminal.
       maybeOpenSetupTerminal();
       hideBootOverlay();
+      scene.phoneFrames?.entered({ show: showBootOverlay, hide: hideBootOverlay });
       // Restore detailed fixtures progressively, one idle load at a time.
       // Full-room reflection bakes still stay off the phone startup path.
       if (isPublicDemo || mobileStoreActive()) {
@@ -2900,7 +2805,11 @@ async function initializeStoreScene(preservePosterCache = false) {
     if (isRemoteInstance()) {
       reportRemoteFatal(`The store server couldn’t start its 3D renderer: ${err?.message || err}`);
     }
-    hideBootOverlay();
+    // Lowering the boot screen here left the visitor an empty page.
+    const failure = describeBuildFailure(err);
+    showBootOverlay();
+    showStoreLoadingFailure(failure.message, failure.retry ? undefined
+      : { label: 'OPEN THE 2D STORE', run: () => { setSetting('bb_render_mode', 'flat'); location.reload(); } });
   }
 }
 
@@ -3115,37 +3024,9 @@ function handleGapDismiss() {
   }
 }
 
-// ─── T18: Renting a game -> launch the emulator ─────────────────────────────
-/**
- * Renting a game: launches configured emulator (Tauri), opens Romm browser player
- * (EmulatorJS), or shows the demo explanatory card when no game server is configured.
- * Plays checkout chime when rental goes through. Never throws.
- */
-async function handleGameLaunch(movie: Movie, startHidden = false, fromCouch = false) {
-  if (storeScene && !fromCouch) rememberPlaybackPosition(storeScene);
-  if (movie.steamAppId) { await playSteamGame(movie, (message) => logToConsole(`[Steam] ${message}`, 'system')); return; }
-  // The visitor's own EmulationStation folder plays in the browser, hosted demo included.
-  if (isEsGame(movie)) { if (await rentEsGame(movie, startHidden, fromCouch) === 'playing') retailAudio.playCheckoutChime(); return; }
-  if (isDemoMode) {
-    openDemoPlaybackOverlay(movie.title, startHidden, 'game', fromCouch);
-    return;
-  }
-  logToConsole(`[System] Renting "${movie.title}" (${movie.platform || 'game'})...`, 'system');
-  const result = await launchGame(movie);
-  if (result === 'launched') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] Launching "${movie.title}" in the emulator...`, 'system');
-  } else if (result === 'webplayer') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] "${movie.title}" is playing in the Romm browser emulator — check the new tab.`, 'system');
-  } else if (result === 'browser') {
-    retailAudio.playCheckoutChime();
-    logToConsole(`[System] "${movie.title}" is ready (no game server configured).`, 'system');
-    openDemoPlaybackOverlay(movie.title, startHidden, 'game', fromCouch);
-  } else {
-    logToConsole(`[System] Couldn't launch "${movie.title}" — check the Romm launch command in settings.`, 'system');
-  }
-}
+/** Renting a game (T18): see src/game-rental.ts. */
+const handleGameLaunch = (movie: Movie, startHidden = false, fromCouch = false) =>
+  rentGame(movie, { scene: () => storeScene, log: (message) => logToConsole(message, 'system') }, startHidden, fromCouch);
 
 // ─── GH #86: streaming-service titles -> hand off to the service ───────────
 /**
@@ -3214,6 +3095,7 @@ function expireSession(reason: string) {
   revealPendingHidden = false;
   pendingHiddenMpvLaunch = null;
 
+  storeBuilds.discard();
   if (storeScene) {
     storeScene.destroy();
     storeScene = null;
@@ -3302,7 +3184,19 @@ function finishPlayback(movie: Movie, fromCouch: boolean): void {
   logToConsole(`[Video] Stopped "${movie.title}". Back in the store.`, 'video');
 }
 
-export async function launchVideoPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion) {
+/** Start a title, or put the store back and say why not. Never rejects. */
+export function launchVideoPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion): Promise<void> {
+  return attemptLaunch(() => openPlayback(movie, overrideItemId, overridePath, startHidden, fromCouch, version), {
+    title: movie.title,
+    hidden: startHidden,
+    animationEnded: () => revealPendingHidden,
+    back: () => { ui.isPlaybackActive = false; finishPlayback(movie, fromCouch); },
+    tell: (message) => { logToConsole(`[Video] ${message}`, 'video'); showClerkToast(message, 6000); },
+  });
+}
+
+/** Throws, in words meant for the viewer, when the title cannot start. */
+async function openPlayback(movie: Movie, overrideItemId?: string, overridePath?: string, startHidden = false, fromCouch = false, version?: MovieVersion): Promise<void> {
   if (storeScene?.reelMode) { showClerkToast('Movie playback is off in Reel Recording Mode.'); return; }
   if (storeScene && !fromCouch) rememberPlaybackPosition(storeScene);
   // Every entry point, including home rentals and the flat catalog, must
@@ -3365,10 +3259,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
         ? await providerFor(seriesConn.source).fetchFirstEpisodeOfSeries(
             seriesConn.url, seriesConn.session, movie.id)
         : null;
-      if (!first) {
-        logToConsole(`[Video] Could not resolve an episode for "${movie.title}".`, 'video');
-        return;
-      }
+      if (!first) throw new Error('The server returned no episode to play.');
       overrideItemId = first.id;
       overridePath = first.path || undefined;
     }
@@ -3400,6 +3291,7 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
   if (!jellyfinUrl || !token) {
     logToConsole(`[Video] No ${provider().displayName} stream available; using external player.`, 'video');
     await playExternally(localPath);
+    if (!isTauri) throw new Error('There is no media server to stream it from.');
     return;
   }
 
@@ -3443,12 +3335,12 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
     const spawnMpv = async (): Promise<boolean> => {
       const started = await playLocalWithMpv(
         localPath, playbackId, resumeTicks, durationTicks, await resolveMpvPrefArgs(),
-        (_positionTicks, endedNaturally) => {
+        (positionTicks, endedNaturally) => {
           ui.isPlaybackActive = false;
           // Series binge-watching, same as the HTML5 path below: a natural
           // end rolls straight into the next queued episode; mpv is spawned
           // again via the ordinary recursive launch, same as a fresh play.
-          const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures());
+          const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures(), { positionTicks, durationTicks });
           if (nextEp) {
             logToConsole(`[Video] "${movie.title}" — up next: ${episodeLabel(nextEp)}.`, 'video');
             void launchVideoPlayback(movie, nextEp.id, nextEp.path || undefined, false, fromCouch);
@@ -3575,23 +3467,15 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
   // server-side — either forces the HLS transcode path. Text subtitles no
   // longer do.
   const directPlayable = playbackIsDirectSafe(mediaInfo, titleKind) && initialAudioIndex === undefined && burnInSubtitleIndex === undefined;
-  let hlsSrc: string;
-  try {
-    hlsSrc = await transcodeStreamUrl(jellyfinUrl, token, playbackId, {
-      sourceVideoCodec,
-      mediaSourceId,
-      audioStreamIndex: initialAudioIndex,
-      subtitleStreamIndex: burnInSubtitleIndex,
-      startPositionTicks: resumeTicks || undefined,
-    }, titleKind);
-  } catch (e: any) {
-    // On Plex this is where a failed /decision pre-flight surfaces (#76) —
-    // the real playback error, not a bare hls.js 400 the player would
-    // otherwise have to guess the cause of.
-    logToConsole(`[Video] Could not start "${movie.title}": ${e?.message ?? e}`, 'video');
-    ui.isPlaybackActive = false;
-    return;
-  }
+  // On Plex this is where a failed /decision pre-flight surfaces (#76): the
+  // real playback error, which attemptLaunch passes on to the viewer.
+  const hlsSrc = await transcodeStreamUrl(jellyfinUrl, token, playbackId, {
+    sourceVideoCodec,
+    mediaSourceId,
+    audioStreamIndex: initialAudioIndex,
+    subtitleStreamIndex: burnInSubtitleIndex,
+    startPositionTicks: resumeTicks || undefined,
+  }, titleKind);
   const hevcCopy = isHevcPassThroughEnabled() && (sourceVideoCodec === 'hevc' || sourceVideoCodec === 'h265');
   const mediaInfoSummary =
     `container=${mediaInfo?.container ?? 'unknown'} video=${mediaInfo?.videoCodec ?? 'unknown'} ` +
@@ -3658,11 +3542,11 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
     },
     onClose: (positionTicks, endedNaturally) => {
       ui.isPlaybackActive = false;
-      if (pendingContextLostReload) {
+      if (contextLossReloadPending()) {
         // The WebGL context died while the movie played; the store behind the
         // player is a dead canvas. Report the stop, then take the reload we
         // deferred instead of "resuming" a frozen scene. Issue #70.
-        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
         logToConsole('[System] Applying deferred context-loss reload...', 'system');
         setTimeout(() => location.reload(), 250);
         return;
@@ -3672,9 +3556,9 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
       // handler above) — only a natural end counts as "watched"/advances.
       // startHidden stays false: the tape animation is the gesture for
       // STARTING a title, not for continuing one.
-      const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures());
+      const nextEp = markWatchedAndFindNext(movie, endedNaturally, seriesQueue, playbackId, () => storeScene?.restockSlottedFixtures(), { positionTicks, durationTicks });
       if (nextEp) {
-        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+        playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
         logToConsole(`[Video] "${movie.title}" — up next: ${episodeLabel(nextEp)}.`, 'video');
         videoPlayer?.beginTransition(`Up next — ${episodeLabel(nextEp)}`);
         void launchVideoPlayback(movie, nextEp.id, nextEp.path || undefined, false, fromCouch)
@@ -3686,12 +3570,13 @@ export async function launchVideoPlayback(movie: Movie, overrideItemId?: string,
           });
         return;
       }
-      playbackStopped(jellyfinUrl, token, playbackId, positionTicks, movie.runTimeTicks, titleKind);
+      playbackStopped(jellyfinUrl, token, playbackId, positionTicks, durationTicks, titleKind);
       finishPlayback(movie, fromCouch);
     },
     onFatalError: () => {
       logToConsole('[Video] In-app playback failed; opening external player.', 'video');
       videoPlayer?.close(); // restores HUD + resumes rendering via onClose
+      if (!isTauri) showClerkToast(`"${movie.title}" stopped playing: the stream could not be read.`, 6000);
       playExternally(localPath || staticSrc);
     },
   }, startHidden);
@@ -3727,6 +3612,7 @@ initDemoPlayback({
 
 /** Reveal the video player once the 3D transition animation finishes. */
 function revealVideoPlayback() {
+  if (settleOwedLaunch()) return; // it failed behind the flourish
   // A hidden mpv launch parked itself until the flourish finished — spawn the
   // external player now (the flourish's whiteout is covering the screen).
   if (pendingHiddenMpvLaunch) {
@@ -3799,6 +3685,7 @@ async function main() {
     gameCount: () => gameMovies.length,
     launchStore: () => { void waitForFontsAndInit(); },
     teardownScene: () => {
+      storeBuilds.discard();
       if (storeScene) {
         storeScene.destroy();
         storeScene = null;
@@ -4356,6 +4243,8 @@ async function main() {
   // but a touch-primary device. See src/store-touch.ts for why this calls
   // `inputCallbacks` directly rather than synthesizing key events.
   installStoreTouchControls(inputCallbacks, () => inputManager.poke(), () => storeScene);
+  if (!isTauri && !isRemoteInstance()) installBrowserBack(ui, () => storeScene, () => inputCallbacks.onToggleWalkAround?.());
+  installStoreVoice(() => storeScene);
 
   // Remote Play: stream the store to /remote.html viewers when the option is
   // on (Connection settings, or ?remote=1). The getter tracks storeScene
@@ -4562,7 +4451,7 @@ async function main() {
   // shelves as an unconfigured one. One short request, capped at 4s, and every
   // failure mode — static host, Tauri, no operator config — resolves to "none"
   // rather than throwing, so this can't hold up a boot it doesn't apply to.
-  if (!isRemoteInstance() && mobileStoreActive()) beginMobileEraChoice();
+  if (!isRemoteInstance() && mobileStoreActive() && !isReturnVisit()) beginMobileEraChoice();
   await loadOperatorDefaults();
 
   // Check saved credentials and try connection in background (demo mode

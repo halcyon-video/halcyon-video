@@ -1,5 +1,6 @@
 import { AUTO_TV, groupTvPrograms, loadTvPrograms, tvProgramMovie, type TvProgram } from './ambient-tv-program';
 import { compactAssets } from './mobile-assets';
+import { graphicsJustCrashed } from './loss-count';
 import { installTvMount } from './ambient-tv-mount';
 import { installWallBankHousing } from './ambient-wall-bank';
 import { isExternalGameActive } from './external-game-state.ts';
@@ -147,9 +148,11 @@ function tvStartOffsetSec(movie: Movie): number {
  * Whether the bundled loop may play. On unless `bb_tv_demo_loop=0` — the switch
  * exists so a run can insist on dead glass: the screenshot harness defaults it
  * off, since a decoding video makes every still it takes differ frame to frame.
+ * And off for the visit after a graphics crash: on some machines decoding this
+ * loop is the crash, and the store would never open.
  */
 function demoLoopEnabled(): boolean {
-  if (compactAssets()) return false;
+  if (compactAssets() || graphicsJustCrashed()) return false;
   try {
     return localStorage.getItem('bb_tv_demo_loop') !== '0';
   } catch {
@@ -914,7 +917,7 @@ export class AmbientTvs implements StoreFixture {
   // that a real frame size is known, and let it run.
   private startPlayback(video: HTMLVideoElement): void {
     this.refitVideoCrop?.();
-    if (!isStoreForeground()) return;
+    if (this.held || !isStoreForeground()) return; // resume() plays what arrived meanwhile
     video.play().catch(() => {});
   }
 
@@ -1459,7 +1462,7 @@ export class AmbientTvs implements StoreFixture {
       if (isStoreForeground()) this.audioCtx?.resume().catch(() => {});
       if (this.video) {
         this.video.muted = false;
-        if (this.video.paused) this.video.play().catch(() => {});
+        if (this.video.paused && !this.held) this.video.play().catch(() => {});
       }
     };
     this.gestureUnlock = unlock;
@@ -1617,7 +1620,7 @@ export class AmbientTvs implements StoreFixture {
       if (isStoreForeground()) this.audioCtx?.resume().catch(() => {});
       if (this.video) {
         this.video.muted = false;
-        if (this.video.paused) this.video.play().catch(() => {});
+        if (this.video.paused && !this.held) this.video.play().catch(() => {});
       }
     };
     this.gestureUnlock = unlock;
@@ -1888,7 +1891,12 @@ export class AmbientTvs implements StoreFixture {
     return true;
   }
 
+  // Paused by the store. A stream can resolve long after pause() ran, so the
+  // wish is remembered rather than only applied to the element of that moment.
+  private held = false;
+
   pause(): void {
+    this.held = true;
     for (const feed of this.feeds) feed.pause();
     if (isExternalGameActive()) { this.hls?.stopLoad(); this.clearStreamWatchdog(); this.clearLivenessWatchdog(); }
     this.video?.pause();
@@ -1904,6 +1912,7 @@ export class AmbientTvs implements StoreFixture {
 
   resume(): void {
     if (!isStoreForeground()) return;
+    this.held = false;
     for (const feed of this.feeds) feed.resume();
     this.hls?.startLoad();
     this.video?.play().catch(() => {});

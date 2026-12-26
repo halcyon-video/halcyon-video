@@ -127,7 +127,9 @@ export async function loadStreamingMovies(): Promise<void> {
     : fetchStreamingMoviesFromSnapshot(servicesOverride);
   let rawMovies: Movie[] = [];
   try {
-    const primary = await Promise.race([fetchPromise, timeoutPromise]);
+    // The bundled snapshot is a file of this build and the last rung: there is
+    // nothing to fall back to, so a slow connection waits for it.
+    const primary = await (source === 'snapshot' ? fetchPromise : Promise.race([fetchPromise, timeoutPromise]));
     rawMovies = await fallbackToSnapshotOnFailure(
       primary,
       source,

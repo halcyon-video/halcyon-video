@@ -15,12 +15,18 @@
 // custom properties (never a hardcoded house color — see CLAUDE.md signage
 // rule 2), each with a fallback for the case where the theme never applied.
 import { getSetting, setSetting } from './settings';
+import { graphicsJustCrashed } from './loss-count';
 
 /** Remembered answer, so a returning visitor is never asked twice. */
 const ANSWER_KEY = 'bb_device_gate';
 const TOUR_URL = 'https://youtu.be/TCkEpeL8Y3w';
 
 export type GateReason = 'no-webgl2';
+
+/** How long to wait before asking a browser that refused once more, twice. */
+const ASK_AGAIN_MS = [400, 1200];
+/** After a crash the card itself keeps asking, this often. */
+const ASK_WAITING_MS = 3000;
 
 /**
  * Can this browser build the 3D store at all? A throwaway probe context, freed
@@ -68,12 +74,20 @@ interface GateCopy {
 
 const COPY: Record<GateReason, GateCopy> = {
   'no-webgl2': {
-    head: 'This browser can’t run the 3D store',
-    body: 'Walking the aisles needs WebGL2, which this browser or graphics driver '
-        + 'doesn’t offer. The 2D store is plain HTML — same library, and it '
-        + 'needs none of it.',
+    head: 'The 3D store can’t open here',
+    body: 'This browser can’t draw the walk-in store. The flat catalog has the '
+        + 'same movies, and it works on this device.',
     primary: { label: 'Open the 2D store', mode: 'flat' },
   },
+};
+
+/** The same refusal just after a crash. This browser can draw the store, and will be allowed to again. */
+const AFTER_A_CRASH: GateCopy = {
+  head: 'The 3D store needs a minute',
+  body: 'The graphics crashed, and this browser has switched 3D off for a while. '
+      + 'The store opens by itself when 3D is back. The flat catalog has the same '
+      + 'movies, and it’s open now.',
+  primary: { label: 'Open the 2D store', mode: 'flat' },
 };
 
 function styleTag(): HTMLStyleElement {
@@ -98,29 +112,28 @@ function styleTag(): HTMLStyleElement {
   }
   #device-gate p {
     font-size: clamp(15px, 4vw, 17px); line-height: 1.5; margin: 0 0 28px;
-    color: rgba(255,255,255,0.76);
+    color: #fff;
   }
   #device-gate button, #device-gate a.dg-btn {
     display: block; width: 100%; box-sizing: border-box;
     /* 52px keeps every target above the ~44px comfortable-tap floor. */
     min-height: 52px; margin: 0 0 12px; padding: 15px 20px;
-    border-radius: 10px; border: 0; cursor: pointer;
+    border-radius: 0; border: 3px solid #fff; cursor: pointer;
     font: inherit; font-size: 17px; font-weight: 600;
     text-decoration: none; -webkit-tap-highlight-color: transparent;
   }
   #device-gate .dg-primary {
-    background: var(--bb-accent, #f2b325); color: var(--bb-primary, #10214a);
+    background: #fff; color: var(--bb-primary, #10214a);
   }
   #device-gate .dg-secondary {
-    background: rgba(255,255,255,0.09); color: #fff;
-    border: 1px solid rgba(255,255,255,0.18);
+    background: transparent; color: #fff;
   }
   #device-gate .dg-tertiary {
     background: none; color: rgba(255,255,255,0.62);
     font-weight: 500; font-size: 15px; min-height: 44px; text-decoration: underline;
   }
   #device-gate .dg-foot {
-    margin: 18px 0 0; font-size: 13px; color: rgba(255,255,255,0.42);
+    margin: 18px 0 0; font-size: 15px; color: rgba(255,255,255,0.8);
   }
   @media (prefers-reduced-motion: no-preference) {
     #device-gate { animation: dg-in 180ms ease-out; }
@@ -137,19 +150,30 @@ function styleTag(): HTMLStyleElement {
  * of its boot call: the store then builds in the chosen mode first time, with
  * no reload and no 3D scene built just to tear it down.
  */
-export function runDeviceGate(): Promise<void> {
-  const reason = detectGateReason();
-  if (!reason) return Promise.resolve();
+export async function runDeviceGate(): Promise<void> {
+  // A graphics process that has just restarted refuses every context for a
+  // second or so, then works. One refusal is not enough to turn a visitor away.
+  let reason = detectGateReason();
+  for (const wait of ASK_AGAIN_MS) {
+    if (!reason) return;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    reason = detectGateReason();
+  }
+  if (!reason) return;
 
   // A WebGL2-less browser carries real information the visitor cannot otherwise get
   // (their browser provably cannot run the 3D store), so there is nothing to offer
   // alongside 2D except the tour, as consolation.
-  const { head, body, primary, secondary } = COPY[reason];
+  // Unless its graphics crashed a moment ago: browsers hold 3D back from a page
+  // after that, and saying it can't draw the store would be untrue.
+  const crashed = graphicsJustCrashed();
+  const { head, body, primary, secondary } = crashed ? AFTER_A_CRASH : COPY[reason];
   return new Promise<void>((resolve) => {
     const root = document.createElement('div');
     root.id = 'device-gate';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-labelledby', 'device-gate-title');
     root.appendChild(styleTag());
 
     const card = document.createElement('div');
@@ -160,16 +184,24 @@ export function runDeviceGate(): Promise<void> {
       <svg class="dg-logo" viewBox="0 0 640 400" aria-label="Halcyon Video">
         <use href="#bb-ticket-logo"/>
       </svg>
-      <h1></h1>
+      <h1 id="device-gate-title"></h1>
       <p></p>`;
     (card.querySelector('h1') as HTMLElement).textContent = head;
     (card.querySelector('p') as HTMLElement).textContent = body;
 
-    const finish = (mode: 'flat' | '3d') => {
-      setSetting('bb_render_mode', mode);
-      try { localStorage.setItem(ANSWER_KEY, mode); } catch { /* private mode */ }
+    let waiting = 0;
+    const leave = () => {
+      window.clearTimeout(waiting);
       root.remove();
       resolve();
+    };
+    const keepAsking = () => { waiting = window.setTimeout(() => { if (detectGateReason()) keepAsking(); else leave(); }, ASK_WAITING_MS); };
+    if (crashed) keepAsking();
+    const finish = (mode: 'flat' | '3d') => {
+      setSetting('bb_render_mode', mode);
+      // A choice made while waiting is not this device's last word on 3D.
+      if (!crashed) { try { localStorage.setItem(ANSWER_KEY, mode); } catch { /* private mode */ } }
+      leave();
     };
 
     const primaryBtn = document.createElement('button');
@@ -201,5 +233,6 @@ export function runDeviceGate(): Promise<void> {
 
     root.appendChild(card);
     document.body.appendChild(root);
+    primaryBtn.focus({ preventScroll: true });
   });
 }

@@ -117,20 +117,22 @@ export function floorPromotionPlacements(
   for (const index of priority) {
     const bp = FLOOR_PROMOTION_BLUEPRINTS[index];
     if (!viable.includes(bp) || result.length >= needed) continue;
-    const candidates: Footprint[] = [];
-    for (let z = bp.kind === 'pv-drape-table' ? Math.max(-18, bounds.minZ + 8) : bounds.minZ + 8; z <= Math.min(-9, bounds.maxZ - 24); z += 1.5) {
-      for (let x = bounds.minX + 6; x <= bounds.maxX - 6; x += 1.5) {
-        const fp: Footprint = { label: `fixture:${bp.id}`, kind: 'fixture',
-          cx: x, cz: z, w: bp.w, d: bp.d, yaw: 0, clearance: bp.clearance };
-        if (fits(fp, placed, bounds)) candidates.push(fp);
-      }
-    }
+    const candidates: { fp: Footprint; score: number }[] = [];
     const displays = placed.filter(o => o.kind === 'fixture' && o.clearance);
     const score = (p: Footprint) => displays.length
       ? Math.min(...displays.map(o => Math.hypot(p.cx - o.cx, p.cz - o.cz)))
       : -Math.hypot(p.cx - centerX, p.cz - (bounds.minZ - 9) / 2);
-    candidates.sort((a, b) => score(b) - score(a) || b.cz - a.cz || a.cx - b.cx);
-    const chosen = candidates[0];
+    for (let z = bp.kind === 'pv-drape-table' ? Math.max(-18, bounds.minZ + 8) : bounds.minZ + 8; z <= Math.min(-9, bounds.maxZ - 24); z += 1.5) {
+      for (let x = bounds.minX + 6; x <= bounds.maxX - 6; x += 1.5) {
+        const fp: Footprint = { label: `fixture:${bp.id}`, kind: 'fixture',
+          cx: x, cz: z, w: bp.w, d: bp.d, yaw: 0, clearance: bp.clearance };
+        candidates.push({ fp, score: score(fp) });
+      }
+    }
+    // Best place first, and the first one that is free: trying every spot of a
+    // large floor against every shelf unit found the same one, slowly.
+    candidates.sort((a, b) => b.score - a.score || b.fp.cz - a.fp.cz || a.fp.cx - b.fp.cx);
+    const chosen = candidates.find(({ fp }) => fits(fp, placed, bounds))?.fp;
     if (!chosen) continue; // A smaller later family may still fit safely.
     result.push({ id: bp.id, kind: bp.kind, position: { x: chosen.cx, z: chosen.cz }, yaw: 0,
       options: bp.campaign ? { campaigns: bp.campaign, ...bp.options } : bp.options });
@@ -139,13 +141,17 @@ export function floorPromotionPlacements(
   return result;
 }
 
-function fits(fp: Footprint, obstacles: Footprint[], bounds: Bounds): boolean {
+export function fits(fp: Footprint, obstacles: Footprint[], bounds: Bounds): boolean {
   if (validateLayout([fp], bounds).length) return false;
   return obstacles.every(o => {
     // The shared validator permits exact-touch joins for chained shelving.
     // Freestanding fixtures need a real approach even at that boundary:
     // test the clearance envelope as geometry, not just the reported gap.
     const gap = Math.max(fp.clearance ?? 0, o.clearance ?? 0, o.kind === 'structure' ? 0 : 1.5) + .02;
+    // Most obstacles stand across the room. Where the circles round the two
+    // shapes do not even meet, the shapes cannot either: ask no further.
+    const reach = Math.hypot(fp.w / 2 + gap, fp.d / 2 + gap) + Math.hypot(o.w / 2, o.d / 2);
+    if (Math.hypot(o.cx - fp.cx, o.cz - fp.cz) > reach) return true;
     const padded = { ...fp, w: fp.w + 2 * gap, d: fp.d + 2 * gap, clearance: 0 };
     return !validateLayout([padded, { ...o, clearance: 0 }], bounds, { minWalkway: 0 })
       .some(v => v.b && v.severity === 'error');

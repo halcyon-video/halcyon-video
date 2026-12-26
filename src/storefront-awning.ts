@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ensureBundledFont } from './bundled-fonts';
+import { paintWithFont } from './paint-with-font';
 import { onBrandChange } from './brand-live';
 import type { FixtureContext } from './fixtures';
 import { installDisplayModel } from './fixtures/display-model';
@@ -129,12 +129,8 @@ export function buildWindowAwnings(ctx: FixtureContext, entryHalfWidth: number):
     }
     ctx.requestRender();
   };
-  paint();
-  ensureBundledFont(getActiveLogoSpec(ctx.activeTheme).fontFamily, paint);
-  const unsubscribe = onBrandChange(() => {
-    paint();
-    ensureBundledFont(getActiveLogoSpec().fontFamily, paint);
-  });
+  paintWithFont(getActiveLogoSpec(ctx.activeTheme).fontFamily, paint);
+  const unsubscribe = onBrandChange(() => paintWithFont(getActiveLogoSpec().fontFamily, paint));
   group.userData.setOutsideMode = (mode: OutsideMode) => {
     const level = mode === 'night' ? 1 : mode === 'sunset' ? .32 : 0;
     fabric.emissiveIntensity = level * .85;

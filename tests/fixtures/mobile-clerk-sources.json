@@ -6,5 +6,6 @@
   "public/textures/clerk/oxford/color.png": "9153563dd308068c121e17f59bc71d63b707970ad91badfefeaa677f80225522",
   "public/textures/clerk/oxford/livery.png": "80c57c91db809a1d33288ef99822ed75f7a3769d31a3c361031cd7b621ca3502",
   "public/mobile/textures/clerk/oxford/rendered-color.webp": "aebbaedbe06b2ea4b11f377e3e2af4c745a2f266f02c3065a6dbe6a2d8613db2",
-  "public/mobile/textures/clerk/oxford/rendered-livery.webp": "21674db27f574e85e18207dab2151de9e2a33b49c5d63640c006803dd3750b1a"
+  "public/mobile/textures/clerk/oxford/rendered-livery.webp": "21674db27f574e85e18207dab2151de9e2a33b49c5d63640c006803dd3750b1a",
+  "public/textures/cast/customer-06/color.webp": "95692be472c1b021b6c51e8dc35357529bc3990a15cc0d517ac39ad2e47dd7e3"
 }

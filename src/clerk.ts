@@ -4,7 +4,7 @@ import { ClerkInteraction, type ClerkInteractionHooks, type ClerkSuggestion } fr
 import type { Movie } from './jellyfin';
 import {
   ANIM_DEF, ANIM_COL, ATLAS_COLS, ATLAS_ROWS, CELL_W, CELL_H,
-  buildClerkAtlasCanvas, type AnimKey,
+  buildClerkAtlasCanvas, clerkCellPainter, type AnimKey,
 } from './clerk-art';
 import { ClerkNavGrid } from './clerk-nav';
 import { maybeServeClerkTemplate } from './clerk-template';
@@ -99,6 +99,10 @@ export class StoreClerk {
 
   private sprite!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private spriteTex!: THREE.Texture;
+  // Until a sheet arrives: the poses painted so far, one small texture each.
+  private standIn: Map<number, THREE.Texture> | null = new Map();
+  private paintCell = clerkCellPainter();
+  private cell: [anim: AnimKey, dirIdx: number, frame: number, flip: number] = ['idle', 0, 0, 1];
   private shadowMesh!: THREE.Mesh;
   private shadowMat!: THREE.MeshBasicMaterial; // blob shadow — fades with the sprite
   private fade = 1; // sleep fade level last applied via setFade()
@@ -313,6 +317,7 @@ export class StoreClerk {
     this.interaction?.dispose();
     this.interaction = null;
     this.spriteTex?.dispose();
+    this.releaseStandIn();
     if (this.sprite) {
       (this.sprite.material as THREE.Material)?.dispose();
       this.sprite.geometry?.dispose();
@@ -424,8 +429,22 @@ export class StoreClerk {
     return true;
   }
 
+  // While she waits at the register: is the customer still at the counter?
+  private stillNeeded: (() => boolean) | null = null;
+
+  /**
+   * Wait at the register only for as long as `needed` holds. The counter can
+   * be left by walking off, searching or being taken home, not just by Back,
+   * and an errand nobody ends would keep her there for good.
+   */
+  public waitAtRegisterWhile(needed: () => boolean) {
+    this.goToRegister();
+    this.stillNeeded = needed;
+  }
+
   /** End the register wait — she resumes her normal roaming shortly. */
   public releaseFromRegister() {
+    this.stillNeeded = null;
     if (this.idleDuration === Number.MAX_SAFE_INTEGER) {
       this.idleDuration = 3.0 + Math.random() * 5.0;
       this.idleTimeAccum = 0;
@@ -442,9 +461,8 @@ export class StoreClerk {
     this.shadowMesh.renderOrder = 1;
     this.group.add(this.shadowMesh);
 
-    this.spriteTex = this.buildAtlas();
-    this.spriteTex.repeat.set(1 / ATLAS_COLS, 1 / ATLAS_ROWS);
-    this.spriteTex.center.set(0, 0);
+    this.serveTemplates();
+    this.spriteTex = this.standInCell('idle', 0, 0);
 
     this.sprite = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
       map: this.spriteTex,
@@ -477,6 +495,14 @@ export class StoreClerk {
    * `1 - (row+1)/rows` flip into GL's bottom-up UV space.
    */
   private setCell(anim: AnimKey, dirIdx: number, frame: number, flip = 1) {
+    this.cell[0] = anim; this.cell[1] = dirIdx; this.cell[2] = frame; this.cell[3] = flip;
+    if (this.standIn) {
+      // A stand-in texture holds one cell, so its window is the whole image.
+      this.spriteTex = this.sprite.material.map = this.standInCell(anim, dirIdx, frame);
+      this.spriteTex.repeat.x = flip < 0 ? -1 : 1;
+      this.spriteTex.offset.x = flip < 0 ? 1 : 0;
+      return;
+    }
     const col = ANIM_COL[anim] + frame;
     const y = 1 - (dirIdx + 1) / ATLAS_ROWS;
     // Horizontal mirror is done in UV space (negative repeat.x + shifted offset),
@@ -508,18 +534,32 @@ export class StoreClerk {
     return tex;
   }
 
-  private buildAtlas(): THREE.Texture {
-    // All character art is generated in src/clerk-art.ts — this just wraps the
-    // finished sprite sheet in a GPU texture.
-    const canvas = buildClerkAtlasCanvas();
-    maybeServeClerkTemplate(canvas);
+  /** ?clerk_template / ?clerk_skeleton hand out the whole procedural sheet. */
+  private serveTemplates(): void {
+    if (typeof location === 'undefined' || !/clerk_(template|skeleton)=1/.test(location.search)) return;
+    maybeServeClerkTemplate(buildClerkAtlasCanvas());
     maybeServeClerkSkeleton();
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearFilter;
-    tex.generateMipmaps = false;
+  }
+
+  /** The procedural figure in one pose, painted the first time it is needed
+   * (src/clerk-art.ts) and kept until the rendered sheet replaces them all. */
+  private standInCell(anim: AnimKey, dirIdx: number, frame: number): THREE.Texture {
+    const key = dirIdx * ATLAS_COLS + ANIM_COL[anim] + frame;
+    let tex = this.standIn!.get(key);
+    if (!tex) {
+      tex = new THREE.CanvasTexture(this.paintCell(dirIdx, anim, frame));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      this.standIn!.set(key, tex);
+    }
     return tex;
+  }
+
+  private releaseStandIn(): void {
+    this.standIn?.forEach(tex => tex.dispose());
+    this.standIn = null;
   }
 
   /**
@@ -541,11 +581,8 @@ export class StoreClerk {
       tex.magFilter = THREE.LinearFilter;
       tex.minFilter = THREE.LinearFilter;
       tex.generateMipmaps = false;
-      // setCell writes the UV window onto the TEXTURE, not the material —
-      // carry the live one over so the current cell stays on screen.
-      tex.repeat.copy(this.spriteTex.repeat);
-      tex.offset.copy(this.spriteTex.offset);
-      tex.center.copy(this.spriteTex.center);
+      tex.repeat.set(1 / ATLAS_COLS, 1 / ATLAS_ROWS);
+      tex.center.set(0, 0);
       // Custom drop-ins retain their original 5.7-foot canvas contract.
       const height = tex.userData.atlasSpanFeet === 6.4 ? 6.4 : SPRITE_HEIGHT;
       this.sprite.scale.set(height * CELL_W / CELL_H, height, 1);
@@ -553,10 +590,13 @@ export class StoreClerk {
       this._sphere.radius = height * .6;
       const old = this.spriteTex;
       this.spriteTex = tex;
+      if (this.standIn) this.releaseStandIn(); else old.dispose();
       const mat = this.sprite.material as THREE.MeshStandardMaterial;
       mat.map = tex;
       mat.needsUpdate = true;
-      old.dispose();
+      // setCell writes the UV window onto the TEXTURE, not the material —
+      // point the new sheet at the cell she is standing in.
+      this.setCell(...this.cell);
     };
     const loadShipped = () => {
       if (this.disposed) return;
@@ -688,10 +728,14 @@ export class StoreClerk {
       return;
     }
     if (this.wasChatting) {
-      // Resume normal life once the player walks off.
+      // Resume normal life once the player walks off: finish an interrupted
+      // walk first, or she would work the spot she never reached, mid-aisle.
       this.wasChatting = false;
       this.idleTimeAccum = 0;
+      this.state = this.currentWaypointIdx < this.waypoints.length ? 'WALKING' : 'IDLE';
     }
+
+    if (this.stillNeeded && !this.stillNeeded()) this.releaseFromRegister();
 
     // ── Navigation + activity (Phase B) ──
     // Roam-gate clock: accumulate awake time (walking or idle, not chatting).

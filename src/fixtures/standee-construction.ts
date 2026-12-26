@@ -37,7 +37,8 @@ export function installStandeeConstruction(
     // A transparent apron closes contours even when art touches its image edge.
     const w = 256, h = Math.round(w * height / width);
     canvas.width = w + 4; canvas.height = h + 4;
-    const c = canvas.getContext('2d')!;
+    // Traced at once: a GPU-backed canvas would wait behind the store's shaders.
+    const c = canvas.getContext('2d', { willReadFrequently: true })!;
     try { c.drawImage(source, 2, 2, w, h); } catch { return; }
     const field = canvasAlphaField(canvas);
     const positions: number[] = [], colors: number[] = [], uvs: number[] = [];

@@ -212,6 +212,24 @@ export function beginRebuildDrain() {}
 /** Upload tasks still queued — for verification scripts and boot diagnostics. */
 export function pendingTextureUploads(): number { return pendingUploads(); }
 
+function drainUploads(budgetMs: number, maxSteps: number): void {
+  const deadline = performance.now() + budgetMs;
+  const count = drainUploadSteps(priorityUploadQueue, () => performance.now(), deadline, maxSteps);
+  if (priorityUploadQueue.length === 0) {
+    drainUploadSteps(textureUploadQueue, () => performance.now(), deadline, maxSteps - count);
+  }
+}
+
+// Phones: the frame loop says when and how much (phone-frames.ts), because a
+// cover must reach the chip BEFORE a frame that reads the covers is drawn. The
+// pump below idles meanwhile, and carries on alone whenever that loop rests.
+let frameDriven = false;
+export function setUploadsFrameDriven(on: boolean): void { frameDriven = on; }
+export function uploadBeforeFrame(budgetMs: number): void {
+  if (!uploadRenderer || isExternalGameActive() || pendingUploads() === 0) return;
+  drainUploads(budgetMs, Math.round(UPLOAD_MAX_PER_FRAME * budgetMs / UPLOAD_BUDGET_MS));
+}
+
 function processUploads() {
   if (!uploadRenderer || isExternalGameActive()) { isUploading = false; return; }
   if (pendingUploads() === 0) {
@@ -219,13 +237,9 @@ function processUploads() {
     return;
   }
   isUploading = true;
+  if (frameDriven) { requestAnimationFrame(processUploads); return; }
 
-  const deadline = performance.now() + (uploadTurbo ? 1000 : UPLOAD_BUDGET_MS);
-  const maxSteps = uploadTurbo ? Infinity : UPLOAD_MAX_PER_FRAME;
-  const count = drainUploadSteps(priorityUploadQueue, () => performance.now(), deadline, maxSteps);
-  if (priorityUploadQueue.length === 0) {
-    drainUploadSteps(textureUploadQueue, () => performance.now(), deadline, maxSteps - count);
-  }
+  drainUploads(uploadTurbo ? 1000 : UPLOAD_BUDGET_MS, uploadTurbo ? Infinity : UPLOAD_MAX_PER_FRAME);
 
   // Both lanes, not just the bulk one: the loop above drains PRIORITY first,
   // so a frame that hits the per-frame cap on priority tasks alone (fresh
@@ -295,6 +309,8 @@ function updateTextureArrayLayerImpl(
   const properties = renderer.properties.get(arrayTexture) as any;
   let webglTexture = properties ? properties.__webglTexture : null;
   if (!webglTexture) {
+    // Never uploaded yet (see allocBank): name this layer as one with pixels.
+    if (arrayTexture.layerUpdates.size) arrayTexture.addLayerUpdate(layerIndex);
     renderer.initTexture(arrayTexture);
     webglTexture = properties ? properties.__webglTexture : null;
     if (properties) {
@@ -463,6 +479,8 @@ function updateAtlasTileImpl(
   const properties = renderer.properties.get(arrayTexture) as any;
   let webglTexture = properties ? properties.__webglTexture : null;
   if (!webglTexture) {
+    // Never uploaded yet (see allocBank): name this layer as one with pixels.
+    if (arrayTexture.layerUpdates.size) arrayTexture.addLayerUpdate(layerIndex);
     renderer.initTexture(arrayTexture);
     webglTexture = properties ? properties.__webglTexture : null;
     if (properties) {
@@ -837,6 +855,11 @@ class TextureArrayManager {
         tex.generateMipmaps = false;
       }
       tex.version = 1;
+      // A new array is all zeroes, and so is new GPU storage. With any layer
+      // named here three's first upload sends only the named ones instead of
+      // the whole backing store (140 MB for the hosted shelves), then clears
+      // the list: a scene rebuild, whose layers hold covers, still sends all.
+      tex.addLayerUpdate(0);
       return tex;
     };
     // High-res covers indices [0, bankSize), one layer per title. Only as
@@ -951,6 +974,11 @@ class TextureArrayManager {
     if (this.lowResBase === 0) return false;
     const idx = this.movieToIndex.get(movieId);
     return idx !== undefined && idx < this.bankSize;
+  }
+
+  /** Must a decoded poster go up in full: it is wanted sharp, or it has no smaller layer to show meanwhile. */
+  public needsHighRes(movieId: string, priority: number): boolean {
+    return priority >= 1 || this.usesHighResOnly(movieId);
   }
 
   // Layers whose low-res pixels are on the GPU or already queued for upload

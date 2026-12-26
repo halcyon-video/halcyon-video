@@ -461,6 +461,9 @@ function relettered(base: THREE.Texture, rows: ComingSoonRow[]): THREE.CanvasTex
 // order-book listener below always re-letters the CURRENT one. A scene
 // rebuild swaps this; there is deliberately no growing listener list.
 let activeBoard: ComingSoonLetterboard | null = null;
+// Out here, not a closure in build(): the subscription lasts for the session
+// and would keep the board that made it, and that board's whole store, alive.
+const refreshStandingBoard = () => activeBoard?.refreshFromFeed();
 let feedSubscribed = false;
 
 export class ComingSoonLetterboard implements StoreFixture {
@@ -684,7 +687,7 @@ export class ComingSoonLetterboard implements StoreFixture {
     activeBoard = this;
     if (!feedSubscribed) {
       feedSubscribed = true;
-      onJellyseerrRequestChange(() => activeBoard?.refreshFromFeed());
+      onJellyseerrRequestChange(refreshStandingBoard);
     }
 
     if (!userTex && !userTexMissing) {

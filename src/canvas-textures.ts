@@ -50,6 +50,9 @@ export function aniso(desired: number): number {
 
 import { stampTiled } from './texture-tiling';
 export { stampTiled } from './texture-tiling';
+import { paintedWhenDrawn } from './painted-when-drawn';
+
+type PaintedSurface = Record<'map' | 'normalMap' | 'roughnessMap', THREE.CanvasTexture>;
 
 // Convert a grayscale height canvas into a tangent-space normal map texture via a
 // Sobel gradient. Normals derived from a real height field read far more
@@ -1240,11 +1243,12 @@ export function neutralizeScanTexture(tex: THREE.Texture): THREE.CanvasTexture |
   return out;
 }
 
-export function createCarpetTextures(palette = getActiveTheme().palette): {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+export function createCarpetTextures(palette = getActiveTheme().palette): PaintedSurface {
+  return paintedWhenDrawn(() => paintCarpetTextures(palette), {
+    map: { colorSpace: THREE.SRGBColorSpace, anisotropy: aniso(16) }, normalMap: { anisotropy: aniso(16) }, roughnessMap: {} });
+}
+
+function paintCarpetTextures(palette: { carpet: string }): PaintedSurface {
   const CARPET = 512;
   const carpetCanvas = document.createElement('canvas');
   carpetCanvas.width = CARPET; carpetCanvas.height = CARPET;
@@ -1336,16 +1340,18 @@ export function createCarpetTextures(palette = getActiveTheme().palette): {
 // Store walls: deep amber-gold drywall with painted orange-peel relief.
 // Large-scale tonal mottle breaks up the flat colour over big spans; a fine
 // Sobel normal gives the stippled paint micro-relief that catches grazing light.
-export function createWallTextures(palette: Partial<{ wall: string }> = getActiveTheme().palette): {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+export function createWallTextures(palette: Partial<{ wall: string }> = getActiveTheme().palette): PaintedSurface {
+  const wall = palette.wall ?? getActiveTheme().palette.wall;
+  return paintedWhenDrawn(() => paintWallTextures(wall), {
+    map: { colorSpace: THREE.SRGBColorSpace, anisotropy: aniso(16) }, normalMap: {}, roughnessMap: {} });
+}
+
+function paintWallTextures(wall: string): PaintedSurface {
   const WALLT = 512;
   const wallCanvas = document.createElement('canvas');
   wallCanvas.width = WALLT; wallCanvas.height = WALLT;
   const wallCtx = wallCanvas.getContext('2d')!;
-  wallCtx.fillStyle = palette.wall ?? getActiveTheme().palette.wall; // Theme wall
+  wallCtx.fillStyle = wall; // Theme wall
   wallCtx.fillRect(0, 0, WALLT, WALLT);
   // Large-scale tonal variation (paint unevenness, soft lighting gradients).
   for (let i = 0; i < 30; i++) {
@@ -1405,11 +1411,11 @@ export function createWallTextures(palette: Partial<{ wall: string }> = getActiv
   return { map: wallTex, normalMap: wallNormTex, roughnessMap: wallRoughTex };
 }
 
-export function createStuccoTexture(): {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+export function createStuccoTexture(): PaintedSurface {
+  return paintedWhenDrawn(paintStuccoTexture, { map: {}, normalMap: {}, roughnessMap: {} });
+}
+
+function paintStuccoTexture(): PaintedSurface {
   const SIZE = 256;
   const canvas = document.createElement('canvas');
   canvas.width = SIZE; canvas.height = SIZE;
@@ -1463,11 +1469,12 @@ export function createStuccoTexture(): {
 // wall. Running bond: alternate rows offset by half a brick. Mortar shows
 // through as the base fill colour; each brick gets its own rust/red hue and
 // lightness so big spans don't read as one flat swatch.
-export function createBrickTexture(bond: 'running' | 'soldier' = 'running'): {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
+export function createBrickTexture(bond: 'running' | 'soldier' = 'running'): PaintedSurface {
+  return paintedWhenDrawn(() => paintBrickTexture(bond), {
+    map: { colorSpace: THREE.SRGBColorSpace, anisotropy: aniso(8) }, normalMap: {}, roughnessMap: {} });
+}
+
+function paintBrickTexture(bond: 'running' | 'soldier'): PaintedSurface {
   const SIZE = 512;
   // Modular clay brick: eight-inch stretchers and 2 2/3-inch courses,
   // including a 3/8-inch mortar joint. Soldier courses turn the units upright.
@@ -1678,11 +1685,12 @@ export function createParkingStainsTexture(): THREE.CanvasTexture {
 
 // Frosted gloss shelf textures. Generates a roughness map (base ~0.65 with soft smudges
 // and noise) and a micro-stipple normal map (fine height-field noise converted to normal map).
-export function createShelfTextures(): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-} {
+export function createShelfTextures(): PaintedSurface {
+  return paintedWhenDrawn(paintShelfTextures, {
+    map: { colorSpace: THREE.SRGBColorSpace, anisotropy: aniso(8) }, roughnessMap: { anisotropy: aniso(8) }, normalMap: { anisotropy: aniso(8) } });
+}
+
+function paintShelfTextures(): PaintedSurface {
   const S = 512;
 
   // 0. Laminate albedo. The boards were previously a bare material color — a

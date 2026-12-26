@@ -62,14 +62,17 @@ if (exec 3<>/dev/tcp/127.0.0.1/"$PORT") 2>/dev/null; then
 fi
 
 # ── Serve ───────────────────────────────────────────────────────────────────
+# Started directly, not through npx: npx puts a shell in between, and stopping
+# npx leaves the server itself running and holding the port.
+VITE=./node_modules/.bin/vite
 if [ "$MODE" = dev ]; then
   say "Starting the dev server..."
-  npx vite --port "$PORT" --strictPort --host &
+  "$VITE" --port "$PORT" --strictPort --host &
 else
   say "Building..."
   npm run build
   say "Starting the server..."
-  npx vite preview --port "$PORT" --strictPort --host &
+  "$VITE" preview --port "$PORT" --strictPort --host &
 fi
 SERVER_PID=$!
 # Take the server down with us however this script ends — including the window

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The store, and an error card that only shows when the page will not load.
+<!-- The store, and a card that only shows while the page is not there.
      The WebView keeps focus so the d-pad reaches the page rather than the
      error card underneath it. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -25,6 +25,7 @@
         android:visibility="gone">
 
         <TextView
+            android:id="@+id/errorTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/error_title"

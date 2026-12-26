@@ -19,7 +19,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Movie } from './jellyfin';
-import { operatorDefault } from './operator-defaults';
+import { fetchText } from './fetch-text';
+import { base64, operatorDefault } from './operator-defaults';
 import { isGamesOnly } from './games-only';
 import { isPlatformEnabled } from './game-platforms';
 import { fetchGamesFromSnapshot } from './games-snapshot';
@@ -88,7 +89,7 @@ export function getRommConfig(): RommConfig | null {
 // user:password pair we fall back to a Bearer token.
 export function authHeader(config: RommConfig): string {
   if (config.apiKey.includes(':')) {
-    return `Basic ${btoa(config.apiKey)}`;
+    return `Basic ${base64(config.apiKey)}`;
   }
   return `Bearer ${config.apiKey}`;
 }
@@ -123,15 +124,14 @@ async function rommRequest(
       url,
       authHeader: authHeader(config),
       body: undefined,
+      timeoutSecs: timeoutMs / 1000,
     });
   } else {
     // Browser build: same CORS wall as jellyseerr.ts — the Authorization
     // header triggers a preflight Romm never answers, so route through the
     // vite dev/preview server's /dev-proxy middleware (vite.config.ts).
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch('/dev-proxy', {
+      const { response, text } = await fetchText('/dev-proxy', {
         method: 'GET',
         headers: {
           'X-Proxy-Target': url,
@@ -140,16 +140,12 @@ async function rommRequest(
           ...(config.viaOperator ? {} : { Authorization: authHeader(config) }),
           'Content-Type': 'application/json',
         },
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
+      }, timeoutMs);
       if (!response.ok) {
-        const text = await response.text();
         throw new Error(`HTTP error ${response.status}: ${text}`);
       }
-      responseStr = await response.text();
+      responseStr = text;
     } catch (e: any) {
-      clearTimeout(timeoutId);
       if (e.name === 'AbortError') throw new Error(`Request to ${url} timed out.`);
       throw e;
     }

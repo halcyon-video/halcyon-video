@@ -14,11 +14,15 @@
 !public
 !tools/check-file-budget.mjs
 !tools/build-source.mjs
+!tools/share-picture.mjs
 !tools/compressed-models.mjs
 !tools/check-provider-boundary.mjs
 !tools/list-slots.mjs
 !tools/remote-play-server.mjs
 !tools/integration-proxy.mjs
+!tools/allowed-hosts.mjs
+!tools/server-log.mjs
+!tools/private-files.mjs
 !tools/seerr-user-auth.mjs
 
 # Local-only dev rigs that may sit inside the re-included dirs on a dev
