@@ -212,6 +212,24 @@ export function beginRebuildDrain() {}
 /** Upload tasks still queued — for verification scripts and boot diagnostics. */
 export function pendingTextureUploads(): number { return pendingUploads(); }
 
+function drainUploads(budgetMs: number, maxSteps: number): void {
+  const deadline = performance.now() + budgetMs;
+  const count = drainUploadSteps(priorityUploadQueue, () => performance.now(), deadline, maxSteps);
+  if (priorityUploadQueue.length === 0) {
+    drainUploadSteps(textureUploadQueue, () => performance.now(), deadline, maxSteps - count);
+  }
+}
+
+// Phones: the frame loop says when and how much (phone-frames.ts), because a
+// cover must reach the chip BEFORE a frame that reads the covers is drawn. The
+// pump below idles meanwhile, and carries on alone whenever that loop rests.
+let frameDriven = false;
+export function setUploadsFrameDriven(on: boolean): void { frameDriven = on; }
+export function uploadBeforeFrame(budgetMs: number): void {
+  if (!uploadRenderer || isExternalGameActive() || pendingUploads() === 0) return;
+  drainUploads(budgetMs, Math.round(UPLOAD_MAX_PER_FRAME * budgetMs / UPLOAD_BUDGET_MS));
+}
+
 function processUploads() {
   if (!uploadRenderer || isExternalGameActive()) { isUploading = false; return; }
   if (pendingUploads() === 0) {
@@ -219,13 +237,9 @@ function processUploads() {
     return;
   }
   isUploading = true;
+  if (frameDriven) { requestAnimationFrame(processUploads); return; }
 
-  const deadline = performance.now() + (uploadTurbo ? 1000 : UPLOAD_BUDGET_MS);
-  const maxSteps = uploadTurbo ? Infinity : UPLOAD_MAX_PER_FRAME;
-  const count = drainUploadSteps(priorityUploadQueue, () => performance.now(), deadline, maxSteps);
-  if (priorityUploadQueue.length === 0) {
-    drainUploadSteps(textureUploadQueue, () => performance.now(), deadline, maxSteps - count);
-  }
+  drainUploads(uploadTurbo ? 1000 : UPLOAD_BUDGET_MS, uploadTurbo ? Infinity : UPLOAD_MAX_PER_FRAME);
 
   // Both lanes, not just the bulk one: the loop above drains PRIORITY first,
   // so a frame that hits the per-frame cap on priority tasks alone (fresh

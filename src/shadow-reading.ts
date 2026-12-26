@@ -12,7 +12,7 @@
 // sunlight at the windows (indoor-sun.ts). Only the map is gone.
 //
 // Knowing the chip is a head start, not the rule: a phone that loses its graphics
-// (context-loss.ts) while reading maps stops as well.
+// (context-loss.ts) or crawls (phone-frames.ts) while reading maps stops as well.
 
 import type { Scene, SpotLight } from 'three';
 
