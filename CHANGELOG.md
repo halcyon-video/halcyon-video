@@ -5,6 +5,151 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.31.0] — 2026-12-26
+
+### CHANGELOG
+- V0.30.5
+
+### Lost graphics
+- A store that a rebuild retired is let go in its new place too
+
+### General
+- Prepare 0.31.0 release
+- Draw the marquee bulbs as plain beads on a phone
+- Help a phone whose frames crawl, and hand it covers when it is free
+- Never read a shadow map on phones whose driver cannot take it
+- Put the scene's own walk back instead of deleting the stand-in (issue #373)
+- Try the best place for a promotion stand first (issue #373)
+- Leave shelves that never move where they are (issue #373)
+- Draw both sides of a shelf's retail boxes together (issue #373)
+- Rank the films once for all promotion stands (issue #373)
+- Ask for three catalog pages at a time (issue #373)
+- Keep the line breaks of a plot in the 2.5D store
+- Let the viewer go at once when the server will not give out a stream
+- Fetch ahead only the covers that stand by the door (issue #373)
+- Keep a thousand decoded covers in the browser, not every one (issue #373)
+- Keep the subtitle button when a subtitle is picked during a film
+- Ask once which shelves can be reached from the door (issue #373)
+- Gather the room's lamps once while its materials are prepared (issue #373)
+- Bring the store back when its graphics died behind a film played outside it
+- Leave the "not answering" notice behind with the store it was for
+- Say on the TV that the typed address cannot be used
+- Tell on the TV when something other than the store answers
+- Let the TV app say what it waits for, and find the store again
+- Give the desktop app the browser's time for a whole game library
+- Say in the desktop app why a server gave no answer
+- Start an emulator whose path contains a space
+- Keep the desktop window alive while a server answers
+- Name a mistyped service address when the server starts
+- Pair the Steam companion with a store opened at [::1]
+- Accept an IPv6 address without brackets in the TV app
+- Stop the relay when only the server is told to stop
+- Install changed dependencies from the Windows starter
+- Open the store without the ceiling TVs' film after a graphics crash
+- Say so when a graphics crash holds the 3D store back, and open it by itself
+- Prepare the entrance's programs without pausing for input (issue #436)
+- Ask for the first room in order, and while the visitor reads (issue #436)
+- Fetch the ceiling television and balloon through their twins (issue #436)
+- Show the whole store name over the 2D store's door on a phone
+- Send the first room in fewer bytes with the same pixels (issue #436)
+- Hand a film to the desktop player only as a film
+- Keep a server's login with that server in the desktop app
+- Load the streaming catalog beside the page, not inside it (issue #436)
+- List what crosses the network before a phone visitor can walk (issue #436)
+- Keep more of the owner's private files inside the development server
+- Make the installed services start, restart and back off as promised
+- Tell a refused Remote Play device what to do
+- Keep the Remote Play login private and whole on disk
+- Keep logins and forged lines out of the server's log
+- Accept an allowed host written as an address
+- Let the kiosk launcher start from a fresh clone, and end when it cannot
+- Stop the server together with the script that started it
+- Report the entry's long tasks beside its counts (issue #436)
+- Copy a shopper's pose without waiting for the drawing (issue #436)
+- Paint signs once when their face is here, and the nook's carpet late (issue #436)
+- Leave the outdoors out of a view that ends on the back wall (issue #436)
+- Print the returned cases when they are drawn (issue #436)
+- Upload the pose of a shopper that shows, not the whole sheet (issue #436)
+- Paint a stand-in surface only if it is going to be drawn (issue #436)
+- Upload an end panel as one colour and the plinth's print once (issue #436)
+- Count texture bytes and main-thread time of the entry by name (issue #436)
+- Draw the 1990 wall stripe with the wall's own shader program (issue #436)
+- Place the floor displays without measuring the whole room (issue #436)
+- Stop preparing and drawing what a visitor cannot see (issue #436)
+- Give solid shadow casters one depth program, whatever they wear (issue #436)
+- Tint the clerk's sheet off the main thread (issue #436)
+- Bake a phone's stand-in room light only if it will be drawn (issue #436)
+- A release carries its picture when that picture is a JPG too
+- Four small faults a patrol found in August, mended in today's store
+- Close a critical hole in the web server the store runs on
+- Ask twice before telling a visitor the 3D store can't open
+- Accept any letters in the game library's sign-in
+- Wait for a slow catalog page as long as its request may take
+- Run one catalog sync at a time at boot
+- Take back the late lighting bake and the clerk's worker: gain within the noise (issue #436)
+- Give films without a genre a row in the 2.5D store
+- Show film data as text in the 2.5D store
+- Keep waiting for a Plex sign-in when one request gets lost
+- Let people leave the Plex code screen
+- Go on with the Plex servers that did connect
+- Say which library is missing from the store
+- Build one store at a time
+- Change the shoppers with the time of day after a film
+- Change the floor displays at the store's own midnight
+- Give the store back after a game rented at the counter
+- Stop the server's transcode when a film is left early
+- Stop counting a Remote Play viewer who vanished
+- Let a store with its own cover wrap host private stores
+- Stock a private Remote Play store from every server
+- Tint the clerk's sheet in a worker (issue #436)
+- Bake a phone's stand-in room lighting only if it will be seen (issue #436)
+- Share the storefront's shader programs with the rest of the store (issue #436)
+- Keep image work off the visitor's wait for the store (issue #436)
+- Paint the clerk's stand-in one pose at a time (issue #436)
+- Compile the plain spotlights as one loop instead of fourteen copies (Closes [#436](https://github.com/halcyon-video/halcyon-video/issues/436), [#439](https://github.com/halcyon-video/halcyon-video/issues/439))
+- List every episode of a long series
+- Stream the version that was picked on Plex
+- A screen reader hears the case, its back and the service on offer
+- A shared link carries its picture
+- A browser without WebGL is told so in plain words
+- A phone that drops the graphics brings you back to where you stood
+- A pinch or a long press no longer zooms the page out from under the store
+- Tapping a movie always gets an answer, and the first line says how to walk
+- The service list is big enough to read and to hit
+- Reading the back of a case no longer sends you on a tour
+- A store that fails to download says so and offers another try
+- The phone's Back button steps out of what you are in, not out of the store
+- One command now walks a stranger's whole visit and reports each step
+- Release the clerk however the customer leaves the counter
+- Renew the reflections when the time of day changes
+- Give each stand-in store of the Apple TV tests its own address (Closes [#433](https://github.com/halcyon-video/halcyon-video/issues/433))
+- Load text subtitles from the media server at all
+- Let a rebuilt store's old scene leave memory
+- Say what the Apple TV client's first compile settled, and what it did not
+- Reconnect a remote viewer at once when its network changes
+- Keep one Apple TV session's news out of the next one
+- Give the store back when a film cannot start, and say why
+- Give the graphics context back when a store is rebuilt
+- Pick a film up again where it was stopped this evening
+- Show the subtitles a viewer picks in the player, and remember when they are off
+- Resume a film where it was left, and never report the start while it loads
+- Let a frozen film recover or let the viewer out, instead of spinning forever
+- Ask again for a library page that got lost instead of losing the library
+- Give up on a server that goes silent halfway through an answer
+- Make an address or password edited in Settings reach the server list
+- Bound the cover art kept in memory while browsing
+- Let the clerk finish the walk a conversation interrupted
+- Keep the ceiling TVs off while the store has paused them
+- Keep an uploaded cover wrap on this machine across reloads
+- Open the back-room door on time after the computer has slept
+- Let the tape limit follow the calendar in a store left open for days
+- Play the film that was carried, not its namesake on another server
+- Compile the Apple TV client on a cloud Mac, against an SDK that has tvOS
+- Remove the tape-cleaner sidekick rack that stood in the exit gate
+- Light the storefront exterior from the sky and lot lamps, not the store interior
+- Add live-site phone entry scorecard and load profiler
+- Send shoppers to a nearby section when their favorite is taken
+
 ## [v0.30.5] — 2026-12-13
 
 ### CHANGELOG
