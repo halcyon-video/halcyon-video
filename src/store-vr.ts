@@ -1,5 +1,5 @@
-// WebXR VR walk mode (issue #79, v1) — everything VR lives here; three-scene.ts
-// only calls setupVRAffordance() once from initThree(). Feature-detects
+// WebXR VR walk mode (issue #79, v1) — everything VR lives here; main.ts only
+// calls setupVRAffordance() once the store is open. Feature-detects
 // navigator.xr and, if immersive-vr is supported, unhides the standalone
 // "Enter VR" button (the vr-entry-overlay in index.html — outside the walk
 // HUD, because a headset browser has no F key to reach walk mode, so the
@@ -37,12 +37,17 @@
 //                          same call main.ts's onBack makes for the keyboard/
 //                          gamepad Back binding while isWalkAroundMode.
 //   Left thumbstick      -> locomotion, through constrainWalkPosition() (the
-//                          same clamp WASD/gamepad movement uses).
+//                          same clamp WASD/gamepad movement uses), the way you
+//                          faced when you pushed it.
 //   Right thumbstick X   -> snap-turn, 45 degrees, comfort default.
 //   Unused in v1: A/B/X/Y, thumbstick clicks, right-stick Y. There's no VR
 //   browse-cursor state yet (walk mode is the only VR surface), so the
 //   issue's "arrows for browse cursor where sensible" has nothing to bind to
 //   until a VR browse mode exists.
+//
+// Feet and metres: the store is built in feet, a headset measures in metres.
+// placeEyes() and the rig turn one into the other, for the eyes and for the
+// hands. Without that a visitor of 1.7 m stood 1.7 feet tall.
 //
 // Render path: VR always renders at the low tier, structurally — every VR
 // frame calls renderer.render(scene, camera) directly instead of going
@@ -54,10 +59,18 @@
 import * as THREE from 'three';
 import type { StoreScene } from './three-scene';
 import { resolveWalkRaycastHit, walkTakeSlot } from './store-walk';
+import { tickShelfVisibility } from './shelf-visibility';
+import { markUserActivity } from './user-activity';
+import { fileDecodedCovers } from './poster-textures';
+import { PhoneFrames } from './phone-frames';
+import { VRLoading } from './vr-loading';
+import { compileProgramsInStages } from './program-warmup';
+import { TRUE_SIZE } from './carried-tapes';
 import { _checkoutStand } from './scene-shared';
 
 const VR_RENDER_SCALE_KEY = 'bb_vr_render_scale';
 
+const FEET_PER_METRE = 1 / 0.3048;
 const VR_WALK_SPEED = 8.0;             // ft/s — matches the flat walk loop's WALK_SPEED
 const VR_DEADZONE = 0.15;              // matches the flat loop's gamepad stick deadzone
 const VR_SNAP_TURN_RAD = Math.PI / 4;  // 45 degrees, comfort default
@@ -65,16 +78,27 @@ const VR_SNAP_ENGAGE = 0.7;            // stick deflection that fires a snap-tur
 const VR_SNAP_RESET = 0.3;             // must fall back below this before it can fire again
 const VR_EYE_HEIGHT_FT = 5.5;          // matches the flat walk mode's forced eye height
 const VR_PITCH_PAD = 0.05;             // matches the flat loop's pitch clamp pole padding
-// issue #97: how close (ft, horizontal only) the rig must be to
+// issue #97: how close (ft, horizontal only) the visitor must be to
 // StoreScene.checkoutStand() — the same spot the flat "C" checkout glides
 // the camera to — before an empty trigger pull (raycast hit nothing) counts
 // as a checkout confirm instead of just... nothing. Generous on purpose:
 // there's no visual "you're at the counter" affordance in VR yet, so a tight
 // radius would just read as a dead button.
 const VR_CHECKOUT_RANGE_FT = 6.0;
+/** Preparing the store that says nothing for this long has stopped; open it as it is. */
+const VR_PREPARE_SILENCE_MS = 10_000;
 
 interface VRState {
+  // The visitor's own room, laid over the store: where the middle of its floor
+  // lies, which way it is turned, and metres made feet. Carries the hands;
+  // placeEyes() puts the eyes in it.
   rig: THREE.Group;
+  // Where the next frame has to stand the visitor, wherever in their room they are.
+  stand: { x: number; z: number; yaw: number } | null;
+  heading: number;     // the way the feet go while the stick is held
+  walking: boolean;
+  covers: PhoneFrames; // a headset is a phone in a visor: covers reach its chip the same careful way
+  loading: VRLoading | null; // what the visitor sees until the store's programs are ready
   raycaster: THREE.Raycaster;
   session: XRSession | null;
   pending: boolean;    // requestSession() in flight — guards a double-click racing the promise
@@ -97,7 +121,12 @@ const _vrFwd = new THREE.Vector3();
 const _vrRight = new THREE.Vector3();
 const _vrMove = new THREE.Vector3();
 const _vrEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _vrHere = new THREE.Matrix4();
+const _vrUp = new THREE.Vector3(0, 1, 0);
 const _tmpMatrix = new THREE.Matrix4();
+
+/** Which way a pose faces, also while it looks straight up or down. */
+const yawOf = ({ elements: e }: THREE.Matrix4) => Math.atan2(-e[2], e[0]);
 
 function readRenderScale(): number {
   const raw = localStorage.getItem(VR_RENDER_SCALE_KEY);
@@ -116,8 +145,13 @@ function getOrCreateState(scene: StoreScene): VRState {
   if (existing) return existing;
 
   const rig = new THREE.Group();
+  rig.scale.setScalar(FEET_PER_METRE);
   scene.scene.add(rig);
-  const state: VRState = { rig, raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null };
+  scene.renderer.xr.cameraAutoUpdate = false; // placeEyes() does it
+  const state: VRState = {
+    rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), loading: null,
+    raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null,
+  };
   vrStates.set(scene, state);
 
   // Both controllers get the SAME two bindings — handedness only matters for
@@ -139,10 +173,11 @@ function getOrCreateState(scene: StoreScene): VRState {
 
 const disposedScenes = new WeakSet<StoreScene>();
 
-// Called once from StoreScene.initThree(). Feature-detects navigator.xr +
-// immersive-vr support and, if present, unhides the standalone Enter VR
-// button (vr-entry-overlay, index.html) — no-ops cleanly on Tauri desktop or
-// any non-XR browser, where navigator.xr is undefined.
+// Called when the store goes on screen, not while it is built: the button lies
+// above the loading screen, and led into a half-stocked room. Feature-detects
+// navigator.xr + immersive-vr support and, if present, unhides the standalone
+// Enter VR button (vr-entry-overlay, index.html) — no-ops cleanly on Tauri
+// desktop or any non-XR browser, where navigator.xr is undefined.
 export function setupVRAffordance(scene: StoreScene): void {
   const btn = document.getElementById('walk-vr-enter') as HTMLButtonElement | null;
   if (!btn || !navigator.xr) return;
@@ -192,44 +227,36 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   scene.renderer.xr.enabled = true;
   scene.renderer.xr.setFramebufferScaleFactor(readRenderScale());
 
+  // Not every runtime grants local-floor; 'local' is the universal fallback
+  // (WebXR's only other mandatory-support space besides 'viewer'). That one
+  // knows where the head was at the start, not where the floor is.
+  const floor = await session.requestReferenceSpace('local-floor').then(() => true, () => false);
   try {
-    scene.renderer.xr.setReferenceSpaceType('local-floor');
+    scene.renderer.xr.setReferenceSpaceType(floor ? 'local-floor' : 'local');
     await scene.renderer.xr.setSession(session);
   } catch {
-    // Not every runtime grants local-floor; 'local' is the universal
-    // fallback (WebXR's only other mandatory-support space besides
-    // 'viewer'). The rig still starts at floor level either way — v1 has no
-    // seated/recentre handling, so a 'local' session's floor is wherever
-    // tracking booted.
-    try {
-      scene.renderer.xr.setReferenceSpaceType('local');
-      await scene.renderer.xr.setSession(session);
-    } catch {
-      state.pending = false;
-      setVRButtonEnabled(true);
-      scene.renderer.xr.enabled = false;
-      if (walkedForVR && scene.isWalkAroundMode) scene.toggleWalkAround();
-      scene.onConsoleLog('[System] VR session failed to start.', 'system');
-      await session.end().catch(() => { /* already dead — nothing to clean up */ });
-      return;
-    }
+    state.pending = false;
+    setVRButtonEnabled(true);
+    scene.renderer.xr.enabled = false;
+    if (walkedForVR && scene.isWalkAroundMode) scene.toggleWalkAround();
+    scene.onConsoleLog('[System] VR session failed to start.', 'system');
+    await session.end().catch(() => { /* already dead — nothing to clean up */ });
+    return;
   }
 
   state.pending = false;
   state.session = session;
   state.snapReady = true;
+  state.walking = false;
   state.lastTime = performance.now();
 
-  // Seed the rig at exactly the pose the flat loop was tracking, so entering
-  // VR never teleports the player. The camera becomes a rig-relative head:
-  // WebXRManager composes the tracked head pose on top of camera.parent's
-  // matrixWorld (see updateCamera() in three's WebXRManager.js) — that's why
-  // this must be a parent, not a second position write on the camera itself.
-  state.rig.position.set(scene.camera.position.x, 0, scene.camera.position.z);
-  state.rig.rotation.set(0, scene.yaw, 0);
-  scene.camera.position.set(0, 0, 0);
-  scene.camera.rotation.set(0, 0, 0);
-  state.rig.add(scene.camera);
+  // Entering VR never teleports the player: the first frame stands them where
+  // the flat view stood, facing the same way. So does the headset's own
+  // recentre, which moves the middle of their room under them.
+  state.rig.position.y = floor ? 0 : VR_EYE_HEIGHT_FT;
+  const stay = () => { state.stand = { x: scene.camera.position.x, z: scene.camera.position.z, yaw: scene.yaw }; };
+  stay();
+  scene.renderer.xr.getReferenceSpace()?.addEventListener('reset', stay);
 
   // three-scene.ts's animate() is the flat render-on-demand loop (its own
   // manual requestAnimationFrame chain); an XR session needs continuous
@@ -238,8 +265,45 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   // used for playback and the screensaver) is the exact pause/resume seam
   // this needs — reused as-is, not forked.
   scene.pauseRendering();
+  void prepareStore(scene, state);
   scene.renderer.setAnimationLoop((time, frame) => onXRFrame(scene, state, time, frame));
   scene.onConsoleLog('[System] Entered VR.', 'system');
+}
+
+/**
+ * A headset's picture gets its tone and colours in each material instead of in
+ * the screen's effects chain, which makes another program of every material.
+ * The first picture used to build them all in one go: some twenty seconds in
+ * the dark. Here they are built a few at a time behind the loading meter.
+ */
+async function prepareStore(scene: StoreScene, state: VRState): Promise<void> {
+  const loading = state.loading = new VRLoading();
+  const stop = new AbortController(), closed = scene.programWarmupController.signal;
+  let silence = 0;
+  const heard = (fraction = 0) => {
+    clearTimeout(silence);
+    if (state.loading !== loading || closed.aborted) { stop.abort(); return; }
+    loading.show(fraction);
+    silence = window.setTimeout(() => stop.abort(), VR_PREPARE_SILENCE_MS);
+  };
+  const room = new THREE.Group();
+  scene.scene.traverseVisible(object => { if ((object as THREE.Mesh).material) room.children.push(object); });
+  try {
+    heard();
+    await compileProgramsInStages(scene.renderer, scene.scene, scene.camera, null, stop.signal, room, heard,
+      { flatRoots: true, behindScreen: true });
+  } catch (error) {
+    if (!stop.signal.aborted) console.warn('[vr] Preparing the store failed:', error); // the first picture builds the rest
+  } finally {
+    clearTimeout(silence);
+    room.children = [];
+    if (state.loading === loading) stopLoading(state);
+  }
+}
+
+function stopLoading(state: VRState): void {
+  state.loading?.dispose();
+  state.loading = null;
 }
 
 function requestExitVR(scene: StoreScene): void {
@@ -248,13 +312,13 @@ function requestExitVR(scene: StoreScene): void {
   void state.session.end().catch(() => { /* already ending — cleanupAfterSession handles the rest */ });
 }
 
-// Horizontal-only distance from the rig to the flat mode's checkout stand
+// Horizontal-only distance from the visitor to the flat mode's checkout stand
 // spot (see store-checkout.ts's checkoutStand) — eye height doesn't matter
 // for "are you standing at the counter".
-function nearCheckoutCounter(scene: StoreScene, state: VRState): boolean {
+function nearCheckoutCounter(scene: StoreScene): boolean {
   const stand = scene.checkoutStand(_checkoutStand);
-  const dx = state.rig.position.x - stand.x;
-  const dz = state.rig.position.z - stand.z;
+  const dx = scene.camera.position.x - stand.x;
+  const dz = scene.camera.position.z - stand.z;
   return dx * dx + dz * dz <= VR_CHECKOUT_RANGE_FT * VR_CHECKOUT_RANGE_FT;
 }
 
@@ -281,12 +345,12 @@ function confirmCheckoutInVR(scene: StoreScene, state: VRState): void {
 }
 
 function onSelectStart(scene: StoreScene, state: VRState, controller: THREE.Object3D): void {
-  if (!state.session) return;
+  if (!state.session || state.loading) return;
   _tmpMatrix.identity().extractRotation(controller.matrixWorld);
   state.raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
   state.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_tmpMatrix);
   const hit = resolveWalkRaycastHit(scene, state.raycaster.intersectObjects(scene.scene.children, true), walkTakeSlot);
-  if (!hit && nearCheckoutCounter(scene, state)) {
+  if (!hit && nearCheckoutCounter(scene)) {
     confirmCheckoutInVR(scene, state);
     return;
   }
@@ -303,15 +367,64 @@ function onSqueezeStart(scene: StoreScene, state: VRState): void {
   requestExitVR(scene);
 }
 
-function onXRFrame(scene: StoreScene, state: VRState, time: number, frame: XRFrame): void {
-  if (!state.session) return;
-  if (!scene.isWalkAroundMode) { requestExitVR(scene); return; }
+/** Lay the visitor's room over the store so that the eye it reports ends up here, facing that way. */
+function standAt({ rig }: Pick<VRState, 'rig'>, eye: THREE.Matrix4, x: number, z: number, yaw: number): void {
+  const e = eye.elements;
+  rig.rotation.y = yaw - yawOf(eye);
+  const c = Math.cos(rig.rotation.y) * FEET_PER_METRE, s = Math.sin(rig.rotation.y) * FEET_PER_METRE;
+  rig.position.x = x - (e[12] * c + e[14] * s);
+  rig.position.z = z - (e[14] * c - e[12] * s);
+}
 
+/**
+ * Put both eyes in the store, in feet, from the poses the headset reported.
+ *
+ * Three can do this through a parent of the camera. But the eyes themselves
+ * have no parent, so whatever asks one for its place while a frame is drawn
+ * (getWorldPosition and its like) moved it back to the middle of the store.
+ * And a parent that turns metres into feet shrinks the space every light's
+ * falloff is worked out in. So an eye's own matrix is its place in the store,
+ * and scene.camera reads the same as it does on a screen.
+ */
+export function placeEyes({ renderer, camera }: Pick<StoreScene, 'renderer' | 'camera'>, { rig }: Pick<VRState, 'rig'>): void {
+  const head = renderer.xr.getCamera();
+  rig.updateMatrixWorld();
+  for (const eye of head.cameras) {
+    eye.matrix.premultiply(rig.matrixWorld).decompose(eye.position, eye.quaternion, eye.scale);
+    eye.scale.set(1, 1, 1);
+    eye.updateMatrix();
+    // The one length in a projection: where its near plane lies.
+    eye.projectionMatrix.elements[14] *= FEET_PER_METRE;
+    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
+  }
+  head.matrix.copy(head.cameras[0].matrix);
+  renderer.xr.updateCamera(camera);
+  // Three shows layer 1 to the left eye alone and layer 2 to the right. In the
+  // store layer 1 holds the signs a mirror leaves out, and both eyes read those.
+  for (const eye of head.cameras) eye.layers.mask = camera.layers.mask;
+}
+
+function onXRFrame(scene: StoreScene, state: VRState, time: number, frame?: XRFrame): void {
+  if (!state.session || !frame) return; // three also calls from the page's own clock, where that still runs
+  if (!scene.isWalkAroundMode) { requestExitVR(scene); return; }
+  // Tracking lost: three still holds the last eyes, and those have been placed already.
+  const space = scene.renderer.xr.getReferenceSpace();
+  if (!space || !frame.getViewerPose(space)) return;
+  markUserActivity(); // nobody is away from a store they are wearing
+
+  const eye = scene.renderer.xr.getCamera().cameras[0].matrix;
+  if (state.stand) {
+    standAt(state, eye, state.stand.x, state.stand.z, state.stand.yaw);
+    state.stand = null;
+  }
+  state.rig.updateMatrixWorld();
+  const { elements: here } = _vrHere.multiplyMatrices(state.rig.matrixWorld, eye);
+  const x = here[12], z = here[14], facing = yawOf(_vrHere);
   const dt = Math.min(0.1, (time - state.lastTime) / 1000);
   state.lastTime = time;
 
   let moveX = 0, moveY = 0, turnX = 0;
-  for (const src of frame.session.inputSources) {
+  if (!state.loading) for (const src of frame.session.inputSources) {
     const gp = src.gamepad;
     if (!gp || gp.axes.length < 2) continue;
     // 'xr-standard' gamepad mapping: axes[2]/[3] are the thumbstick on any
@@ -333,7 +446,9 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame: XRFra
   // continuously instead of stepping once.
   if (Math.abs(turnX) > VR_SNAP_ENGAGE) {
     if (state.snapReady) {
-      state.rig.rotation.y -= Math.sign(turnX) * VR_SNAP_TURN_RAD;
+      const turn = -Math.sign(turnX) * VR_SNAP_TURN_RAD;
+      standAt(state, eye, x, z, facing + turn); // round the visitor, not round the middle of their room
+      state.heading += turn;
       state.snapReady = false;
     }
   } else if (Math.abs(turnX) < VR_SNAP_RESET) {
@@ -342,53 +457,61 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame: XRFra
 
   // Locomotion: constrainWalkPosition() is the exact clamp the flat WASD/
   // gamepad walk uses (store-walk.ts / three-scene.ts animate()) — reused,
-  // not forked. Direction follows the RIG's heading (the snap-turned
-  // facing), not the headset's momentary look direction, so glancing
-  // sideways mid-walk doesn't curve the path — the standard VR comfort
-  // convention.
-  if (moveX !== 0 || moveY !== 0) {
-    const forward = _vrFwd.set(0, 0, -1).applyQuaternion(state.rig.quaternion);
-    const right = _vrRight.set(1, 0, 0).applyQuaternion(state.rig.quaternion);
+  // not forked. You set off the way you face, and keep going that way until
+  // the stick is let go: a look at the shelves on either side must not steer
+  // you into them.
+  const walking = moveX !== 0 || moveY !== 0;
+  if (walking) {
+    if (!state.walking) state.heading = facing;
+    const forward = _vrFwd.set(0, 0, -1).applyAxisAngle(_vrUp, state.heading);
+    const right = _vrRight.set(1, 0, 0).applyAxisAngle(_vrUp, state.heading);
     const move = _vrMove.set(0, 0, 0).addScaledVector(right, moveX).addScaledVector(forward, -moveY);
     if (move.lengthSq() > 1) move.normalize();
     const stepDist = VR_WALK_SPEED * dt;
-    const oldX = state.rig.position.x;
-    const oldZ = state.rig.position.z;
     const constrained = scene.constrainWalkPosition(
-      oldX, oldZ,
-      oldX + move.x * stepDist, oldZ + move.z * stepDist,
+      x, z,
+      x + move.x * stepDist, z + move.z * stepDist,
       scene.getStoreWidth(),
       scene.backWallZ + 1.5,
     );
-    state.rig.position.x = constrained.x;
-    state.rig.position.z = constrained.z;
+    state.rig.position.x += constrained.x - x;
+    state.rig.position.z += constrained.z - z;
   }
+  state.walking = walking;
 
-  // A carried case's shelf->hand flight (store-walk.ts's walkTakeSlot, via
-  // CarriedTapes.take) only advances here — the flat animate() loop that
-  // normally drives it doesn't run while renderer.setAnimationLoop owns the
-  // frame (see enterVR). No walk-bob/glide-sway in v1 (0, 0, 0): the holder
-  // is a child of scene.camera already, so it rides the head correctly
-  // either way, just without the extra bob flourish the flat loop adds.
-  if (scene.carried) scene.carried.update(time, 0, 0, 0);
-
-  // renderer.render() detects renderer.xr.isPresenting itself and draws both
-  // eyes once scene.camera is carrying the XR pose (WebXRManager.updateCamera,
-  // called inside this render() call) — see the module header for why this
-  // deliberately bypasses three-scene.ts's EffectComposer chain.
-  scene.renderer.render(scene.scene, scene.camera);
-
+  placeEyes(scene, state);
   // Keep the flat walk state live for anything that reads it off-loop — e.g.
   // store-walk.ts's walkInspectSlot() snapshots currentCameraPos/yaw/pitch
   // into walkReturnPose the instant a case is picked up, so backing out of
   // the resulting flat inspect view resumes exactly where VR left off rather
-  // than wherever the player was standing when the headset went on. This
-  // must run AFTER render(): camera.quaternion only carries this frame's
-  // real head pose once WebXRManager has applied it during that call.
-  scene.currentCameraPos.set(state.rig.position.x, VR_EYE_HEIGHT_FT, state.rig.position.z);
-  scene.yaw = state.rig.rotation.y;
-  _vrEuler.setFromQuaternion(scene.camera.quaternion, 'YXZ');
-  scene.pitch = THREE.MathUtils.clamp(_vrEuler.x, -Math.PI / 2 + VR_PITCH_PAD, Math.PI / 2 - VR_PITCH_PAD);
+  // than wherever the player was standing when the headset went on.
+  scene.currentCameraPos.set(scene.camera.position.x, VR_EYE_HEIGHT_FT, scene.camera.position.z);
+  scene.yaw = yawOf(scene.camera.matrixWorld);
+  scene.pitch = THREE.MathUtils.clamp(_vrEuler.setFromQuaternion(scene.camera.quaternion, 'YXZ').x,
+    -Math.PI / 2 + VR_PITCH_PAD, Math.PI / 2 - VR_PITCH_PAD);
+
+  // What the flat animate() loop, asleep while renderer.setAnimationLoop owns
+  // the frame (see enterVR), otherwise does for the shelves: hand decoded
+  // covers to the chip, ask for those of the cases in view, place late stock.
+  const now = performance.now();
+  fileDecodedCovers(state.loading ? 8 : 2);
+  state.covers.begin(now);
+  tickShelfVisibility(scene, now);
+  scene.stockInHeadset(Math.max(1, dt * 60));
+
+  // A carried case's shelf->hand flight (store-walk.ts's walkTakeSlot, via
+  // CarriedTapes.take) only advances here, for the same reason. No walk-bob/
+  // glide-sway in v1 (0, 0, 0): the holder is a child of scene.camera
+  // already, so it rides the head correctly either way, just without the
+  // extra bob flourish the flat loop adds.
+  if (scene.carried) scene.carried.update(now, 0, 0, 0, TRUE_SIZE);
+
+  // renderer.render() detects renderer.xr.isPresenting itself and draws both
+  // eyes — see the module header for why this deliberately bypasses
+  // three-scene.ts's EffectComposer chain.
+  if (state.loading) state.loading.draw(scene.renderer, scene.camera);
+  else scene.renderer.render(scene.scene, scene.camera);
+  state.covers.drawn();
 }
 
 function cleanupAfterSession(scene: StoreScene, state: VRState): void {
@@ -397,20 +520,16 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
 
   scene.renderer.setAnimationLoop(null);
   scene.renderer.xr.enabled = false;
+  state.covers.rest();
+  stopLoading(state);
 
-  const x = state.rig.position.x;
-  const z = state.rig.position.z;
-  state.rig.remove(scene.camera);
-  // Tapes in hand hang on the camera, and the rig was its only place in the scene.
-  if (scene.carried) scene.scene.add(scene.camera);
-  scene.camera.position.set(x, VR_EYE_HEIGHT_FT, z);
+  scene.camera.position.y = VR_EYE_HEIGHT_FT;
   // WebXRManager overwrote fov/zoom from the eye projection for the
   // session's duration (see updateUserCamera in three's WebXRManager.js) —
   // restore initThree()'s PerspectiveCamera(60, ...) baseline.
   scene.camera.fov = 60;
   scene.camera.zoom = 1;
   scene.camera.rotation.order = 'YXZ';
-  scene.yaw = state.rig.rotation.y;
   scene.camera.rotation.set(scene.pitch, scene.yaw, 0);
   scene.camera.updateProjectionMatrix();
   scene.currentCameraPos.copy(scene.camera.position);
@@ -444,6 +563,8 @@ export function disposeVR(scene: StoreScene): void {
     if (state.session) {
       void state.session.end().catch(() => { /* already dead — nothing to clean up */ });
       state.session = null;
+      state.covers.rest();
+      stopLoading(state);
     }
     vrStates.delete(scene);
   }
@@ -456,7 +577,8 @@ export function disposeVR(scene: StoreScene): void {
     /* ignore renderer disposal errors */
   }
   const btn = document.getElementById('walk-vr-enter') as HTMLButtonElement | null;
-  if (btn && btn.onclick) {
+  if (btn) {
+    btn.hidden = true; // until the next store is open
     btn.onclick = null;
   }
   setVRButtonEnabled(true);
