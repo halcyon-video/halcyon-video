@@ -11,13 +11,14 @@ test('bare physical finishes preserve authored artwork, optical surfaces and bra
   const wrapped = new THREE.MeshPhysicalMaterial({ clearcoat: .35, clearcoatRoughnessMap: new THREE.Texture() });
   const light = new THREE.MeshStandardMaterial({ emissive: '#ffffff' });
   const hidden = new THREE.MeshStandardMaterial({ visible: false });
-  for (const material of [bare, printed, glass, wrapped, light, hidden]) scene.add(new THREE.Mesh(new THREE.BoxGeometry(), material));
+  const shopper = new THREE.MeshStandardMaterial({ alphaTest: .5 }); // its picture comes later
+  for (const material of [bare, printed, glass, wrapped, light, hidden, shopper]) scene.add(new THREE.Mesh(new THREE.BoxGeometry(), material));
   const colour = bare.color.clone(), original = printed.map;
   const dispose = installStoreSurfaceFinishes(scene);
   assert.ok(bare.bumpMap && bare.roughnessMap);
   assert.ok(bare.color.equals(colour));
   assert.equal(printed.map, original);
-  for (const m of [printed, glass, wrapped, light, hidden]) assert.equal(m.bumpMap, null);
+  for (const m of [printed, glass, wrapped, light, hidden, shopper]) assert.equal(m.bumpMap, null);
   assert.equal(needsSurfaceFinish(bare), false);
   dispose();
 });
