@@ -99,6 +99,7 @@ interface VRState {
   walking: boolean;
   covers: PhoneFrames; // a headset is a phone in a visor: covers reach its chip the same careful way
   loading: VRLoading | null; // what the visitor sees until the store's programs are ready
+  reflections: THREE.Object3D[]; // taken off the glass for the session
   raycaster: THREE.Raycaster;
   session: XRSession | null;
   pending: boolean;    // requestSession() in flight — guards a double-click racing the promise
@@ -149,7 +150,7 @@ function getOrCreateState(scene: StoreScene): VRState {
   scene.scene.add(rig);
   scene.renderer.xr.cameraAutoUpdate = false; // placeEyes() does it
   const state: VRState = {
-    rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), loading: null,
+    rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), loading: null, reflections: [],
     raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null,
   };
   vrStates.set(scene, state);
@@ -265,6 +266,11 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   // used for playback and the screensaver) is the exact pause/resume seam
   // this needs — reused as-is, not forked.
   scene.pauseRendering();
+  // A reflection is light added over the glass, which the screen's effects tone
+  // down with the rest. A headset's picture is toned while it is drawn, and at
+  // the door the sum was one white glare.
+  scene.scene.traverse(object => { if (object.userData.glassReflection && object.visible) state.reflections.push(object); });
+  for (const pane of state.reflections) pane.visible = false;
   void prepareStore(scene, state);
   scene.renderer.setAnimationLoop((time, frame) => onXRFrame(scene, state, time, frame));
   scene.onConsoleLog('[System] Entered VR.', 'system');
@@ -522,6 +528,7 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   scene.renderer.xr.enabled = false;
   state.covers.rest();
   stopLoading(state);
+  for (const pane of state.reflections.splice(0)) pane.visible = true;
 
   scene.camera.position.y = VR_EYE_HEIGHT_FT;
   // WebXRManager overwrote fov/zoom from the eye projection for the

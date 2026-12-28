@@ -212,6 +212,7 @@ export function addGlassReflectionPane(
   // Shadowing reduces added light; it cannot subtract the transmitted view.
   pane.castShadow = false;
   pane.receiveShadow = true;
+  pane.userData.glassReflection = true; // left out in a headset (store-vr.ts)
   parent.add(pane);
   return pane;
 }
