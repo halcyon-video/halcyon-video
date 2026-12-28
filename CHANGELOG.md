@@ -5,6 +5,21 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.31.1] — 2026-12-27
+
+### CHANGELOG
+- V0.31.0
+
+### Prepare 0.31.1 release
+- The desktop app's lock file
+
+### General
+- Prepare 0.31.1 release
+- Take the light reflections off the entrance glass in a headset
+- Keep the shop from going black where a shopper stands, on Nvidia's OpenGL
+- Give a headset visitor their true height, and a store that is open and stocked
+- Leave a headset's eye where it is when a figure is drawn
+
 ## [v0.31.0] — 2026-12-26
 
 ### CHANGELOG
