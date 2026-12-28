@@ -4,8 +4,13 @@
 let toastEl: HTMLDivElement | null = null;
 let toastTimer: number | null = null;
 
+/** A visitor wearing a headset cannot see the page: their store hangs the same words up inside it. */
+let echo: ((text: string, ms: number, speaker: string) => void) | null = null;
+export function echoClerkToasts(to: typeof echo): void { echo = to; }
+
 export function showClerkToast(text: string, ms = 3200, speaker = 'CLERK'): void {
   if (typeof document === 'undefined') return;
+  echo?.(text, ms, speaker);
   if (!toastEl) {
     toastEl = document.createElement('div');
     // 10-ft type floor (review §4.4): ≥20px in the design mono.

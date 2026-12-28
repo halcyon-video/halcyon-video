@@ -3,6 +3,7 @@ import { quickPlayback, rememberPlaybackPosition, restorePlaybackPosition } from
 import * as THREE from 'three';
 import type { Movie } from './jellyfin.ts';
 import type { StoreScene } from './three-scene.ts';
+import type { CarryPose } from './carried-tapes.ts';
 import { resolveStreamingCheckoutUrl } from './streaming-catalog.ts';
 import { retailAudio } from './audio.ts';
 import { showClerkToast } from './clerk-toast.ts';
@@ -161,7 +162,8 @@ export function stepStreamingServiceChoice(scene: StoreScene, dir: number): bool
   return true;
 }
 
-export function confirmStreamingServiceChoice(scene: StoreScene): boolean {
+/** The chosen service goes on the title and the title into the visitor's hands. False when those are full. */
+export function carryChosenService(scene: StoreScene, slotKey: string | null, from: CarryPose | null = null): boolean {
   const state = activeChoices.get(scene);
   if (!state) return false;
 
@@ -171,7 +173,7 @@ export function confirmStreamingServiceChoice(scene: StoreScene): boolean {
   // Pickup can fail when a local tape already fills the hand. Keep the
   // printed choice live and leave the title's provider untouched on refusal.
   scene.setCarryMode(true);
-  const verdict = scene.ensureCarried().take(movie, scene.getActiveSlotKey(), null, performance.now());
+  const verdict = scene.ensureCarried().take(movie, slotKey, from, performance.now());
   if (verdict !== 'ok') {
     const message = verdict === 'full'
       ? 'Your hands are full — check out or return a carried title before taking this one.'
@@ -193,14 +195,20 @@ export function confirmStreamingServiceChoice(scene: StoreScene): boolean {
   movieChoices.delete(movie.id);
   serviceRowRegions.delete(movie.id);
 
-  // Take tape into carried stack and fly to front counter
   rememberPlaybackPosition(scene);
   checkoutMovies.set(scene, movie);
+  return true;
+}
+
+/** Take the title and fly to the front counter with it. */
+export function confirmStreamingServiceChoice(scene: StoreScene): boolean {
+  if (!carryChosenService(scene, scene.getActiveSlotKey())) return false;
+  const movie = checkoutMovies.get(scene)!;
   if (quickPlayback() && !scene.reelMode) return completeStreamingCheckout(scene);
 
   try { retailAudio.playBoxPickup(); } catch {}
   scene.enterCheckout();
-  scene.onConsoleLog(`[System] Taking "${movie.title}" to the counter for checkout on ${chosen.name}.`, 'system');
+  scene.onConsoleLog(`[System] Taking "${movie.title}" to the counter for checkout on ${movie.streamingServiceName}.`, 'system');
   scene.requestRender();
   return true;
 }

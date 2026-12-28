@@ -2591,7 +2591,10 @@ async function buildStoreScene(preservePosterCache: boolean) {
         if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'Your streaming service', movie.streamingUrl);
         scene.returnToEntrance();
       } else {
-        void launchVideoPlayback(movie);
+        // The episode picked on the back of a boxset, by a visitor wearing a headset.
+        const kept = scene.keptEpisode?.seriesId === movie.id ? scene.keptEpisode.episode : null;
+        scene.keptEpisode = null;
+        void launchVideoPlayback(movie, kept?.id, kept?.path || undefined);
       }
     };
 

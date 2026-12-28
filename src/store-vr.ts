@@ -10,12 +10,12 @@
 //
 // Design invariant (issue #97 tightened this from issue #79's original): a
 // VR session never outlives walk-around mode, AND picking up a case never
-// ends it either — trigger-selecting a shelf case routes to
-// store-walk.ts's walkTakeSlot() (carry it, stay in walk mode) instead of
-// walkInspectSlot() (flat inspect view, which still ends the session exactly
-// as before for every OTHER walk-mode exit). Playback can only start by
-// physically walking the case to the checkout counter and confirming there
-// — see onSelectStart's near-counter fallback and confirmCheckoutInVR() —
+// ends it either — the trigger takes a shelf case into the visitor's hand
+// (vr-hands.ts: read it, then keep it or put it back, all in walk mode)
+// instead of walkInspectSlot() (flat inspect view, which still ends the
+// session exactly as before for every OTHER walk-mode exit). Playback can
+// only start by physically walking a kept case to the checkout counter and
+// confirming there — see onSelectStart's near-counter fallback and confirmCheckoutInVR() —
 // so "end the session before starting playback" now falls out of two
 // checks instead of one: the walk-mode check in onXRFrame (unchanged), plus
 // confirmCheckoutInVR() ending the session itself as the one deliberate
@@ -27,23 +27,20 @@
 // CONTROLLER MAPPING (either hand — handedness only matters for the sticks):
 //   Trigger (select)    -> OK: raycasts from that controller and resolves it
 //                          through resolveWalkRaycastHit(), the exact same
-//                          tail the mouse-look reticle's click uses (a case
-//                          hit takes it into the carried stack via
-//                          walkTakeSlot instead of inspecting it). If the ray
-//                          hits nothing AND the player is standing near the
-//                          checkout counter, the same trigger instead
-//                          confirms checkout — see confirmCheckoutInVR().
-//   Grip (squeeze)       -> Back: toggleWalkAround() + end the session — the
-//                          same call main.ts's onBack makes for the keyboard/
-//                          gamepad Back binding while isWalkAroundMode.
+//                          tail the mouse-look reticle's click uses, but a
+//                          case goes to the hand. If the ray hits nothing AND
+//                          the player is standing near the checkout counter,
+//                          the same trigger instead confirms checkout — see
+//                          confirmCheckoutInVR().
+//   Grip, A/B/X/Y and
+//   right thumbstick Y  -> what is done with a case: vr-hands.ts. B or Y with
+//                          empty hands is Back: toggleWalkAround() + end the
+//                          session, the same call main.ts's onBack makes for the
+//                          keyboard/gamepad Back binding while isWalkAroundMode.
 //   Left thumbstick      -> locomotion, through constrainWalkPosition() (the
 //                          same clamp WASD/gamepad movement uses), the way you
 //                          faced when you pushed it.
 //   Right thumbstick X   -> snap-turn, 45 degrees, comfort default.
-//   Unused in v1: A/B/X/Y, thumbstick clicks, right-stick Y. There's no VR
-//   browse-cursor state yet (walk mode is the only VR surface), so the
-//   issue's "arrows for browse cursor where sensible" has nothing to bind to
-//   until a VR browse mode exists.
 //
 // Feet and metres: the store is built in feet, a headset measures in metres.
 // placeEyes() and the rig turn one into the other, for the eyes and for the
@@ -58,14 +55,16 @@
 // backed by localStorage bb_vr_render_scale (default 1.0).
 import * as THREE from 'three';
 import type { StoreScene } from './three-scene';
-import { resolveWalkRaycastHit, walkTakeSlot } from './store-walk';
+import type { Movie } from './jellyfin';
+import { resolveWalkRaycastHit } from './store-walk';
 import { tickShelfVisibility } from './shelf-visibility';
 import { markUserActivity } from './user-activity';
 import { fileDecodedCovers } from './poster-textures';
 import { PhoneFrames } from './phone-frames';
 import { VRLoading } from './vr-loading';
 import { compileProgramsInStages } from './program-warmup';
-import { TRUE_SIZE } from './carried-tapes';
+import { heldCaseProbes } from './store-program-warmup';
+import { VRHands } from './vr-hands';
 import { _checkoutStand } from './scene-shared';
 
 const VR_RENDER_SCALE_KEY = 'bb_vr_render_scale';
@@ -81,10 +80,10 @@ const VR_PITCH_PAD = 0.05;             // matches the flat loop's pitch clamp po
 // issue #97: how close (ft, horizontal only) the visitor must be to
 // StoreScene.checkoutStand() — the same spot the flat "C" checkout glides
 // the camera to — before an empty trigger pull (raycast hit nothing) counts
-// as a checkout confirm instead of just... nothing. Generous on purpose:
-// there's no visual "you're at the counter" affordance in VR yet, so a tight
-// radius would just read as a dead button.
+// as a checkout confirm instead of just... nothing. The hands say so from here on.
 const VR_CHECKOUT_RANGE_FT = 6.0;
+/** From where a visitor led to a shelf can read its covers and reach them. */
+const VR_BEFORE_SHELF_FT = 3.5;
 /** Preparing the store that says nothing for this long has stopped; open it as it is. */
 const VR_PREPARE_SILENCE_MS = 10_000;
 
@@ -98,12 +97,15 @@ interface VRState {
   heading: number;     // the way the feet go while the stick is held
   walking: boolean;
   covers: PhoneFrames; // a headset is a phone in a visor: covers reach its chip the same careful way
+  hands: VRHands;
+  probes: ReturnType<typeof heldCaseProbes>; // keeps the programs of a held case
   loading: VRLoading | null; // what the visitor sees until the store's programs are ready
   reflections: THREE.Object3D[]; // taken off the glass for the session
   raycaster: THREE.Raycaster;
   session: XRSession | null;
   pending: boolean;    // requestSession() in flight — guards a double-click racing the promise
   snapReady: boolean;
+  chooseReady: boolean; // the same for the stick's other axis
   lastTime: number;
   // One-shot hand-off run at the END of cleanupAfterSession (issue #97's
   // VR checkout confirm): stashed by confirmCheckoutInVR right before it
@@ -149,21 +151,15 @@ function getOrCreateState(scene: StoreScene): VRState {
   rig.scale.setScalar(FEET_PER_METRE);
   scene.scene.add(rig);
   scene.renderer.xr.cameraAutoUpdate = false; // placeEyes() does it
+  const controllers = [0, 1].map(i => scene.renderer.xr.getController(i));
+  rig.add(...controllers);
   const state: VRState = {
     rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), loading: null, reflections: [],
-    raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, lastTime: 0, onExited: null,
+    hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); }), probes: null,
+    raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, chooseReady: true, lastTime: 0, onExited: null,
   };
   vrStates.set(scene, state);
-
-  // Both controllers get the SAME two bindings — handedness only matters for
-  // the thumbstick reads in onXRFrame (those go straight to
-  // frame.session.inputSources[i].handedness, not through these groups).
-  for (let i = 0; i < 2; i++) {
-    const controller = scene.renderer.xr.getController(i);
-    controller.addEventListener('selectstart', () => onSelectStart(scene, state, controller));
-    controller.addEventListener('squeezestart', () => onSqueezeStart(scene, state));
-    rig.add(controller);
-  }
+  for (const controller of controllers) controller.addEventListener('selectstart', () => onSelectStart(scene, state, controller));
 
   // The single teardown path, regardless of who ended the session (our own
   // requestExitVR, or the headset/OS side) — see cleanupAfterSession.
@@ -271,6 +267,7 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   // the door the sum was one white glare.
   scene.scene.traverse(object => { if (object.userData.glassReflection && object.visible) state.reflections.push(object); });
   for (const pane of state.reflections) pane.visible = false;
+  state.hands.begin();
   void prepareStore(scene, state);
   scene.renderer.setAnimationLoop((time, frame) => onXRFrame(scene, state, time, frame));
   scene.onConsoleLog('[System] Entered VR.', 'system');
@@ -294,6 +291,9 @@ async function prepareStore(scene: StoreScene, state: VRState): Promise<void> {
   };
   const room = new THREE.Group();
   scene.scene.traverseVisible(object => { if ((object as THREE.Mesh).material) room.children.push(object); });
+  // And what the first case taken off a shelf will need, or it would arrive with a jolt.
+  state.probes ??= heldCaseProbes(scene);
+  room.children.push(...state.hands.drawables(), ...state.probes?.drawables ?? []);
   try {
     heard();
     await compileProgramsInStages(scene.renderer, scene.scene, scene.camera, null, stop.signal, room, heard,
@@ -303,13 +303,25 @@ async function prepareStore(scene: StoreScene, state: VRState): Promise<void> {
   } finally {
     clearTimeout(silence);
     room.children = [];
-    if (state.loading === loading) stopLoading(state);
+    if (state.loading === loading) { stopLoading(state); state.hands.greet(); }
   }
 }
 
 function stopLoading(state: VRState): void {
   state.loading?.dispose();
   state.loading = null;
+}
+
+/** Take the visitor to a title's shelf, facing it. False when it stands on none. */
+export function standBefore(scene: StoreScene, movie: Movie): boolean {
+  const state = vrStates.get(scene);
+  let place = scene.slotsByPosition.get(scene.findSlotKeyForMovie(movie.id) ?? '');
+  if (!place) for (const slot of scene.slotsByPosition.values()) if (slot.movie.id === movie.id && !slot.hidden) { place = slot; break; }
+  if (!state?.session || !place) return false;
+  const yaw = place.restingRotY;
+  state.stand = { x: place.restingX + Math.sin(yaw) * VR_BEFORE_SHELF_FT, z: place.restingZ + Math.cos(yaw) * VR_BEFORE_SHELF_FT, yaw };
+  state.hands.showCase(place);
+  return true;
 }
 
 function requestExitVR(scene: StoreScene): void {
@@ -351,26 +363,20 @@ function confirmCheckoutInVR(scene: StoreScene, state: VRState): void {
 }
 
 function onSelectStart(scene: StoreScene, state: VRState, controller: THREE.Object3D): void {
-  if (!state.session || state.loading) return;
+  if (!state.session || state.loading || state.hands.trigger(controller)) return;
   _tmpMatrix.identity().extractRotation(controller.matrixWorld);
   state.raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
   state.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(_tmpMatrix);
-  const hit = resolveWalkRaycastHit(scene, state.raycaster.intersectObjects(scene.scene.children, true), walkTakeSlot);
-  if (!hit && nearCheckoutCounter(scene)) {
+  const hit = resolveWalkRaycastHit(scene, state.raycaster.intersectObjects(scene.scene.children, true),
+    (_, slot) => state.hands.pick(controller, slot));
+  if (!hit && !state.hands.pick(controller, null) && nearCheckoutCounter(scene)) {
     confirmCheckoutInVR(scene, state);
     return;
   }
   // A hit that still ended walk mode some other way (a clasp/tip-jar flow
   // with no VR story yet) ends the session to match — picking up a case no
-  // longer does this (walkTakeSlot keeps walk mode active so the case can be
-  // carried to the counter).
+  // longer does this.
   if (!scene.isWalkAroundMode) requestExitVR(scene);
-}
-
-function onSqueezeStart(scene: StoreScene, state: VRState): void {
-  if (!state.session) return;
-  scene.toggleWalkAround();
-  requestExitVR(scene);
 }
 
 /** Lay the visitor's room over the store so that the eye it reports ends up here, facing that way. */
@@ -429,7 +435,7 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame?: XRFr
   const dt = Math.min(0.1, (time - state.lastTime) / 1000);
   state.lastTime = time;
 
-  let moveX = 0, moveY = 0, turnX = 0;
+  let moveX = 0, moveY = 0, turnX = 0, chooseY = 0;
   if (!state.loading) for (const src of frame.session.inputSources) {
     const gp = src.gamepad;
     if (!gp || gp.axes.length < 2) continue;
@@ -443,7 +449,11 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame?: XRFr
       if (Math.abs(ay) > VR_DEADZONE) moveY = ay;
     } else if (src.handedness === 'right') {
       turnX = ax;
+      // Once per push, like the snap-turn, and not by a push that means a turn.
+      if (Math.abs(ay) < VR_SNAP_RESET) state.chooseReady = true;
+      else if (Math.abs(ay) > VR_SNAP_ENGAGE && Math.abs(ay) > Math.abs(ax) && state.chooseReady) { chooseY = ay; state.chooseReady = false; }
     }
+    state.hands.read(src, chooseY);
   }
 
   // Snap-turn: fires once per push past VR_SNAP_ENGAGE, then waits for the
@@ -497,20 +507,15 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame?: XRFr
     -Math.PI / 2 + VR_PITCH_PAD, Math.PI / 2 - VR_PITCH_PAD);
 
   // What the flat animate() loop, asleep while renderer.setAnimationLoop owns
-  // the frame (see enterVR), otherwise does for the shelves: hand decoded
-  // covers to the chip, ask for those of the cases in view, place late stock.
+  // the frame (see enterVR), otherwise does: hand decoded covers to the chip,
+  // ask for those of the cases in view, and keep the store going.
   const now = performance.now();
   fileDecodedCovers(state.loading ? 8 : 2);
   state.covers.begin(now);
   tickShelfVisibility(scene, now);
-  scene.stockInHeadset(Math.max(1, dt * 60));
+  scene.liveInHeadset(time, dt);
 
-  // A carried case's shelf->hand flight (store-walk.ts's walkTakeSlot, via
-  // CarriedTapes.take) only advances here, for the same reason. No walk-bob/
-  // glide-sway in v1 (0, 0, 0): the holder is a child of scene.camera
-  // already, so it rides the head correctly either way, just without the
-  // extra bob flourish the flat loop adds.
-  if (scene.carried) scene.carried.update(now, 0, 0, 0, TRUE_SIZE);
+  if (!state.loading) state.hands.update(now, dt, nearCheckoutCounter(scene));
 
   // renderer.render() detects renderer.xr.isPresenting itself and draws both
   // eyes — see the module header for why this deliberately bypasses
@@ -528,6 +533,7 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   scene.renderer.xr.enabled = false;
   state.covers.rest();
   stopLoading(state);
+  state.hands.end();
   for (const pane of state.reflections.splice(0)) pane.visible = true;
 
   scene.camera.position.y = VR_EYE_HEIGHT_FT;
@@ -573,6 +579,8 @@ export function disposeVR(scene: StoreScene): void {
       state.covers.rest();
       stopLoading(state);
     }
+    state.hands.dispose();
+    state.probes?.dispose();
     vrStates.delete(scene);
   }
   try {

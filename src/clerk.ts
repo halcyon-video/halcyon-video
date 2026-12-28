@@ -274,6 +274,12 @@ export class StoreClerk {
     return this.onScreen;
   }
 
+  /** What there is to say to her, or null when she is mute (built headless). */
+  public get talk(): ClerkInteraction | null { return this.interaction; }
+
+  /** Where she stands. */
+  public get spot(): THREE.Vector3 { return this.group.position; }
+
   /** A chat dialog is open (clerk-interaction) — the scene defers her input-idle sleep on it. */
   public isChatting(): boolean {
     return this.interaction?.isChatting() ?? false;
