@@ -5,6 +5,21 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.32.0] — 2026-12-28
+
+### CHANGELOG
+- V0.31.1
+
+### General
+- Draw a program's things together in a headset
+- Prepare 0.32.0 release
+- Hang a headset's notice low enough to see who is talking
+- Hang a longer notice at its height at once in a headset
+- Test a title on two services in a headset
+- Hang a headset's signs clear of the clerk's face and of the case above them
+- Hands for a visitor in a headset: read a film, keep it, put it back
+- Leave the screen's preparations until the headset comes off
+
 ## [v0.31.1] — 2026-12-27
 
 ### CHANGELOG
