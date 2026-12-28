@@ -65,6 +65,7 @@ import { VRLoading } from './vr-loading';
 import { compileProgramsInStages } from './program-warmup';
 import { heldCaseProbes } from './store-program-warmup';
 import { VRHands } from './vr-hands';
+import { ProgramOrder } from './program-order';
 import { _checkoutStand } from './scene-shared';
 
 const VR_RENDER_SCALE_KEY = 'bb_vr_render_scale';
@@ -97,6 +98,7 @@ interface VRState {
   heading: number;     // the way the feet go while the stick is held
   walking: boolean;
   covers: PhoneFrames; // a headset is a phone in a visor: covers reach its chip the same careful way
+  order: ProgramOrder; // everything is drawn twice, so the order of it counts twice
   hands: VRHands;
   probes: ReturnType<typeof heldCaseProbes>; // keeps the programs of a held case
   loading: VRLoading | null; // what the visitor sees until the store's programs are ready
@@ -154,7 +156,7 @@ function getOrCreateState(scene: StoreScene): VRState {
   const controllers = [0, 1].map(i => scene.renderer.xr.getController(i));
   rig.add(...controllers);
   const state: VRState = {
-    rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), loading: null, reflections: [],
+    rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), order: new ProgramOrder(scene.renderer), loading: null, reflections: [],
     hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); }), probes: null,
     raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, chooseReady: true, lastTime: 0, onExited: null,
   };
@@ -268,6 +270,7 @@ export async function enterVR(scene: StoreScene): Promise<void> {
   scene.scene.traverse(object => { if (object.userData.glassReflection && object.visible) state.reflections.push(object); });
   for (const pane of state.reflections) pane.visible = false;
   state.hands.begin();
+  scene.renderer.setOpaqueSort(state.order.compare);
   void prepareStore(scene, state);
   scene.renderer.setAnimationLoop((time, frame) => onXRFrame(scene, state, time, frame));
   scene.onConsoleLog('[System] Entered VR.', 'system');
@@ -520,6 +523,7 @@ function onXRFrame(scene: StoreScene, state: VRState, time: number, frame?: XRFr
   // renderer.render() detects renderer.xr.isPresenting itself and draws both
   // eyes — see the module header for why this deliberately bypasses
   // three-scene.ts's EffectComposer chain.
+  state.order.begin();
   if (state.loading) state.loading.draw(scene.renderer, scene.camera);
   else scene.renderer.render(scene.scene, scene.camera);
   state.covers.drawn();
@@ -534,6 +538,7 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   state.covers.rest();
   stopLoading(state);
   state.hands.end();
+  scene.renderer.setOpaqueSort(null!); // three's own order again; its types leave the null out
   for (const pane of state.reflections.splice(0)) pane.visible = true;
 
   scene.camera.position.y = VR_EYE_HEIGHT_FT;
