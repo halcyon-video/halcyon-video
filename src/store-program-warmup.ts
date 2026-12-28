@@ -330,9 +330,12 @@ function passOverrideViews(scene: StoreScene, model: THREE.Object3D): THREE.Obje
   return depth ? overrideProgramViews(model, depth) : [];
 }
 
+/** What this prepares is drawn on a screen only: a headset has programs of its own,
+ * and every link here would hold up a picture that hangs in front of the visitor's eyes. */
 function backgroundOptions(scene: StoreScene, signal: AbortSignal) {
   return { batchSize: 1, beforeWork: async () => {
-    do { await yieldForPrograms(signal); }
-    while ((!scene.attractTour && scene.reflectionInteractionActive) || performance.now() - getLastUserActivity() < 500);
+    do { await yieldForPrograms(signal, scene.renderer.xr.isPresenting ? 500 : 16); }
+    while (scene.renderer.xr.isPresenting || (!scene.attractTour && scene.reflectionInteractionActive)
+      || performance.now() - getLastUserActivity() < 500);
   } };
 }
