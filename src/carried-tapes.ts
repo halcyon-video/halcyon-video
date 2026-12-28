@@ -47,6 +47,9 @@ const HOLDER_X = 0.16;
 const HOLDER_Y = -0.42;
 const HOLDER_Z = -0.92;
 const HOLDER_SCALE = 0.44;
+/** For update() in a headset. On a screen a small stack close by looks the same as a real one at
+ * arm's length; two eyes see the difference, and a toy at the end of their nose. */
+export const TRUE_SIZE = 1 / HOLDER_SCALE;
 
 // Per-slot fan: cases this thin (a DVD is 0.045 ft) would read as one case if
 // stacked square, so each higher case steps right/up-stack and rolls a touch —
@@ -388,7 +391,7 @@ export class CarriedTapes {
    * `glide01` is 1 while the browse camera is lerping (a gentle float so the
    * stack feels held, not bolted on).
    */
-  update(now: number, bobPhase: number, bobAmount: number, glide01: number): void {
+  update(now: number, bobPhase: number, bobAmount: number, glide01: number, size = 1): void {
     // Walk-bob: counter-phased against the camera's own head-bob so the stack
     // visibly rides in the hands. Eases with the same smoothstep the camera
     // uses; exactly the base pose again when parked (bobAmount 0).
@@ -396,7 +399,8 @@ export class CarriedTapes {
     const bobY = Math.sin(bobPhase * 2 + 0.9) * 0.035 * a;
     const bobX = Math.cos(bobPhase) * 0.020 * a;
     const sway = glide01 > 0 ? Math.sin(now * 0.004) * 0.010 * glide01 : 0;
-    this.holder.position.set(HOLDER_X + bobX, HOLDER_Y + bobY + sway, HOLDER_Z);
+    this.holder.position.set(HOLDER_X + bobX, HOLDER_Y + bobY + sway, HOLDER_Z).multiplyScalar(size);
+    this.holder.scale.setScalar(HOLDER_SCALE * size);
 
     // Hand-slot settle: lerp resident cases toward their (index-derived) slot
     // pose so the pile re-stacks smoothly after a put-back.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { assetUrl } from './asset-url';
+import { faceEye } from './face-eye';
 import { loadDecodedTexture } from './decoded-texture';
 import { afterRoomFiles } from './entry-files';
 import { sheetByCell } from './sheet-texture';
@@ -39,7 +40,7 @@ export class StoreCustomers {
       const material=new THREE.MeshStandardMaterial({transparent:false,alphaTest:.5,roughness:1,metalness:0,depthWrite:true});
       const mesh=new THREE.Mesh(this.geometry,material);mesh.name=id;mesh.position.y=3.2;mesh.receiveShadow=true;
       let upload:ReturnType<typeof sheetByCell>|undefined;
-      mesh.onBeforeRender=(renderer,_scene,camera)=>{upload?.(renderer);camera.getWorldQuaternion(mesh.quaternion);mesh.updateMatrixWorld(true);};
+      mesh.onBeforeRender=(renderer,_scene,camera)=>{upload?.(renderer);faceEye(mesh,camera,renderer);};
       const group=new THREE.Group();group.name=id;group.visible=false;group.add(mesh);
       const shadow=new THREE.Mesh(this.shadowGeometry,this.shadowMaterial);shadow.rotation.x=-Math.PI/2;shadow.position.y=.02;shadow.renderOrder=1;group.add(shadow);
       group.userData.excludeFromSSAO=true;group.userData.aoBlendMask=true;this.group.add(group);

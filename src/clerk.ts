@@ -14,6 +14,7 @@ import { getActiveTheme } from './themes';
 import { tryLoadUserAssetTexture } from './user-assets';
 import { loadRenderedClerkAtlas } from './clerk-rendered-atlas';
 import { clerkShouldRender } from './clerk-visibility';
+import { faceEye } from './face-eye';
 
 /**
  * StoreClerk — a Doom-style directional 2D billboard clerk.
@@ -475,10 +476,7 @@ export class StoreClerk {
     // SpriteMaterial bypasses lighting, making the clerk bright in shadow.
     this.sprite.name = 'lit-clerk-billboard';
     this.sprite.receiveShadow = true;
-    this.sprite.onBeforeRender = (_renderer, _scene, camera) => {
-      camera.getWorldQuaternion(this.sprite.quaternion);
-      this.sprite.updateMatrixWorld(true); // renderer derives modelView after this hook
-    };
+    this.sprite.onBeforeRender = (renderer, _scene, camera) => faceEye(this.sprite, camera, renderer);
     this.sprite.scale.set(SPRITE_WIDTH, SPRITE_HEIGHT, 1);
     this.sprite.position.y = SPRITE_HEIGHT / 2;
     this.sprite.renderOrder = 0;
