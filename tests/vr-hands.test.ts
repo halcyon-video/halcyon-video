@@ -100,6 +100,17 @@ test('a streaming title goes to the counter with its service', () => {
   assert.equal(getStreamingCheckoutMovie(on.scene), null, 'put back, there is nothing to check out');
 });
 
+test('a title on two services asks which, on its back, before it is kept', () => {
+  const services = [{ id: 'netflix', name: 'Netflix', url: 'https://www.netflix.com/title/1' }, { id: 'max', name: 'Max', url: 'https://play.max.com/movie/1' }];
+  const place = slot('a', film('1', { streaming: true, streamingServices: services, tmdbId: 9 })), on = store(place), [right] = on.rays;
+  on.hands.pick(right, place); on.hands.trigger(right);
+  assert.equal(on.scene.carried.count, 0); assert.ok(on.scene.isFlipped, 'turned to the list'); assert.equal(on.scene.caseInHand, place.movie);
+  on.hands.read((on.hands as any).hands[0].source, 1); // the stick, down
+  on.hands.trigger(right);
+  assert.deepEqual(on.scene.carried.ids(), ['1']);
+  assert.equal((place.movie as any).streamingServiceId, 'max');
+});
+
 for (const kind of ['comingSoon', 'discovery', 'collectionGap'])
   test(`a case marked ${kind} can be read but not carried`, () => {
     const place = slot('a', film('1', { [kind]: true })), on = store(place), [right] = on.rays;
