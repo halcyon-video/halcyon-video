@@ -561,7 +561,7 @@ export class VRHands {
     }
     const { x, y, z } = camera.position;
     _at.set(x - Math.sin(yaw) * 1.7, y - 0.36 - this.notice.height / 2, z - Math.cos(yaw) * 1.7);
-    mesh.position.lerp(_at, this.hung ? 1 - Math.exp(-5 * dt) : 1);
+    mesh.position.lerp(_at, this.hung ? 1 - Math.exp(-5 * dt) : 1).y = _at.y; // a longer card must not start in her face
     mesh.quaternion.setFromEuler(_euler.set(-0.25, Math.atan2(x - mesh.position.x, z - mesh.position.z), 0));
     mesh.visible = this.hung = true;
   }
