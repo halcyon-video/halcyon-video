@@ -999,6 +999,9 @@ export interface MovieSlot {
   /** Horizontal rental center at rest, accounting for real shell depth and lean. */
   rentalRestZ?: number;
 
+  /** The case with the cover is off the shelf, in the hand of a visitor wearing a headset. */
+  taken?: boolean;
+
   currentScale: number;
   loadShelfDetails: (priority?: number, onSettled?: () => void) => void;
   loadFullDetails: () => void;

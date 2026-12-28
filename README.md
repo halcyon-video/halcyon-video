@@ -82,7 +82,7 @@ storefronts without changing the library underneath.
 
 Halcyon is meant to be used from the couch. A keyboard, gamepad, TV remote,
 or phone can drive the same remote-first interface. First-person walk mode
-adds mouse look and WebXR when a headset is available.
+adds mouse look, and a [WebXR headset](#in-a-headset) puts the cases in your hands.
 
 ## A store worth spending time in
 
@@ -365,7 +365,22 @@ controls. Computers start with the whole-store overview. Drag along the cases
 to browse; choose a streaming service on the store-copy sleeve, take the title
 to the counter, and carry the rental bag outside before opening its provider.
 
+### In a headset
 
+Open the store in the headset's own browser and choose **Enter VR**. Browsers
+offer it on a secure address: `https`, or `localhost`.
+
+| Control | What it does |
+|---|---|
+| Left stick, right stick | Walk, and turn |
+| Trigger | Pick up the case you point at; pull again to keep it. At the counter it checks out what you carry |
+| Grip | Hold a case for as long as you squeeze |
+| A or X | Turn the case over to read the back |
+| B or Y | Put it back. With empty hands, leave the headset view |
+| Right stick up and down | Another episode or streaming service on the back of the case |
+
+Stand close to the clerk and point at her to talk. The stick picks an answer
+and the trigger gives it.
 
 **Remote Play** streams the live canvas and audio over WebRTC while control
 returns through the same connection. A shared mirror follows the living-room

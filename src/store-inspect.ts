@@ -12,9 +12,10 @@ import * as THREE from 'three';
 import { Movie, Episode } from './jellyfin';
 import { requestHeroFrontDetail } from './hero-front-detail';
 import { createInspectionMesh, setInspectionGeometry } from './inspection-mesh';
-import { posterQueue, CASE_MEDIUM, CASE_WIDTH, CASE_HEIGHT, leftmostColorCache, posterPixelCache, getCaseGeometry, getRentalCaseGeometry, createHeroJellyfinMaterials, createHeroRentalMaterials, applyGameCaseArt, backCoverRegions, getSeriesBoxsetGeometry, createHeroSeriesBoxsetMaterials, drawSeriesBrandPanel, drawSeriesEpisodeBackCover, drawSeriesSeasonPanel, gameCaseDims, gameRentalDims } from './video-case';
-import { isWhiteClamshell, isBluRayCase, BLURAY_KEEPCASE_DIMS } from './packaging-formats';
+import { posterQueue, CASE_MEDIUM, CASE_WIDTH, CASE_HEIGHT, leftmostColorCache, posterPixelCache, getCaseGeometry, getRentalCaseGeometry, createHeroJellyfinMaterials, createHeroRentalMaterials, applyGameCaseArt, backCoverRegions, createHeroSeriesBoxsetMaterials, drawSeriesBrandPanel, drawSeriesEpisodeBackCover, drawSeriesSeasonPanel, gameCaseDims, gameRentalDims } from './video-case';
+import { isWhiteClamshell } from './packaging-formats';
 import { detailedCaseGeometry } from './packaging-model';
+import { ownCaseDims, ownCaseGeometry } from './own-case';
 import { syncJewelDressing } from './jewel-case';
 import { AISLE_SHELF_HEIGHTS, WALL_SHELF_HEIGHTS, BACK_WALL_UNIT_IDX, MovieSlot } from './store-layout';
 import { tempPosition, tempRotation, tempQuaternion, tempScale, tempMatrix, _bagFallback, _bagBaseFallback } from './scene-shared';
@@ -40,6 +41,9 @@ let heroWasNRCase = false;
 // step, so the 3× redraw is reserved for the case actually being INSPECTED:
 // one redraw when the box is picked up, never one per keypress.
 let heroDetailKey: string | null = null;
+
+/** Somebody has a case up to read: inspected on a screen, or in the hand of a headset's visitor. */
+export const caseHeldUp = (scene: StoreScene): boolean => scene.mode === 'inspect' || !!scene.caseInHand;
 
 export function selectAction(scene: StoreScene): 'inspect' | 'play' | 'request' | 'launch' | 'streaming' | 'genre-menu' | 'start-browsing' | 'take' | 'checkout' | null {
   // Browse cursor parked on a recommendation clasp: Enter calls the clerk
@@ -618,8 +622,7 @@ export function ensureHeroCases(scene: StoreScene, movie: Movie, nrCase = false)
   // real carton, the shell behind it is the media-class rental case. Using
   // one set of dims for both is what squashed the clamshell to each game's
   // aspect, so the rental copy appeared to change size per title.
-  const gameDims = movie.game ? gameCaseDims(movie.platform, movie.discCount)
-    : isBluRayCase(movie, CASE_MEDIUM) ? BLURAY_KEEPCASE_DIMS : undefined;
+  const gameDims = ownCaseDims(movie);
   const shellDims = movie.game ? gameRentalDims(movie.platform) : undefined;
   // Same probe the shelf path resolves off the browsed library (store-stock's
   // updateLOD) — the hero/inspect case sits closer to the camera than any
@@ -648,14 +651,14 @@ export function ensureHeroCases(scene: StoreScene, movie: Movie, nrCase = false)
   // Folded into the rebuild key rather than hooked at each of the four sites
   // that set mode = 'inspect': this runs on every frame the hero is active, so
   // one comparison here covers every entry and exit path.
-  const wantDetail = scene.mode === 'inspect' ? `${movie.id}_${nrCase}_${getStreamingChoiceKey(movie)}` : null;
+  const wantDetail = caseHeldUp(scene) ? `${movie.id}_${nrCase}_${getStreamingChoiceKey(movie)}` : null;
   if (scene.heroMovieId !== movie.id || heroWasNRCase !== nrCase || wantDetail !== heroDetailKey) {
     perfTrace.count(CT_HERO);
     perfTrace.begin(SP_HERO);
     scene.heroMovieId = movie.id;
     heroWasNRCase = nrCase;
     heroDetailKey = wantDetail;
-    setInspectionGeometry(scene.heroFrontMesh, movie.isSeries && !movie.streaming ? getSeriesBoxsetGeometry() : detailedCaseGeometry(getCaseGeometry(isAnimated, gameDims)));
+    setInspectionGeometry(scene.heroFrontMesh, ownCaseGeometry(movie));
     setInspectionGeometry(scene.heroBackMesh, detailedCaseGeometry(getRentalCaseGeometry(false, shellDims)));
     scene.heroFrontMesh.material = scene.heroFrontMaterials(movie);
     scene.applyNrBayWash?.(scene.heroFrontMesh);
@@ -695,7 +698,7 @@ export function heroFrontMaterials(scene: StoreScene, movie: Movie): THREE.Mater
   // face here too, not just via ensureHeroCases (this is the path flip and
   // cast-row navigation come back through).
   if (movie.isSeries && !movie.streaming) return createHeroSeriesBoxsetMaterials(movie, scene.highlightedBackRegionName, probeIdx);
-  const heroDetail = scene.mode === 'inspect';
+  const heroDetail = caseHeldUp(scene);
   const mats = createHeroJellyfinMaterials(movie, scene.highlightedBackRegionName, false, heroDetail, probeIdx);
   if (movie.game && mats[4]?.userData.casePlaceholder) {
     const dims = gameCaseDims(movie.platform, movie.discCount);
@@ -774,7 +777,7 @@ export function refreshSeriesPanels(scene: StoreScene, movie: Movie) {
 
 export function getSelectedEpisode(scene: StoreScene): Episode | null {
   const movie = scene.getSelectedMovie();
-  if (scene.mode !== 'inspect' || !movie?.isSeries) return null;
+  if (!caseHeldUp(scene) || !movie?.isSeries) return null;
   if (scene.heroFace !== 2 && scene.heroFace !== 3) return null;
   return scene.heroEpisodes?.[scene.heroEpisodeIdx] ?? null;
 }

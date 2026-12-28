@@ -43,6 +43,8 @@ export interface ClerkInteractionHooks {
   onRequest?: (movie: Movie) => Promise<boolean>;
   /** Open the existing diegetic search flow. */
   onSearch: () => void;
+  /** The visitor wears a headset: they read the card in the store (vr-hands.ts) and have no search terminal. */
+  inHeadset?: () => boolean;
   /** Inspect this exact title; false means it no longer has a reachable case. */
   onShowMovie?: (movie: Movie) => boolean;
   /** Surface a chosen line (e.g. to the on-screen console log). */
@@ -81,7 +83,8 @@ export class ClerkInteraction {
   // Full ordered option list for the current screen (button + its action),
   // rebuilt alongside optionActions — this is what ArrowUp/Down/Enter walk,
   // since the TV remote only has arrows/OK/Back and no number keys.
-  private currentOptions: { el: HTMLButtonElement; action: () => void }[] = [];
+  private currentOptions: { el: HTMLButtonElement; label: string; action: () => void }[] = [];
+  private saying = '';
   private selectedIndex = 0;
 
   constructor(hooks: ClerkInteractionHooks) {
@@ -150,6 +153,17 @@ export class ClerkInteraction {
     this.claspSugs = null;
     this.openMenu();
   }
+
+  /** Close enough to talk to, and nobody is talking yet. */
+  canStart(): boolean { return this.near && !this.open; }
+
+  /** The card, for a visitor who cannot see the page: what she says, the answers, and which is marked. */
+  card(): { speech: string; answers: string[]; marked: number } | null {
+    return this.open ? { speech: this.saying, answers: this.currentOptions.map(o => o.label), marked: this.selectedIndex } : null;
+  }
+  mark(dir: number): void { this.moveSelection(dir); }
+  answer(): void { this.currentOptions[this.selectedIndex]?.action(); }
+  leave(): void { this.close(); }
 
   /** The clerk faces the camera + plays the talk pose while this is true. */
   isChatting(): boolean {
@@ -283,10 +297,7 @@ export class ClerkInteraction {
     this.dialog.appendChild(this.speech(
       brandString('clerk-greeting', 'Hey there! Welcome to Halcyon. What can I help you find?')));
     const opts = this.optionList();
-    this.addOption(opts, '1', 'Looking for something specific', () => {
-      this.close();
-      this.hooks.onSearch();
-    });
+    this.addSearch(opts, '1', 'Looking for something specific');
     this.addOption(opts, '2', 'What do you recommend?', () => this.renderRecommendation());
     this.addOption(opts, '3', 'Help me choose a genre', () => this.renderGenres());
     this.addOption(opts, '4', 'How does this work?', () => this.renderHelp());
@@ -349,7 +360,7 @@ export class ClerkInteraction {
     }
     if (rec) this.addOption(opts, String(key++), 'Something else?', () => this.renderRecommendation());
     this.addOption(opts, String(key++), 'Try a different genre', () => this.renderGenres());
-    this.addOption(opts, String(key++), 'Let me search', () => this.search());
+    this.addSearch(opts, String(key++), 'Let me search');
     this.addOption(opts, 'Esc', 'Thanks, I will keep browsing', () => this.close());
     this.finishOptions(opts);
   }
@@ -385,10 +396,7 @@ export class ClerkInteraction {
       this.addOption(opts, String(key++), 'Request this title', () => this.requestSuggestion(sug));
     }
     this.addOption(opts, String(key++), 'Something else?', () => this.renderRecommendation());
-    this.addOption(opts, String(key++), 'Actually, let me search', () => {
-      this.close();
-      this.hooks.onSearch();
-    });
+    this.addSearch(opts, String(key++), 'Actually, let me search');
     this.addOption(opts, 'Esc', 'Thanks!', () => this.close());
     this.finishOptions(opts);
   }
@@ -432,6 +440,11 @@ export class ClerkInteraction {
     this.hooks.onSearch();
   }
 
+  /** An answer that leads to the search terminal, where there is one. */
+  private addSearch(opts: HTMLElement, key: string, label: string) {
+    if (!this.hooks.inHeadset?.()) this.addOption(opts, key, label, () => this.search());
+  }
+
   private renderGenres(page = 0) {
     const movies = this.hooks.getMovies().filter(isShelfRecommendation);
     const genres = [...new Set(movies.flatMap((movie) => movie.genres))].sort((a, b) => a.localeCompare(b));
@@ -457,17 +470,18 @@ export class ClerkInteraction {
       this.resetRotation();
       this.renderRecommendation();
     });
-    this.addOption(opts, '8', 'Let me search', () => this.search());
+    this.addSearch(opts, '8', 'Let me search');
     this.addOption(opts, 'Esc', 'Keep browsing', () => this.close());
     this.finishOptions(opts);
   }
 
   private renderHelp() {
     this.dialog.innerHTML = '';
-    this.dialog.appendChild(this.speech(
-      'Open a case to read about a title. When you find something you want, choose checkout on the case. For streaming titles, you choose a service there, then head through the counter. I can help you find a title or suggest one.'));
+    this.dialog.appendChild(this.speech(this.hooks.inHeadset?.()
+      ? 'Point at a case and pull the trigger to pick it up. Turn it over to read the back. Pull again to keep it, then come to the counter and pull once more to watch it.'
+      : 'Open a case to read about a title. When you find something you want, choose checkout on the case. For streaming titles, you choose a service there, then head through the counter. I can help you find a title or suggest one.'));
     const opts = this.optionList();
-    this.addOption(opts, '1', 'Help me find a title', () => this.search());
+    this.addSearch(opts, '1', 'Help me find a title');
     this.addOption(opts, '2', 'Suggest something', () => this.renderRecommendation());
     this.addOption(opts, 'Esc', 'Got it, thanks', () => this.close());
     this.finishOptions(opts);
@@ -478,12 +492,13 @@ export class ClerkInteraction {
     this.dialog.appendChild(this.speech("That case isn't available here anymore. Let's find you another."));
     const opts = this.optionList();
     this.addOption(opts, '1', 'Show me another pick', () => this.renderRecommendation());
-    this.addOption(opts, '2', 'Let me search', () => this.search());
+    this.addSearch(opts, '2', 'Let me search');
     this.addOption(opts, 'Esc', 'Keep browsing', () => this.close());
     this.finishOptions(opts);
   }
 
   private speech(text: string): HTMLElement {
+    this.saying = text;
     const el = document.createElement('div');
     el.className = 'clerk-speech';
     el.setAttribute('role', 'status');
@@ -523,7 +538,7 @@ export class ClerkInteraction {
     if (/^\d$/.test(key)) this.optionActions.set(key, action);
     const index = this.currentOptions.length;
     btn.onfocus = () => { this.selectedIndex = index; this.applySelection(); };
-    this.currentOptions.push({ el: btn, action });
+    this.currentOptions.push({ el: btn, label, action });
     list.appendChild(btn);
   }
 

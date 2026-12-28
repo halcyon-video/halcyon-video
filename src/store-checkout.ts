@@ -152,10 +152,10 @@ export function slotBackBoxPose(_scene: StoreScene, slot: MovieSlot): CarryPose 
 
 // Shared tail of "add this title to the carried stack", regardless of where
 // the movie/slot came from: the 2D inspect-view confirm below, or (VR carry,
-// store-vr.ts via store-walk.ts's walkTakeSlot) a headset trigger pull on a
-// shelf case raycast hit directly out of walk mode. Does not touch scene.mode
-// or the camera — callers decide what happens to the view afterward.
-export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSlot | null): boolean {
+// vr-hands.ts) a
+// headset case already in the visitor's other hand, which is `from`). Does not
+// touch scene.mode or the camera — callers decide what happens to the view afterward.
+export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSlot | null, from?: CarryPose): boolean {
   const carried = scene.ensureCarried();
   // The stack outlives the evening it was created on: ask the calendar now.
   if (scene.rentalMode) carried.setCapacity(rentalCapacityAt(new Date()));
@@ -176,7 +176,7 @@ export function takeTapeIntoCarry(scene: StoreScene, movie: Movie, slot: MovieSl
     return false;
   }
   rememberPlaybackPosition(scene);
-  const startPose = slot ? scene.slotBackBoxPose(slot) : null;
+  const startPose = from ?? (slot ? scene.slotBackBoxPose(slot) : null);
   carried.take(movie, slot?.key ?? null, startPose, performance.now());
   retailAudio.playBoxPickup();
   scene.rebuildSSAOExclusionList();
