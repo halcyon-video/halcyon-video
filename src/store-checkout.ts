@@ -32,12 +32,8 @@ import { CHECKOUT_BAG_FLOAT_HEIGHT } from './checkout-bag';
 export function ensureCarried(scene: StoreScene): CarriedTapes {
   if (!scene.carried) {
     // The held stack is parented to the camera (FPS viewmodel), so the
-    // camera must be in the scene graph for its children to render. A flat
-    // boot never adds the free-floating camera anywhere until now; a VR
-    // session (store-vr.ts) parents it under the head-tracking rig instead,
-    // which is ALREADY a scene descendant — reparenting it here would rip it
-    // out from under the rig and snap the headset to world origin, so only
-    // the never-added case (parent === null) gets fixed up.
+    // camera must be in the scene graph for its children to render. Nothing
+    // adds the free-floating camera anywhere until now.
     if (scene.camera.parent === null) scene.scene.add(scene.camera);
     // T23: with rental mode on, the carry limit is the weekday/weekend rule
     // (re-evaluated at every take and again at the register).

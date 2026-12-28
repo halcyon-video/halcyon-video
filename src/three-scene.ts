@@ -2434,11 +2434,11 @@ export class StoreScene {
 
     // Handle resizing
     window.addEventListener('resize', this.onWindowResize);
-
-    // WebXR VR walk mode (issue #79) — feature-detects and wires its own
-    // Enter VR button; everything else lives in store-vr.ts.
-    vr.setupVRAffordance(this);
   }
+
+  /** WebXR VR walk mode (issue #79): show the Enter VR button where there is a
+   * headset. Asked for once the store is open; everything else is in store-vr.ts. */
+  public offerVR(): void { vr.setupVRAffordance(this); }
 
   // Single code path for sizing the renderer/composer/passes, driven by the
   // CSS/client size and the current dynamic resolution scale (issue #27).
@@ -5004,6 +5004,111 @@ export class StoreScene {
     }
 
     // 2. Animate floating and rotations of active/inactive cases (only runs in browse/inspect modes)
+    const movingSlots = this.settleSlots(framesElapsed);
+
+    // 2.1 Launch flourish: spin + fly the rental copy into the screen before playback.
+    if (this.launchAnim) {
+      this.updateLaunchAnimation(time);
+      // The flying case moves fast enough that a fully frozen shadow would read as
+      // wrong, but it doesn't need a full 4K pass every frame either — rebake at a
+      // low rate while it's in flight instead of once per rendered frame.
+      if (this.launchAnim && this.frameCount % 6 === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+        perfTrace.count(CT_SHADOW);
+      }
+    }
+
+    this.uploadSlotMatrices();
+
+    // Real-time reflections are handled automatically by Reflector instances
+
+    // Optional reflections compile cooperatively and capture one face per idle
+    // slice. Held walking/look input pauses them even without new DOM events.
+    if (this.stockedRebakeDue(time, movingSlots)) refreshStockedReflections(this);
+
+    // 2.5 Prebaked shadows: re-render the sun's shadow map only on frames where a
+    // shadow-caster actually changed — a structural rebuild (shadowRefreshFrames) or a
+    // live end-cap transition — plus once when a case-pop animation settles. The
+    // clerk is a billboard sprite with a baked blob shadow (castShadow is never
+    // set on her), so her walking never changes the shadow map (issue #96).
+    // Case-pop lerps update instance matrices every frame (updatedMeshes.size > 0) but
+    // a DVD case lifting 0.25ft doesn't visibly move its own shadow mid-lerp, so we no
+    // longer rebake on every one of those frames; instead we rebake once when the set
+    // of actually-moving slots (movingSlots) drops from >0 back to 0. The launch
+    // flourish gets its own low-rate rebake above.
+    const animatingNow = movingSlots > 0 || !!this.launchAnim;
+    const settledThisFrame = this.hadAnimatingSlots && !animatingNow;
+    this.hadAnimatingSlots = animatingNow;
+
+    const forceShadowRefresh = this.shadowRefreshFrames > 0;
+    if (forceShadowRefresh || shadowCastersMoved || settledThisFrame) {
+      this.renderer.shadowMap.needsUpdate = true;
+      perfTrace.count(CT_SHADOW);
+      if (this.shadowRefreshFrames > 0) this.shadowRefreshFrames--;
+    }
+
+    // Geometry moved (or is settling into place) — the cached AO term is stale
+    // even if the camera didn't move, so the AO render() wrapper must recompute
+    // rather than replay it. Same signal set as the shadow rebake + mirror
+    // refresh above; the clerk, selection arrow and signage are excluded from
+    // the AO G-buffer, so their motion deliberately does NOT invalidate.
+    if (forceShadowRefresh || shadowCastersMoved || animatingNow || settledThisFrame) {
+      this.aoNeedsRefresh = true;
+    }
+
+    // Mirrors: refresh reflections only when the camera moved or the scene
+    // structurally changed (rebuild, shelf pop, end-cap/clerk motion),
+    // A bounded mirror budget — see store-mirrors.ts. Unlike the
+    // shadow map, a case-pop lerp IS visibly reflected on every frame it's
+    // moving, so mirrors key off updatedMeshes.size (per-frame instance
+    // matrix changes) rather than settledThisFrame. clerkWalking stays
+    // un-gated by her frustum visibility on purpose: a dirty flag is only
+    // consumed when a mirror is actually drawn by the main camera (see
+    // installMirrorThrottle), so it's free with no mirror in view, and it
+    // keeps her reflection walking in an in-view mirror while she's outside
+    // the main frustum.
+    // Stagger (perf-trace: mode-change frames piled the shadow rebake, an AO
+    // recompute AND a mirror re-render into one ~37ms composite): while a
+    // multi-frame structural rebake runs (shadowRefreshFrames), keep the
+    // mirrors frozen and dirty them once on its LAST frame — the mirror's
+    // full scene pass then lands after the shadow passes stop, not on top of
+    // them, and the 1/frame drain budget spreads the rest.
+    this.updateMirrorThrottle(shadowCastersMoved || clerkWalking ||
+      this.clerkMirrorRefresh || animatingNow || updatedMeshes.size > 0 ||
+      (forceShadowRefresh && this.shadowRefreshFrames === 0));
+    this.clerkMirrorRefresh = false;
+    mirrors.renderMirrorsAhead(this);
+
+    // Fixture upkeep: desk terminal cursor blink; TV audio listener sync +
+    // VideoTexture upload.
+    this.nrBayLightingUpdate?.();
+    this.entrance?.update(time);
+    this.ambientTvs?.update(time);
+    this.updateMarqueeBulbs(time); // T13: no-op unless bb_marquee_anim is 'chase'; see its own comment
+    for (const f of this.slottedFixtures) f.update(time);
+
+    // NB: clerk.update() moved to the pre-tier bookkeeping section (issue #96)
+    // so she keeps roaming on frames the IDLE/VIDEO throttles skip.
+
+    // 3. Render scene
+    perfTrace.end(SP_SIM);
+    perfTrace.begin(SP_RENDER);
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.fullComposites++;
+    this.phoneFrames?.drawn();
+    // Arms (or disarms) the partial path for the frames that follow: this frame
+    // has left a beauty buffer behind that the next one may patch.
+    this.partial?.afterFullFrame();
+    perfTrace.end(SP_RENDER);
+  };
+
+  /** Float and turn the cases that are on their way somewhere, and stand those that have no
+   * place yet on their shelves. Returns how many are still moving. */
+  private settleSlots(framesElapsed: number): number {
     perfTrace.begin(SP_SLOTS);
     // Frame-rate-compensated pop lerp: 0.12 was tuned per-60Hz-frame; a slow
     // frame covers the equivalent of the frames it spanned (see framesElapsed)
@@ -5341,19 +5446,10 @@ export class StoreScene {
       this.requestRender();
     }
     perfTrace.end(SP_SLOTS);
+    return movingSlots;
+  }
 
-    // 2.1 Launch flourish: spin + fly the rental copy into the screen before playback.
-    if (this.launchAnim) {
-      this.updateLaunchAnimation(time);
-      // The flying case moves fast enough that a fully frozen shadow would read as
-      // wrong, but it doesn't need a full 4K pass every frame either — rebake at a
-      // low rate while it's in flight instead of once per rendered frame.
-      if (this.launchAnim && this.frameCount % 6 === 0) {
-        this.renderer.shadowMap.needsUpdate = true;
-        perfTrace.count(CT_SHADOW);
-      }
-    }
-
+  private uploadSlotMatrices(): void {
     // Mark matrix updates on modified InstancedMesh instances only.
     // Recompute in place: three.js caches an InstancedMesh's frustum-culling
     // sphere on first cull and never invalidates it when instance matrices
@@ -5364,92 +5460,15 @@ export class StoreScene {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
+  }
 
-    // Real-time reflections are handled automatically by Reflector instances
-
-    // Optional reflections compile cooperatively and capture one face per idle
-    // slice. Held walking/look input pauses them even without new DOM events.
-    if (this.stockedRebakeDue(time, movingSlots)) refreshStockedReflections(this);
-
-    // 2.5 Prebaked shadows: re-render the sun's shadow map only on frames where a
-    // shadow-caster actually changed — a structural rebuild (shadowRefreshFrames) or a
-    // live end-cap transition — plus once when a case-pop animation settles. The
-    // clerk is a billboard sprite with a baked blob shadow (castShadow is never
-    // set on her), so her walking never changes the shadow map (issue #96).
-    // Case-pop lerps update instance matrices every frame (updatedMeshes.size > 0) but
-    // a DVD case lifting 0.25ft doesn't visibly move its own shadow mid-lerp, so we no
-    // longer rebake on every one of those frames; instead we rebake once when the set
-    // of actually-moving slots (movingSlots) drops from >0 back to 0. The launch
-    // flourish gets its own low-rate rebake above.
-    const animatingNow = movingSlots > 0 || !!this.launchAnim;
-    const settledThisFrame = this.hadAnimatingSlots && !animatingNow;
-    this.hadAnimatingSlots = animatingNow;
-
-    const forceShadowRefresh = this.shadowRefreshFrames > 0;
-    if (forceShadowRefresh || shadowCastersMoved || settledThisFrame) {
-      this.renderer.shadowMap.needsUpdate = true;
-      perfTrace.count(CT_SHADOW);
-      if (this.shadowRefreshFrames > 0) this.shadowRefreshFrames--;
-    }
-
-    // Geometry moved (or is settling into place) — the cached AO term is stale
-    // even if the camera didn't move, so the AO render() wrapper must recompute
-    // rather than replay it. Same signal set as the shadow rebake + mirror
-    // refresh above; the clerk, selection arrow and signage are excluded from
-    // the AO G-buffer, so their motion deliberately does NOT invalidate.
-    if (forceShadowRefresh || shadowCastersMoved || animatingNow || settledThisFrame) {
-      this.aoNeedsRefresh = true;
-    }
-
-    // Mirrors: refresh reflections only when the camera moved or the scene
-    // structurally changed (rebuild, shelf pop, end-cap/clerk motion),
-    // A bounded mirror budget — see store-mirrors.ts. Unlike the
-    // shadow map, a case-pop lerp IS visibly reflected on every frame it's
-    // moving, so mirrors key off updatedMeshes.size (per-frame instance
-    // matrix changes) rather than settledThisFrame. clerkWalking stays
-    // un-gated by her frustum visibility on purpose: a dirty flag is only
-    // consumed when a mirror is actually drawn by the main camera (see
-    // installMirrorThrottle), so it's free with no mirror in view, and it
-    // keeps her reflection walking in an in-view mirror while she's outside
-    // the main frustum.
-    // Stagger (perf-trace: mode-change frames piled the shadow rebake, an AO
-    // recompute AND a mirror re-render into one ~37ms composite): while a
-    // multi-frame structural rebake runs (shadowRefreshFrames), keep the
-    // mirrors frozen and dirty them once on its LAST frame — the mirror's
-    // full scene pass then lands after the shadow passes stop, not on top of
-    // them, and the 1/frame drain budget spreads the rest.
-    this.updateMirrorThrottle(shadowCastersMoved || clerkWalking ||
-      this.clerkMirrorRefresh || animatingNow || updatedMeshes.size > 0 ||
-      (forceShadowRefresh && this.shadowRefreshFrames === 0));
-    this.clerkMirrorRefresh = false;
-    mirrors.renderMirrorsAhead(this);
-
-    // Fixture upkeep: desk terminal cursor blink; TV audio listener sync +
-    // VideoTexture upload.
-    this.nrBayLightingUpdate?.();
-    this.entrance?.update(time);
-    this.ambientTvs?.update(time);
-    this.updateMarqueeBulbs(time); // T13: no-op unless bb_marquee_anim is 'chase'; see its own comment
-    for (const f of this.slottedFixtures) f.update(time);
-
-    // NB: clerk.update() moved to the pre-tier bookkeeping section (issue #96)
-    // so she keeps roaming on frames the IDLE/VIDEO throttles skip.
-
-    // 3. Render scene
-    perfTrace.end(SP_SIM);
-    perfTrace.begin(SP_RENDER);
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
-    this.fullComposites++;
-    this.phoneFrames?.drawn();
-    // Arms (or disarms) the partial path for the frames that follow: this frame
-    // has left a beauty buffer behind that the next one may patch.
-    this.partial?.afterFullFrame();
-    perfTrace.end(SP_RENDER);
-  };
+  /** The shelves' part of a headset's frame (store-vr.ts), which draws without animate():
+   * a store entered while it is still being stocked goes on filling up. */
+  public stockInHeadset(framesElapsed: number): void {
+    updatedMeshes.clear();
+    this.settleSlots(framesElapsed);
+    this.uploadSlotMatrices();
+  }
 
   // The one-shot stocked-shelves environment re-bake fires on the first frame
   // that satisfies all of this (see its call site). Asked by the partial-
@@ -5526,7 +5545,7 @@ export class StoreScene {
   }
 
   // Resume rendering loop on playback end
-  public resumeRendering() { if (!isStoreForeground()) return;
+  public resumeRendering() { if (!isStoreForeground() || this.renderer.xr.isPresenting) return; // a headset's frames come from store-vr.ts
     if (!this.isRendering) {
       this.isRendering = true;
       this.requestRender(); // draw a real frame immediately, don't wait for the idle heartbeat

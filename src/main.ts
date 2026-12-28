@@ -2768,6 +2768,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       // overlay drops, so the player wakes already at the terminal.
       maybeOpenSetupTerminal();
       hideBootOverlay();
+      scene.offerVR();
       scene.phoneFrames?.entered({ show: showBootOverlay, hide: hideBootOverlay });
       // Restore detailed fixtures progressively, one idle load at a time.
       // Full-room reflection bakes still stay off the phone startup path.
@@ -4121,7 +4122,7 @@ async function main() {
       }
     },
     onIdle: () => {
-      if (isExternalGameActive() || reelRecordingActive()) return;
+      if (isExternalGameActive() || reelRecordingActive() || storeScene?.renderer.xr.isPresenting) return;
       // An abandoned exit-confirm must not pin the renderer/audio awake
       // forever (onIdle fires ONCE per idle period, so bailing here meant the
       // screensaver never engaged until the next input). The dialog is

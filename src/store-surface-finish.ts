@@ -5,11 +5,14 @@ const SCALE: Record<Finish, number> = { paint: 10, metal: 10, wood: 2, paper: 12
 const DEPTH: Record<Finish, number> = { paint: .0004, metal: .00008, wood: .001, paper: .00015, fabric: .0008, rubber: .0005 };
 
 /** Only bare, physical surfaces need a finish. Optical surfaces and authored
- * artwork/PBR maps retain their original appearance and UV channels. */
+ * artwork/PBR maps retain their original appearance and UV channels. So does a
+ * cut-out whose picture is still on its way: relief on a shopper's edges, where
+ * the shader has just thrown the neighbouring pixels away, came out as no number
+ * at all on Nvidia's OpenGL driver, and bloom spread that over the whole picture. */
 export function needsSurfaceFinish(material: THREE.Material): material is THREE.MeshStandardMaterial {
   const m = material as THREE.MeshPhysicalMaterial;
   return !!m.isMeshStandardMaterial && m.visible && !m.userData.lightingRole &&
-    !m.transparent && !(m.transmission > 0) && !(m.emissive?.getHex() && m.emissiveIntensity > 0) &&
+    !m.transparent && !(m.alphaTest > 0) && !(m.transmission > 0) && !(m.emissive?.getHex() && m.emissiveIntensity > 0) &&
     !m.map && !m.normalMap && !m.bumpMap && !m.roughnessMap &&
     !m.clearcoatMap && !m.clearcoatNormalMap && !m.clearcoatRoughnessMap &&
     !m.sheenColorMap && !m.sheenRoughnessMap;

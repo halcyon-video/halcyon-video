@@ -230,6 +230,14 @@ export function uploadBeforeFrame(budgetMs: number): void {
   drainUploads(budgetMs, Math.round(UPLOAD_MAX_PER_FRAME * budgetMs / UPLOAD_BUDGET_MS));
 }
 
+/** For a headset's frames: stamp and file what the decoders have finished. That is
+ * no work for the chip, so it need not wait until the chip is free, and none of
+ * those covers can be handed over before it is done. */
+export function fileDecodedCovers(budgetMs: number): void {
+  if (!uploadRenderer || isExternalGameActive()) return;
+  drainUploadSteps(priorityUploadQueue, () => performance.now(), performance.now() + budgetMs, UPLOAD_MAX_PER_FRAME);
+}
+
 function processUploads() {
   if (!uploadRenderer || isExternalGameActive()) { isUploading = false; return; }
   if (pendingUploads() === 0) {
