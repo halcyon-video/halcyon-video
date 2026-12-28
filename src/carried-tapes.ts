@@ -20,6 +20,10 @@
 // The moment a case leaves the hand (put-back, counter hop, bag drop) its
 // materials flip back to normal depth testing so it occludes naturally in
 // the world.
+//
+// IN A HEADSET (wearCovers) the visitor has real hands: the stack lies in one of
+// them, true to size and hidden by whatever is in front of it, and each case wears
+// the film's own cover. Seen that close, the store's plain copies are blank boxes.
 import * as THREE from 'three';
 import { carryIdFor } from './media-sources';
 import type { Movie } from './jellyfin';
@@ -27,8 +31,11 @@ import {
   rentalBoxDepth,
   getRentalCaseGeometry,
   gameRentalDims,
+  createHeroJellyfinMaterials,
   createHeroRentalMaterials,
 } from './video-case';
+import { ownCaseGeometry } from './own-case';
+import { createInspectionMesh } from './inspection-mesh';
 
 export const CARRY_STORAGE_KEY = 'bb_carried';
 // Non-rental carry: checking out STARTS PLAYBACK of the carried title, so
@@ -47,9 +54,9 @@ const HOLDER_X = 0.16;
 const HOLDER_Y = -0.42;
 const HOLDER_Z = -0.92;
 const HOLDER_SCALE = 0.44;
-/** For update() in a headset. On a screen a small stack close by looks the same as a real one at
- * arm's length; two eyes see the difference, and a toy at the end of their nose. */
-export const TRUE_SIZE = 1 / HOLDER_SCALE;
+/** On a screen a small stack close by looks the same as a real one at arm's length; two eyes
+ * see the difference, and a toy at the end of their nose. */
+const TRUE_SIZE = 1 / HOLDER_SCALE;
 
 // Per-slot fan: cases this thin (a DVD is 0.045 ft) would read as one case if
 // stacked square, so each higher case steps right/up-stack and rolls a touch —
@@ -118,6 +125,7 @@ export class CarriedTapes {
   // Keeps isAnimating() truthy through the short re-stack settle after a
   // removal without measuring per-mesh distances every frame.
   private settleUntil = 0;
+  private covers = false; // a headset is on: the films' own cases, in a hand
 
   // Scratch (no per-frame allocations)
   private readonly _p = new THREE.Vector3();
@@ -143,6 +151,17 @@ export class CarriedTapes {
     this.holder.rotation.set(-1.22, 0.30, 0.08);
     this.holder.scale.setScalar(HOLDER_SCALE);
     camera.add(this.holder);
+  }
+
+  /** A headset goes on or comes off: what is carried changes between the films' own cases and the store's copies. */
+  wearCovers(on: boolean): void {
+    if (this.covers === on) return;
+    this.covers = on;
+    if (!on) this.camera.add(this.holder);
+    for (const entry of this.entries) {
+      entry.mesh.geometry = this.caseGeometry(entry.movie);
+      this.applyMaterials(entry, entry.mesh.parent === this.holder);
+    }
   }
 
   get count(): number {
@@ -222,7 +241,8 @@ export class CarriedTapes {
     const verdict = this.canTake(movie);
     if (verdict !== 'ok') return verdict;
 
-    const mesh = new THREE.Mesh(this.caseGeometry(movie), []);
+    // In a headset the same kind of mesh as the case held up to read: no other programs to wait for.
+    const mesh = this.covers ? createInspectionMesh(this.caseGeometry(movie), []) : new THREE.Mesh(this.caseGeometry(movie), []);
     mesh.rotation.order = 'YXZ';
     mesh.castShadow = false; // viewmodel — a camera-glued shadow reads wrong
     mesh.receiveShadow = false;
@@ -237,7 +257,7 @@ export class CarriedTapes {
       mesh.position.set(startPose.x, startPose.y, startPose.z);
       mesh.rotation.set(startPose.rotX ?? 0, startPose.rotY, 0);
       this.scene.add(mesh);
-      entry.flight = this.makeFlight('in', now, 650, 0.9);
+      entry.flight = this.makeFlight('in', now, 650, this.covers ? 0.1 : 0.9); // a lob from the shelf, or one hand to the other
       entry.flight.from.copy(mesh.position);
       entry.flight.fromQ.copy(mesh.quaternion);
       entry.flight.fromScale = 1;
@@ -265,7 +285,7 @@ export class CarriedTapes {
       this.disposeEntry(entry);
     } else if (targetPose) {
       this.detachToWorld(entry);
-      entry.flight = this.makeFlight('out', now, 700, 1.6);
+      entry.flight = this.makeFlight('out', now, 700, this.covers ? 0.3 : 1.6);
       entry.flight.begun = true;
       entry.flight.from.copy(entry.mesh.position);
       entry.flight.fromQ.copy(entry.mesh.quaternion);
@@ -389,9 +409,10 @@ export class CarriedTapes {
    * allocations — scratch objects only.
    * `bobPhase`/`bobAmount` come straight from StoreScene's walk integrator;
    * `glide01` is 1 while the browse camera is lerping (a gentle float so the
-   * stack feels held, not bolted on).
+   * stack feels held, not bolted on). `hand`, in a headset, is where the hand
+   * that has the stack is; without one it stays at the visitor's hip.
    */
-  update(now: number, bobPhase: number, bobAmount: number, glide01: number, size = 1): void {
+  update(now: number, bobPhase: number, bobAmount: number, glide01: number, hand: { at: THREE.Vector3; turn: THREE.Quaternion } | null = null): void {
     // Walk-bob: counter-phased against the camera's own head-bob so the stack
     // visibly rides in the hands. Eases with the same smoothstep the camera
     // uses; exactly the base pose again when parked (bobAmount 0).
@@ -399,8 +420,18 @@ export class CarriedTapes {
     const bobY = Math.sin(bobPhase * 2 + 0.9) * 0.035 * a;
     const bobX = Math.cos(bobPhase) * 0.020 * a;
     const sway = glide01 > 0 ? Math.sin(now * 0.004) * 0.010 * glide01 : 0;
-    this.holder.position.set(HOLDER_X + bobX, HOLDER_Y + bobY + sway, HOLDER_Z).multiplyScalar(size);
-    this.holder.scale.setScalar(HOLDER_SCALE * size);
+    if (this.covers && hand) {
+      if (this.holder.parent !== this.scene) this.scene.add(this.holder);
+      this.holder.position.copy(hand.at);
+      this.holder.quaternion.copy(hand.turn);
+      this.holder.scale.setScalar(1);
+    } else {
+      if (this.holder.parent !== this.camera) this.camera.add(this.holder);
+      const size = this.covers ? TRUE_SIZE : 1;
+      this.holder.position.set(HOLDER_X + bobX, HOLDER_Y + bobY + sway, HOLDER_Z).multiplyScalar(size);
+      this.holder.rotation.set(-1.22, 0.30, 0.08);
+      this.holder.scale.setScalar(HOLDER_SCALE * size);
+    }
 
     // Hand-slot settle: lerp resident cases toward their (index-derived) slot
     // pose so the pile re-stacks smoothly after a put-back.
@@ -522,12 +553,13 @@ export class CarriedTapes {
   /** Scene teardown: release GPU resources but keep `bb_carried` for reboot. */
   dispose(): void {
     this.clearAll(false);
-    this.camera.remove(this.holder);
+    this.holder.removeFromParent();
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────
 
   private caseGeometry(movie: Movie): THREE.BufferGeometry {
+    if (this.covers) return ownCaseGeometry(movie);
     // What you carry to the counter is the STORE'S copy — the rental
     // clamshell that sits behind the retail display box on the shelf —
     // so use the rental geometry (identical on DVD; the molded rim on VHS).
@@ -542,13 +574,15 @@ export class CarriedTapes {
   // panels are drawn from the box scan + movie metadata — no poster streaming.
   private applyMaterials(entry: Entry, viewmodel: boolean): void {
     for (const m of entry.mats) m.dispose();
-    entry.mats = createHeroRentalMaterials(entry.movie).map((m) => m.clone());
-    entry.mesh.material = entry.mats;
+    // The films' own faces are drawn as they are, never as a viewmodel: nothing here to change on a copy.
+    entry.mats = this.covers ? [] : createHeroRentalMaterials(entry.movie).map((m) => m.clone());
+    entry.mesh.material = this.covers ? createHeroJellyfinMaterials(entry.movie, undefined, false, false, 0) : entry.mats;
     this.setDepthTest(entry, viewmodel);
   }
 
   /** viewmodel=true → depthTest off (held stack); false → normal world case. */
   private setDepthTest(entry: Entry, viewmodel: boolean): void {
+    if (this.covers) viewmodel = false;
     for (const m of entry.mats) {
       m.depthTest = !viewmodel;
       m.depthWrite = !viewmodel;
@@ -583,7 +617,7 @@ export class CarriedTapes {
     // tilted viewmodel eye); positions ease over in update().
     for (let i = 0; i < this.entries.length; i++) {
       const entry = this.entries[i];
-      if (entry.mesh.parent === this.holder) {
+      if (entry.mesh.parent === this.holder && !this.covers) {
         entry.mesh.renderOrder = CARRY_RENDER_ORDER + i;
       }
     }

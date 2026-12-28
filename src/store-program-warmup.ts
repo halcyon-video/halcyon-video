@@ -88,6 +88,41 @@ function stockArtProbe(lifetime: AbortSignal): THREE.InstancedMesh {
   return probe;
 }
 
+/** A title for each way a case can be made up. */
+function titlesToDress(scene: StoreScene): { movie: Movie | undefined; firstSeries: Movie | null; firstAnimated: Movie | null } {
+  let firstWithPoster: Movie | null = null;
+  let firstSeries: Movie | null = null;
+  let firstAnimated: Movie | null = null;
+  for (const lib of scene.libraries) {
+    for (const m of lib.movies) {
+      if (!firstWithPoster && posterPixelCache.has(m.id)) firstWithPoster = m;
+      if (!firstSeries && m.isSeries) firstSeries = m;
+      if (!firstAnimated && isWhiteClamshell(m,CASE_MEDIUM)) firstAnimated = m;
+      if (firstWithPoster && firstSeries && firstAnimated) break;
+    }
+  }
+  return { movie: firstWithPoster ?? scene.libraries[0]?.movies[0], firstSeries, firstAnimated };
+}
+
+/** For a headset (store-vr.ts), whose programs are not the screen's: one drawable for everything a
+ * case in the hand can wear. They are never drawn, and keep the programs as long as they are kept. */
+export function heldCaseProbes(scene: StoreScene): { drawables: THREE.Object3D[]; dispose(): void } | null {
+  const { movie, firstSeries, firstAnimated } = titlesToDress(scene);
+  if (!movie) return null;
+  const warm = createProgramWarmupMaterials(movie, firstAnimated, firstSeries);
+  const geo = new THREE.BoxGeometry(0.01, 0.01, 0.01);
+  const drawables = warm.materialSets.map(mats => {
+    const probe = createInspectionProgramProbe(geo, mats);
+    if (!mats.every(material => warm.unmodifiedMaterials.includes(material))) scene.applyNrBayWash?.(probe);
+    return probe;
+  });
+  return { drawables, dispose() {
+    for (const probe of drawables) probe.dispose();
+    geo.dispose();
+    warm.dispose();
+  } };
+}
+
 export async function warmupRuntimePrograms(scene: StoreScene) {
   if (scene.warmedPrograms || preparing.has(scene)) return;
   preparing.add(scene);
@@ -112,18 +147,7 @@ export async function warmupRuntimePrograms(scene: StoreScene) {
     // The public animation loop is already running. Probe objects must never
     // enter a visible render while Three compiles them cooperatively.
     warmScene.visible = !background;
-    let firstWithPoster: Movie | null = null;
-    let firstSeries: Movie | null = null;
-    let firstAnimated: Movie | null = null;
-    for (const lib of scene.libraries) {
-      for (const m of lib.movies) {
-        if (!firstWithPoster && posterPixelCache.has(m.id)) firstWithPoster = m;
-        if (!firstSeries && m.isSeries) firstSeries = m;
-        if (!firstAnimated && isWhiteClamshell(m,CASE_MEDIUM)) firstAnimated = m;
-        if (firstWithPoster && firstSeries && firstAnimated) break;
-      }
-    }
-    const movie = firstWithPoster ?? scene.libraries[0]?.movies[0];
+    const { movie, firstSeries, firstAnimated } = titlesToDress(scene);
     if (!movie) {
       if (background) { await prepareRemainingRoom(); return; }
       await compileProgramsInStages(scene.renderer, scene.scene, scene.camera,
@@ -330,9 +354,12 @@ function passOverrideViews(scene: StoreScene, model: THREE.Object3D): THREE.Obje
   return depth ? overrideProgramViews(model, depth) : [];
 }
 
+/** What this prepares is drawn on a screen only: a headset has programs of its own,
+ * and every link here would hold up a picture that hangs in front of the visitor's eyes. */
 function backgroundOptions(scene: StoreScene, signal: AbortSignal) {
   return { batchSize: 1, beforeWork: async () => {
-    do { await yieldForPrograms(signal); }
-    while ((!scene.attractTour && scene.reflectionInteractionActive) || performance.now() - getLastUserActivity() < 500);
+    do { await yieldForPrograms(signal, scene.renderer.xr.isPresenting ? 500 : 16); }
+    while (scene.renderer.xr.isPresenting || (!scene.attractTour && scene.reflectionInteractionActive)
+      || performance.now() - getLastUserActivity() < 500);
   } };
 }

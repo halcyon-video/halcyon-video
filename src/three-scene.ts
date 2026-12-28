@@ -705,6 +705,12 @@ export class StoreScene {
   public heroMovieId: string | null = null;
   public heroSlotKey: string | null = null;
 
+  // A headset's visitor (vr-hands.ts): the slot they point at, whose case stands out of its
+  // row like a selected one, the title they hold up to read, and the episode picked with it.
+  public reachedSlotKey: string | null = null;
+  public caseInHand: Movie | null = null;
+  public keptEpisode: { seriesId: string; episode: Episode } | null = null;
+
   // Series boxsets (TV titles): the inspected hero is one chunky season boxset
   // whose wide side panels carry the episode list (+X) and a "PLAY SEASON"
   // panel (-X). heroFace tracks which face the shopper has rotated to
@@ -2439,6 +2445,8 @@ export class StoreScene {
   /** WebXR VR walk mode (issue #79): show the Enter VR button where there is a
    * headset. Asked for once the store is open; everything else is in store-vr.ts. */
   public offerVR(): void { vr.setupVRAffordance(this); }
+  /** Show somebody a title: its case held up to a screen, or its shelf to a visitor wearing a headset. */
+  public leadTo(movie: Movie): boolean { return this.renderer.xr.isPresenting ? vr.standBefore(this, movie) : this.jumpToTitle(movie.id); }
 
   // Single code path for sizing the renderer/composer/passes, driven by the
   // CSS/client size and the current dynamic resolution scale (issue #27).
@@ -3475,6 +3483,7 @@ export class StoreScene {
   }
 
   public getSelectedMovie(): Movie | null {
+    if (this.caseInHand) return this.caseInHand;
     // T23: the back room's focused rented tape (drives the HUD details panel).
     if (this.mode === 'backroom') return this.backRoom?.focusedMovie() ?? null;
     if (this.mode === 'person-endcap' && this.personEndcap) {
@@ -5137,7 +5146,8 @@ export class StoreScene {
         }
       }
       if (this.launchAnim && slot === this.launchAnim.slot) continue;
-      const isSelected = (slot.key === activeKey) && !(mobileStoreActive() && this.mode === 'browse');
+      const isSelected = (slot.key === activeKey || slot.key === this.reachedSlotKey)
+        && !(mobileStoreActive() && this.mode === 'browse');
       const isBackSide = slot.side === 'back';
       const isBackWall = (slot.unitIdx === BACK_WALL_UNIT_IDX);
       // Series titles render as one chunky season boxset: the shared case
@@ -5425,7 +5435,7 @@ export class StoreScene {
       tempQuaternion.setFromEuler(tempRotation);
       // Keep a placeholder spine until its nearby artwork arrives. Distant
       // stock uses the cheap silhouette material, without requesting posters.
-      const fs = s; // Unpainted spines remain visible while nearby art streams in.
+      const fs = slot.taken ? 0 : s; // Unpainted spines remain visible while nearby art streams in.
       tempScale.set(fs, fs, fs * seriesZMult);
       tempMatrix.compose(tempPosition, tempQuaternion, tempScale);
       if (setChangedShelfMatrix(slot.frontMesh, slot.instanceIdx, tempMatrix)) updatedMeshes.add(slot.frontMesh);
@@ -5462,12 +5472,21 @@ export class StoreScene {
     }
   }
 
-  /** The shelves' part of a headset's frame (store-vr.ts), which draws without animate():
-   * a store entered while it is still being stocked goes on filling up. */
-  public stockInHeadset(framesElapsed: number): void {
+  /** What the store does by itself, in a headset's frame (store-vr.ts), which draws without animate():
+   * a store entered while it is still being stocked goes on filling up, its people go about their
+   * business and turn as they are walked round, and its televisions play. */
+  public liveInHeadset(time: number, dt: number): void {
     updatedMeshes.clear();
-    this.settleSlots(framesElapsed);
+    this.settleSlots(Math.max(1, dt * 60));
     this.uploadSlotMatrices();
+    if (this.clerkFade !== 1) this.clerk?.setFade(this.clerkFade = 1); // she had gone for want of company
+    this.clerkAsleep = false;
+    this.clerk?.update(dt, this.camera);
+    this.customers?.update(dt, this.camera, true);
+    this.ambientTvs?.update(time);
+    this.entrance?.update(time);
+    this.updateMarqueeBulbs(time);
+    for (const f of this.slottedFixtures) f.update(time);
   }
 
   // The one-shot stocked-shelves environment re-bake fires on the first frame

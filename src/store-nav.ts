@@ -31,6 +31,7 @@ import {
   subNavRefresh, closeSubNav, debugSubNav, forgetSubNav,
 } from './store-subnav';
 import { talkToClerkAtCounter } from './store-checkout';
+import { caseHeldUp } from './store-inspect';
 import { stepStreamingServiceChoice } from './streaming-checkout';
 import type { StoreScene } from './three-scene';
 
@@ -848,7 +849,7 @@ export function isNavOverlayOpen(scene: StoreScene): boolean {
 
 export function moveSeriesEpisodeSelection(scene: StoreScene, dir: number): boolean {
   const movie = scene.getSelectedMovie();
-  if (scene.mode !== 'inspect' || !movie?.isSeries || movie.streaming) return false;
+  if (!caseHeldUp(scene) || !movie?.isSeries || movie.streaming) return false;
   // Only the back-cover selector (face 2) scrolls episodes with up/down; the
   // side panels no longer carry an episode list.
   if (scene.heroFace !== 2) return false;
