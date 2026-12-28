@@ -18,7 +18,7 @@ import type { Movie } from './jellyfin';
 import type { CarryPose } from './carried-tapes';
 import type { MovieSlot } from './store-layout';
 import type { StoreScene } from './three-scene';
-import { CASE_DEPTH, CASE_HEIGHT, CASE_WIDTH, getRentalCaseDepth } from './video-case';
+import { CASE_DEPTH, CASE_HEIGHT, CASE_WIDTH, getRentalCaseDepth, rentalBoxHeight } from './video-case';
 import { ownCaseDims } from './own-case';
 import { STREAMING_PAIR_X } from './streaming-case-pose';
 import { moveSeriesEpisodeSelection } from './store-nav';
@@ -145,6 +145,7 @@ export class VRHands {
   private held: Held | null = null;
   private last: Hand | null = null; // took a case last: the other one has the stack
   private turned = 0;
+  private tall = 0; // the case held up, or the taller of the pair
   private frame = 0;
   private noticeUntil = 0;
   private paying = false; // at the counter with a film: the trigger is for that
@@ -487,8 +488,9 @@ export class VRHands {
 
   /** A streaming title is a cover with the store's copy behind it, like two cards in one hand. */
   private dress(movie: Movie): void {
-    const front = this.scene.heroFrontMesh!, back = this.scene.heroBackMesh!, pair = !!movie.streaming;
-    const apart = pair ? ((ownCaseDims(movie)?.d ?? CASE_DEPTH) + getRentalCaseDepth()) / 4 + 0.007 : 0;
+    const front = this.scene.heroFrontMesh!, back = this.scene.heroBackMesh!, pair = !!movie.streaming, size = ownCaseDims(movie);
+    const apart = pair ? ((size?.d ?? CASE_DEPTH) + getRentalCaseDepth()) / 4 + 0.007 : 0;
+    this.tall = Math.max(size?.h ?? CASE_HEIGHT, pair ? rentalBoxHeight() : 0);
     front.position.set(pair ? STREAMING_PAIR_X : 0, 0, apart);
     back.position.set(-STREAMING_PAIR_X, 0, -apart);
     for (const mesh of [front, back]) { mesh.rotation.set(0, 0, 0); mesh.scale.setScalar(1); }
@@ -513,7 +515,7 @@ export class VRHands {
       const { mesh } = this.hint;
       mesh.visible = time === 1;
       mesh.quaternion.copy(_turn);
-      mesh.position.set(0, -HELD_SIZE * CASE_HEIGHT / 2 - this.hint.height / 2 - 0.02, 0.03).applyQuaternion(_turn).add(_at);
+      mesh.position.set(0, -HELD_SIZE * this.tall / 2 - this.hint.height / 2 - 0.02, 0.03).applyQuaternion(_turn).add(_at);
       this.turned += ((this.scene.isFlipped ? Math.PI : 0) - this.turned) * (1 - Math.exp(-11 * dt));
       _turn.multiply(_over.setFromAxisAngle(UP, this.turned));
     }
@@ -547,7 +549,7 @@ export class VRHands {
     turn.multiply(HOLD_LEAN);
   }
 
-  /** The notice hangs a little below the visitor's eyes, and comes along when they turn away. */
+  /** The notice hangs below the visitor's eyes, clear of the clerk's face, and comes along when they turn away. */
   private hang(now: number, dt: number): void {
     const { mesh } = this.notice, { camera, yaw, clerk } = this.scene, [one, two] = this.hands;
     const card = clerk?.talk?.card();
@@ -558,7 +560,7 @@ export class VRHands {
       else { mesh.visible = this.hung = false; return; }
     }
     const { x, y, z } = camera.position;
-    _at.set(x - Math.sin(yaw) * 1.7, y - 0.45, z - Math.cos(yaw) * 1.7);
+    _at.set(x - Math.sin(yaw) * 1.7, y - 0.36 - this.notice.height / 2, z - Math.cos(yaw) * 1.7);
     mesh.position.lerp(_at, this.hung ? 1 - Math.exp(-5 * dt) : 1);
     mesh.quaternion.setFromEuler(_euler.set(-0.25, Math.atan2(x - mesh.position.x, z - mesh.position.z), 0));
     mesh.visible = this.hung = true;
