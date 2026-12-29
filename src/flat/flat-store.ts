@@ -110,7 +110,7 @@ export function bootFlatStore(
   location.className = 'flat-location';
   const title = document.createElement('h1');
   title.className = 'flat-title';
-  title.textContent = 'Libraries';
+  title.textContent = libraries.length ? 'Choose an aisle' : 'Libraries';
   location.appendChild(title);
 
   // SEARCH, as a thing you can touch. The overlay itself has existed all
@@ -270,11 +270,6 @@ export function bootFlatStore(
   content.className = 'flat-content';
   content.removeAttribute('data-active-library-id');
 
-  const gridTitle = document.createElement('h2');
-  gridTitle.className = 'flat-section-title';
-  gridTitle.textContent = 'Choose an aisle';
-  if (libraries.length) content.appendChild(gridTitle);
-
   mount.appendChild(content);
   if (libraries.length === 0) {
     setButtonFocus(menuBtn);
@@ -288,6 +283,7 @@ export function bootFlatStore(
   } else {
     const grid = document.createElement('div');
     grid.className = 'flat-library-grid';
+    grid.dataset.frame = theme.shelving.frame;
 
     libraries.forEach((lib, idx) => {
       const card = document.createElement('div');
@@ -300,7 +296,7 @@ export function bootFlatStore(
       aisleEl.className = 'flat-library-aisle';
       aisleEl.textContent = `Aisle ${String(idx + 1).padStart(2, '0')}`;
 
-      const nameEl = document.createElement('h3');
+      const nameEl = document.createElement('h2');
       nameEl.className = 'flat-library-name';
       nameEl.textContent = lib.name;
 
@@ -308,21 +304,28 @@ export function bootFlatStore(
       countEl.className = 'flat-library-count';
       countEl.textContent = lib.movies.length === 1 ? '1 title' : lib.movies.length + ' titles';
 
-      card.appendChild(aisleEl);
-      card.appendChild(nameEl);
-      card.appendChild(countEl);
+      const label = document.createElement('div');
+      label.className = 'flat-library-label';
+      label.append(aisleEl, nameEl, countEl);
+      card.appendChild(label);
+
       const samples = document.createElement('div');
       samples.className = 'flat-library-samples';
+      samples.setAttribute('aria-hidden', 'true');
       // Shared catalogs can have the same opening titles in every aisle.
       for (let i = 0; i < lib.movies.length; i++) {
         const movie = lib.movies[(idx * 3 + i) % lib.movies.length];
         if (!movie.posterUrl) continue;
+        const box = document.createElement('span');
+        box.className = 'flat-library-box';
+        box.dataset.title = movie.title;
         const cover = document.createElement('img');
         cover.alt = '';
-        cover.src = movie.posterUrl;
         cover.loading = 'lazy';
-        cover.addEventListener('error', () => cover.remove(), { once: true });
-        samples.appendChild(cover);
+        cover.addEventListener('error', () => box.remove(), { once: true });
+        cover.src = movie.posterUrl;
+        box.appendChild(cover);
+        samples.appendChild(box);
         if (samples.childElementCount === 3) break;
       }
       card.appendChild(samples);

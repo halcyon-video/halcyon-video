@@ -168,58 +168,223 @@
   scrollbar-width: thin;
 }
 .flat-browsing .flat-content { padding-inline: 0; }
-.flat-store-root .flat-section-title {
-  margin: 1em auto .52em;
-  max-width: 1300px;
-  font: 400 clamp(1.85rem, 3vw, 3.25rem)/1 var(--heading);
-  letter-spacing: .035em;
-  color: var(--rail);
-}
+/* The directory is one rack. Each bay remains a single input target,
+   independent of the projected faces and the selected case's travel. */
 .flat-library-grid {
+  --deck: color-mix(in srgb, var(--rail) 68%, #75839b);
+  --grooves: repeating-linear-gradient(0deg,
+    transparent 0 30px, #0002 31px, #0007 33px, #ffffff20 34px, transparent 35px);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
-  gap: clamp(18px, 2vw, 34px);
-  max-width: 1300px;
-  margin: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  margin: 0 auto;
+  max-width: 1540px;
+  box-shadow: 0 18px 26px #000b;
 }
+.flat-library-grid[data-frame="wire-black"] {
+  --deck: #556273;
+  --grooves: repeating-linear-gradient(90deg, transparent 0 14px, #0009 15px, #ffffff18 16px),
+    repeating-linear-gradient(0deg, transparent 0 14px, #0009 15px, #ffffff18 16px);
+}
+
 .flat-library-card {
+  --back: color-mix(in srgb, var(--bb-primary) 48%, #020718);
+  --light: #fff2;
+  --lip: 12px;
+  --depth: 29px;
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  min-height: clamp(132px, 14vw, 212px);
-  padding: 20px 44% 20px clamp(18px, 2vw, 44px);
-  border-radius: 6px;
-  border: 1px solid #ffffff59;
-  overflow: hidden;
-  background: linear-gradient(115deg, var(--bb-primary), color-mix(in srgb, var(--bb-primary) 44%, #030616));
-  box-shadow: 0 6px 0 #0005, inset 0 -6px 0 var(--rail);
-}
-.flat-library-card:is(.is-focused,:focus-visible) { outline: 3px solid var(--focus); outline-offset: 4px; }
-.flat-library-aisle, .flat-library-count { font: 1rem var(--mono); color: var(--rail); text-transform: uppercase; }
-.flat-library-aisle { letter-spacing: .13em; }
-.flat-library-name { font: 400 clamp(1.8rem, 3.5vw, 3.5rem)/1 var(--heading); overflow-wrap: anywhere; }
-.flat-library-samples {
-  position: absolute;
-  right: 6%;
-  width: 34%;
-  top: 16%;
-  height: 75%;
-  display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
+  container-type: inline-size;
+  min-height: clamp(156px, min(56vw, 25dvh), 248px);
+  padding: 18px 0 calc(var(--lip) + var(--depth) / 2);
+  background:
+    linear-gradient(90deg, #000c, transparent 5% 95%, #000c),
+    linear-gradient(180deg, #000e, transparent 22%, transparent 74%, #000a),
+    linear-gradient(90deg, #06113180, transparent 56%),
+    var(--grooves),
+    radial-gradient(ellipse at 65% 32%, var(--light), transparent 72%),
+    linear-gradient(110deg, var(--back) 10%, var(--aisle));
 }
-.flat-library-samples img {
-  max-width: 58%;
-  max-height: 100%;
+.flat-library-card:is(.is-focused, :focus-visible) {
+  --back: var(--bb-primary);
+  --light: color-mix(in srgb, var(--bb-primary) 68%, #fff);
+}
+
+/* A receding top surface and a separate vertical fascia. Both run to
+   the ends of the rack, with the next row in the shadow underneath. */
+.flat-library-card::before, .flat-library-card::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.flat-library-card::before {
+  bottom: var(--lip);
+  height: var(--depth);
+  background:
+    linear-gradient(#000b, #0003 68%, #fff2),
+    linear-gradient(90deg, #0005, transparent 9% 91%, #0005), var(--deck);
+  clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+}
+.flat-library-card::after {
+  bottom: 0;
+  height: var(--lip);
+  background: linear-gradient(#fff6, #0002 14%, #0004 36%, #0009 75%, #fff3 82%, #000d), var(--deck);
+}
+
+.flat-library-label {
+  min-width: 0;
+  width: 100%;
+  padding: 16px 8%;
+  text-align: center;
+  text-shadow: 0 2px 1px #000b, 0 4px 8px #0009;
+}
+.flat-library-aisle, .flat-library-count {
+  color: #c0cdec;
+  font: clamp(.94rem, 4cqi, 1.25rem) var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.flat-library-label .flat-library-name {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: .2em auto;
+  font: 400 clamp(1.65rem, 8cqi, 2.7rem)/.98 var(--heading);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px #abb7ce, 0 2px #6778a1, 0 3px #102249, 0 5px 6px #000b;
+}
+.flat-library-card:is(.is-focused, :focus-visible) .flat-library-aisle {
+  color: var(--focus);
+}
+.flat-library-card:is(.is-focused, :focus-visible) .flat-library-name::before {
+  content: '';
+  position: absolute;
+  right: calc(100% + .18em);
+  top: calc(50% - .32em);
+  border-block: .32em solid transparent;
+  border-left: .4em solid var(--focus);
+  filter: drop-shadow(0 2px 2px #0008);
+}
+
+/* Each sample has a printed face, a spine and a top edge. The viewing
+   angle exposes the spine without putting anything on top of the art. */
+.flat-library-samples {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: min(90%, 54vh, 620px);
+  gap: 3%;
+  margin-top: 26px;
+}
+.flat-library-samples:empty { display: none; }
+.flat-library-samples::before {
+  content: '';
+  position: absolute;
+  inset: auto 2% -8px 0;
+  height: 18px;
+  background: radial-gradient(ellipse, #000e 12%, transparent 72%);
+}
+.flat-library-box {
+  --thickness: clamp(12px, 3.5cqi, 24px);
+  position: relative;
+  min-width: 0;
+  flex: 0 0 min(31%, var(--box-limit, 200px));
+  aspect-ratio: 2 / 3;
+  background: #10131a;
+  transform-style: preserve-3d;
+  transform-origin: center bottom;
+  transform: perspective(750px) rotateX(-7deg) rotateY(31deg);
+  transition: transform .2s ease-out;
+  box-shadow: 7px 1px 8px #0009;
+}
+.flat-library-box img {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  border-radius: 2px;
-  box-shadow: -3px 5px 12px #0009;
-  transform: rotate(-9deg);
 }
-.flat-library-samples img + img { margin-left: -35%; transform: rotate(1deg); }
-.flat-library-samples img:nth-child(3) { transform: rotate(10deg); }
+.flat-library-box::before {
+  content: attr(data-title);
+  position: absolute;
+  top: 0;
+  right: 100%;
+  width: var(--thickness);
+  height: 100%;
+  transform-origin: right;
+  transform: rotateY(-90deg);
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  text-transform: uppercase;
+  font: 400 calc(var(--thickness) * .75)/var(--thickness) var(--heading);
+  letter-spacing: .04em;
+  padding-inline: 9px;
+  color: #e4e5e9;
+  background:
+    linear-gradient(0deg, #090c11 3%, #bcc4d0 3% 5%, transparent 5% 95%, #bcc4d0 95% 97%, #090c11 97%),
+    linear-gradient(90deg, #191f27, #343c48 25%, #16191f 79%, #646976);
+}
+.flat-library-box::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--thickness);
+  transform-origin: bottom;
+  transform: rotateX(90deg);
+  background: linear-gradient(#17181b 14%, #909091 20%, #575755 70%, #141514 75%);
+}
+.flat-library-card:is(.is-focused, :focus-visible) .flat-library-box:nth-child(2),
+.flat-library-card:is(.is-focused, :focus-visible) .flat-library-box:only-child {
+  z-index: 1;
+  transform: perspective(750px) translateY(6px) translateZ(60px) rotateX(-4deg) rotateY(16deg);
+}
+
+@media (max-width: 820px) {
+  .flat-content:has(.flat-library-grid) { padding-inline: 0; }
+  .flat-library-grid { grid-template-columns: minmax(0, 1fr); --box-limit: 132px; }
+}
+@media (max-width: 370px) {
+  .flat-store-root .flat-title { font-size: 6vw; }
+}
+@media (min-width: 821px) {
+  .flat-library-grid { margin-top: clamp(18px, 4vh, 52px); }
+  .flat-library-grid:has(.flat-library-card:only-child) { max-width: min(840px, 96vh); }
+  .flat-library-card { --lip: 16px; --depth: 44px; }
+  .flat-library-card::before { clip-path: none; }
+}
+
+/* A single library gets a full display even on a portrait phone. When
+   there are several, put each name beside the boxes in a single stack. */
+@media (min-height: 501px) {
+  .flat-library-card:only-child .flat-library-name { font-size: clamp(2.5rem, 10cqi, 4rem); }
+  .flat-library-card:only-child .flat-library-samples { width: min(92%, 61vh, 630px); }
+}
+@media (max-width: 820px) {
+  .flat-library-card:not(:only-child) { flex-direction: row; }
+  .flat-library-card:not(:only-child) .flat-library-label {
+    flex: 1; padding: 12px 1% 12px 7.5%; text-align: left;
+  }
+  .flat-library-card:not(:only-child) .flat-library-name { margin-inline: 0; }
+  .flat-library-card:not(:only-child) .flat-library-samples {
+    align-self: flex-end; width: 61%; margin-top: 0; padding-right: 3%;
+  }
+}
+@media (max-height: 500px) {
+  .flat-library-card { --lip: 8px; --depth: 20px; --box-limit: 82px; flex-direction: row; }
+  .flat-library-label { width: 39%; padding: 12px 2%; }
+  .flat-library-samples { width: 61%; align-self: flex-end; margin-top: 0; }
+  .flat-library-label .flat-library-name { font-size: 1.65rem; }
+  .flat-library-aisle, .flat-library-count { font-size: 1rem; }
+}
+
 .flat-library-empty-state { margin: 10vh auto; text-align: center; max-width: 36ch; }
 .flat-library-empty-title { font: 400 2.5rem var(--heading); }
 .flat-library-empty-text { color: var(--muted); font-size: 1.125rem; }

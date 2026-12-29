@@ -12,7 +12,9 @@ Halcyon has a shop floor, a counter and a front door. Each surface has a differe
 
 ## Flat store
 
-The [library directory](../src/flat/flat-store.ts) keeps the large film-strip sign at the entrance. Inside an aisle the fixed header holds the library name, Back, Search and Menu. Phone controls use the same icons and accessible names with shorter labels.
+The [library directory](../src/flat/flat-store.ts) sits under the entrance sign. Aisles share a rack with the store year's laminate or wire shelving. The gold pointer sits beside the selected aisle name and a case comes forward. Each shelf is one tap target. On a phone the shelves stack vertically. A single library gets a full display.
+
+Inside an aisle the fixed header holds the library name, Back, Search and Menu. Phone controls use the same icons and accessible names with shorter labels.
 
 Each [rack](../src/flat/flat-rows.ts) owns its horizontal position. Keep artwork clear from corner to corner. Put the title, year, rating and request status on the shelf edge. A missing cover uses a title insert. The yellow outline identifies the selected case without enlarging it over the next one.
 
