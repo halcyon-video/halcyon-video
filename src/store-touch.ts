@@ -53,7 +53,7 @@ export function touchMovieHUDText(
   requestable = false,
 ): string | null {
   if (!isInspecting) return mobileStoreActive() ? 'DRAG TO BROWSE  •  TAP A MOVIE' : 'SWIPE TO BROWSE  •  TAP OK TO EXAMINE';
-  if (streamingChoice) return 'TAP A SERVICE  •  TAP CONFIRM SERVICE';
+  if (streamingChoice) return 'TAP A SERVICE TO SELECT IT';
   if (streaming) return 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
   if (game) return 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
   if ((discovery || collectionGap) && !requestable) return 'SWIPE TO FLIP  •  NOT IN STOCK';
@@ -192,7 +192,29 @@ body .clerk-prompt .clerk-key { display: none; }
 body:has(.clerk-dialog.visible) #store-touch-controls,
 body:has(.clerk-dialog.visible) #browse-hint { visibility: hidden; }
 #walk-hud.visible, #walk-crosshair.visible { display: none; }
-body:has(#store-touch-controls[data-mode="inspect"]) #browse-locator { display: none; }
+#hud-overlay[data-mode="inspect"] #store-touch-back {
+  background: rgb(0 10 28 / 86%);
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+#hud-overlay[data-mode="inspect"] #browse-hint {
+  font: 700 15px/1.3 var(--font-body);
+  max-width: calc(100% - 24px);
+  bottom: max(86px, calc(env(safe-area-inset-bottom) + 62px));
+}
+#store-touch-controls:not(.terminal)[data-mode="inspect"] #store-touch-ok {
+  left: 50%; right: auto; translate: -50% 0;
+  min-width: min(88vw, 260px);
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #store-touch-controls:not(.terminal)[data-mode="inspect"] #store-touch-ok {
+    min-width: 168px; left: auto; right: max(12px, env(safe-area-inset-right)); translate: none; bottom: 12px;
+  }
+  #hud-overlay[data-mode="inspect"] #browse-hint {
+    max-width: calc(100% - 225px); left: max(12px, env(safe-area-inset-left));
+    transform: none; bottom: 14px;
+  }
+}
 #browse-locator { top: max(86px, calc(env(safe-area-inset-top) + 72px)); max-width: calc(100vw - 48px); }
 .browse-locator-name { white-space: normal; text-align: center; font-size: 18px; letter-spacing: 1px; }
 body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 40px; left: auto; right: 16px; transform: none; max-width: calc(100vw - 180px); font: 700 15px/1.4 sans-serif; letter-spacing: .04em; }

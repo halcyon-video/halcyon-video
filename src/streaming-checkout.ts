@@ -137,6 +137,10 @@ export function startStreamingServiceChoice(scene: StoreScene, movie: Movie): bo
   activeChoices.set(scene, state);
   movieChoices.set(movie.id, state);
 
+  if (scene.sleeveReader) {
+    scene.sleeveReader = null;
+    scene.updateCameraTarget();
+  }
   // Turn to back of Halcyon case to reveal service list
   scene.isFlipped = true;
   scene.heroFace = 2;

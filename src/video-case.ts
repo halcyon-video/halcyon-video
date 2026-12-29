@@ -39,6 +39,7 @@ import { getLowResFrontMaterial, disposeLowResFrontMaterials } from './hero-lowr
 // only (that file reads every binding from here inside a function, never at
 // module scope) — same arrangement as hero-lowres-front.
 import { exposeHeldPrint, stampPosterBadges, getHeroFrontMaterial, disposeHeroFrontDetail, restampHeroFront, heroDetailArtEnabled } from './hero-front-detail';
+import { paintSleevePage, type SleeveReader } from './sleeve-reader';
 import { drawStreamingStoreLabel } from './streaming-store-label';
 import { streamingAvailabilityText } from './streaming-checkout';
 // The two DVD typed-metadata passes live in their own module (this file is at
@@ -776,7 +777,7 @@ export function posterDecodeMode(movie: Movie): DecodeMode {
 //   width  1.10× → 4.84 in clamshell vs 4.38 in sleeve (+0.46 in = VHS_RIM_RIGHT_FT)
 //   height 1.09× → 8.73 in clamshell vs 8.00 in sleeve (+0.73 in = VHS_RIM_VERTICAL_FT)
 //   depth  1.14× → 1.25 in clamshell vs 1.10 in sleeve (via VHS_RENTAL_DEPTH_FT)
-const VHS_RIM_RIGHT_FT = 0.038; // added to rental width, all on the +X (right) side  (0.46 in)
+export const VHS_RIM_RIGHT_FT = 0.038; // added to rental width, all on the +X (right) side  (0.46 in)
 const VHS_RIM_VERTICAL_FT = 0.060; // added to rental height, split evenly top+bottom (0.73 in)
 // The clamshell's OWN depth — deliberately GREATER than the sleeve's CASE_DEPTH
 // (0.092 ft) so the hard case reads as clearly thicker than a bare sleeved tape.
@@ -2349,7 +2350,7 @@ function getJellyfinBackMaterialHero(
 // rental clamshell, hero resolution. Mirrors
 // getRentalBackMaterial below (same draw calls, same rim treatment) onto a
 // singleton slot instead of a per-title LRU entry.
-function getRentalBackMaterialHero(movie: Movie, probeIdx?: number): THREE.MeshStandardMaterial {
+function getRentalBackMaterialHero(movie: Movie, probeIdx?: number, reader?: SleeveReader | null): THREE.MeshStandardMaterial {
   const W = COVER_WIDTH * HERO_COVER_SCALE;
   const H = COVER_HEIGHT * HERO_COVER_SCALE;
   const slot = heroFaceSlot('bbback', W, H);
@@ -2365,6 +2366,7 @@ function getRentalBackMaterialHero(movie: Movie, probeIdx?: number): THREE.MeshS
   const drawSeq = ++slot.seq;
   drawRentalBackArt(ctx, W, H, movie, () => {
     if (drawSeq !== slot.seq) return;
+    if (reader?.movie === movie) paintSleevePage(ctx, reader);
     paintRentalRimBorder(ctx, W, H, edgeColor, 'back');
     tex.needsUpdate = true;
   });
@@ -2947,7 +2949,7 @@ const BOX_LAYOUTS: Record<CaseMedium, BoxLayout> = {
  * in — every panel draw must go through this (not BOX_LAYOUTS directly) so
  * e.g. the all-ticket wraps get their own crops + plain flag.
  */
-function activeBoxLayout(medium: CaseMedium): BoxLayout {
+export function activeBoxLayout(medium: CaseMedium): BoxLayout {
   const overrides = activeCoverVariant(medium).layout;
   return overrides ? { ...BOX_LAYOUTS[medium], ...overrides } : BOX_LAYOUTS[medium];
 }
@@ -3321,8 +3323,8 @@ function drawStandardVhsOverlays(ctx: CanvasRenderingContext2D, movie: Movie) {
 // the scan's blank window + brand text untouched.
 function drawBoxOverlays(ctx: CanvasRenderingContext2D, L: BoxLayout, movie: Movie | null) {
   if (!movie) return;
-  // All-ticket wraps have no place for metadata — render the print as-is.
-  if (L.plain) return;
+  // Preserve a plain print except for the temporary checkout selection.
+  if (L.plain) { drawStreamingStoreLabel(ctx, L, movie); return; }
   if (L.standardVhs) {
     drawStandardVhsOverlays(ctx, movie);
     drawStreamingStoreLabel(ctx, L, movie);
@@ -3506,7 +3508,7 @@ function paintPlaceholderBase(ctx: CanvasRenderingContext2D, w: number, h: numbe
 // molded-edge frame remains, and the art is drawn INSET inside it (see
 // renderBoxPanel) so the frame borders the wrap instead of covering its edge
 // — the printed right-edge text sits clear of the frame.
-function rentalRimInsets(w: number, h: number): { rimX: number; rimY: number } {
+export function rentalRimInsets(w: number, h: number): { rimX: number; rimY: number } {
   const RIM_BORDER_SCALE = 0.35;
   return {
     rimX: Math.ceil(w * (VHS_RIM_RIGHT_FT / (CASE_WIDTH + VHS_RIM_RIGHT_FT)) * RIM_BORDER_SCALE),
@@ -5326,7 +5328,7 @@ export function createHeroJellyfinMaterials(movie: Movie, highlightedName?: stri
 // front's title sticker).
 // `heroDetail`: see createHeroJellyfinMaterials above — true only for the case
 // being inspected, which is the one whose print anyone can actually read.
-export function createHeroRentalMaterials(movie: Movie, heroDetail: boolean = false, probeIdx?: number): THREE.Material[] {
+export function createHeroRentalMaterials(movie: Movie, heroDetail: boolean = false, probeIdx?: number, reader?: SleeveReader | null): THREE.Material[] {
   initSharedMaterials();
   const isAnimated = CASE_MEDIUM === 'vhs' && isWhiteClamshell(movie, CASE_MEDIUM);
 
@@ -5343,7 +5345,7 @@ export function createHeroRentalMaterials(movie: Movie, heroDetail: boolean = fa
     edgeMat,
     edgeMat,
     front,
-    heroDetail ? getRentalBackMaterialHero(movie, probeIdx) : getRentalBackMaterial(movie, probeIdx),
+    heroDetail ? getRentalBackMaterialHero(movie, probeIdx, reader) : getRentalBackMaterial(movie, probeIdx),
   ]);
 }
 

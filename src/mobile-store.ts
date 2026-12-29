@@ -167,6 +167,7 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
       }
       return false;
     }
+    if (scene.sleeveReader) return true;
   }
   const hits = ray.intersectObjects(scene.scene.children, true);
   let picked: MovieSlot | null = null;

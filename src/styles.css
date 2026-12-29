@@ -298,6 +298,26 @@ html, body {
   opacity: 1;
 }
 
+/* A name floating over the sleeve obscures the print. Leave its ink
+   unobstructed, and keep the key hint legible even against bright shelves. */
+#hud-overlay[data-mode="inspect"] #browse-locator { display: none; }
+#hud-overlay[data-mode="inspect"] #browse-hint {
+  color: white;
+  padding: 4px 12px;
+  background: rgb(0 10 28 / 86%);
+  text-shadow: 0 1px 2px #000;
+  letter-spacing: .06em;
+  white-space: normal;
+  width: max-content;
+}
+@media (hover: hover) {
+  #hud-overlay[data-mode="inspect"] #browse-hint {
+    bottom: max(5px, 1.2vh);
+    font-size: clamp(16px, 2.5vh, 25px);
+    letter-spacing: .06em;
+  }
+}
+
 /* Dev Console Log Overlay */
 #dev-console {
   position: absolute;

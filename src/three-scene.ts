@@ -5,6 +5,7 @@ import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
+import type { SleeveReader } from './sleeve-reader';
 import { hasHeldPoster } from './hero-front-detail';
 import { libraryLabels } from './library-labels';
 import { streamingInspectPose } from './streaming-case-pose';
@@ -721,6 +722,7 @@ export class StoreScene {
   // rotation target so cycling 3 -> 0 keeps turning instead of unwinding.
   public heroFace = 0;
   public heroFaceRot = 0;
+  public sleeveReader: SleeveReader | null = null;
   public heroEpisodes: Episode[] | null = null; // null = loading/not fetched
   public heroEpisodesMovieId: string | null = null;
   public heroEpisodeIdx = 0;
@@ -4123,6 +4125,7 @@ export class StoreScene {
       return true;
     }
     if (this.mode === 'inspect') {
+      if (this.sleeveReader) { inspect.closeSleeve(this); return true; }
       cancelStreamingServiceChoice(this);
       // Entered by clicking a case in walk mode: Back puts the case down and
       // returns to the exact standing pose. The pose is one-shot — any other
@@ -5695,6 +5698,9 @@ export class StoreScene {
       const meshes = [this.heroFrontMesh, this.heroBackMesh].filter((m): m is THREE.Mesh => !!m && m.visible);
       const hit = this._raycaster.intersectObjects(meshes, false)[0];
       if (hit && handleStreamingCaseHit(this, hit)) return;
+      if (hit?.object === this.heroBackMesh && hit.face?.materialIndex === 5 && hit.uv
+          && inspect.readSleeve(this, hit.uv.x < 0.5 ? -1 : 1)) return;
+      if (this.sleeveReader) return;
     }
 
     if (inspect.handleBackCoverTap(this, this._raycaster)) return;
@@ -5817,6 +5823,7 @@ export class StoreScene {
     
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (this.mode === 'inspect' && !this.searchPreCameraPos) this.updateCameraTarget();
     if (this.searchPreCameraPos) {
       const pose = this.entrance?.getSearchCameraPose();
       if (pose) {

@@ -31,7 +31,7 @@ import {
   subNavRefresh, closeSubNav, debugSubNav, forgetSubNav,
 } from './store-subnav';
 import { talkToClerkAtCounter } from './store-checkout';
-import { caseHeldUp } from './store-inspect';
+import { caseHeldUp, readSleeve } from './store-inspect';
 import { stepStreamingServiceChoice } from './streaming-checkout';
 import type { StoreScene } from './three-scene';
 
@@ -689,7 +689,7 @@ export function moveUp(scene: StoreScene) {
   } else if (scene.mode === 'inspect') {
     if (scene.moveSeriesSeasonSelection(-1)) return;
     if (scene.moveSeriesEpisodeSelection(-1)) return;
-    if (stepStreamingServiceChoice(scene, -1)) return;
+    if (stepStreamingServiceChoice(scene, -1) || readSleeve(scene, -1)) return;
     if (scene.getSelectedMovie()?.streaming) {
       if (!scene.isFlipped) scene.toggleFlip();
       return;
@@ -911,7 +911,7 @@ export function moveDown(scene: StoreScene) {
   } else if (scene.mode === 'inspect') {
     if (scene.moveSeriesSeasonSelection(1)) return;
     if (scene.moveSeriesEpisodeSelection(1)) return;
-    if (stepStreamingServiceChoice(scene, 1)) return;
+    if (stepStreamingServiceChoice(scene, 1) || readSleeve(scene, 1)) return;
     if (scene.getSelectedMovie()?.streaming) {
       if (!scene.isFlipped) scene.toggleFlip();
       return;

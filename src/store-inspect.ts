@@ -10,6 +10,8 @@ import { setChangedShelfMatrix } from './shelf-instance-matrix';
 // methods did.
 import * as THREE from 'three';
 import { Movie, Episode } from './jellyfin';
+import { makeSleeveReader } from './sleeve-reader';
+import { activeBoxLayout, effectiveArtMedium, scanColor, rentalRimInsets, COVER_WIDTH, COVER_HEIGHT, HERO_COVER_SCALE } from './video-case';
 import { requestHeroFrontDetail } from './hero-front-detail';
 import { createInspectionMesh, setInspectionGeometry } from './inspection-mesh';
 import { posterQueue, CASE_MEDIUM, CASE_WIDTH, CASE_HEIGHT, leftmostColorCache, posterPixelCache, getCaseGeometry, getRentalCaseGeometry, createHeroJellyfinMaterials, createHeroRentalMaterials, applyGameCaseArt, backCoverRegions, createHeroSeriesBoxsetMaterials, drawSeriesBrandPanel, drawSeriesEpisodeBackCover, drawSeriesSeasonPanel, gameCaseDims, gameRentalDims } from './video-case';
@@ -28,7 +30,7 @@ import { isRequestTitle } from './request-title';
 import { SP_HERO, CT_HERO, updatedMeshes } from './scene-shared';
 import type { StoreScene } from './three-scene';
 import { counterFrame } from './counter-anchors';
-import { isStreamingChoiceActive, startStreamingServiceChoice, confirmStreamingServiceChoice, cancelStreamingServiceChoice, getStreamingChoiceKey } from './streaming-checkout';
+import { getAvailableStreamingServices, isStreamingChoiceActive, startStreamingServiceChoice, confirmStreamingServiceChoice, cancelStreamingServiceChoice, getStreamingChoiceKey } from './streaming-checkout';
 
 // Whether the current hero back materials are the NR gold case — part of the
 // ensureHeroCases rebuild key alongside heroMovieId, so stepping between an
@@ -541,6 +543,46 @@ scene: StoreScene,
   if (setChangedShelfMatrix(slot.frontMesh, slot.instanceIdx, tempMatrix)) updatedMeshes.add(slot.frontMesh);
 }
 
+// Reading is a closer view of the current case. Keep its shelf, facing
+// and walk return pose intact. Page turns only reprint the rental face.
+function refreshSleeve(scene: StoreScene, movie: Movie) {
+  if (scene.heroBackMesh) {
+    scene.heroBackMesh.material = createHeroRentalMaterials(movie, true, Math.min(scene.selectedLibraryIdx, 4), scene.sleeveReader);
+    scene.applyNrBayWash?.(scene.heroBackMesh);
+  }
+  scene.requestRender();
+}
+
+export function readSleeve(scene: StoreScene, dir: number): boolean {
+  const movie = scene.getSelectedMovie();
+  if (!movie?.streaming || !scene.isFlipped || scene.mode !== 'inspect'
+    || isStreamingChoiceActive(movie) || scene.renderer?.xr?.isPresenting) return false;
+  const reader = scene.sleeveReader;
+  if (reader && reader.movie === movie) {
+    reader.index = (reader.index + reader.pages.length + dir) % reader.pages.length;
+  } else {
+    const medium = effectiveArtMedium();
+    const layout = activeBoxLayout(medium);
+    const w = COVER_WIDTH * HERO_COVER_SCALE, h = COVER_HEIGHT * HERO_COVER_SCALE;
+    const rim = CASE_MEDIUM === 'vhs' ? rentalRimInsets(w, h) : { rimX: 0, rimY: 0 };
+    scene.sleeveReader = makeSleeveReader(movie, getAvailableStreamingServices(movie).map(s => s.name),
+      layout, layout.dvd2003 ? '#fcfdfa' : scanColor(medium, '#f3eadb'), rim.rimX / w, rim.rimY / h);
+    scene.updateCameraTarget();
+    scene.onSelectionChange?.(movie);
+  }
+  refreshSleeve(scene, movie);
+  return true;
+}
+
+export function closeSleeve(scene: StoreScene) {
+  if (!scene.sleeveReader) return;
+  const { movie } = scene.sleeveReader;
+  scene.sleeveReader = null;
+  scene.updateCameraTarget();
+  refreshSleeve(scene, movie);
+  scene.onSelectionChange?.(movie);
+}
+
 export function toggleFlip(scene: StoreScene) {
   scene.requestRender();
   // T23: flipping the tape held up from the couch (back-of-box details).
@@ -559,6 +601,10 @@ export function toggleFlip(scene: StoreScene) {
     // its spine, so it's a plain two-stop front <-> back cycle on the retail
     // case, same as a boxset.
     if (scene.getSelectedMovie()?.streaming || scene.slotsByPosition.get(scene.getActiveSlotKey())?.noRentalCase) {
+      if (scene.sleeveReader) {
+        scene.sleeveReader = null;
+        scene.updateCameraTarget();
+      }
       scene.isFlipped = !scene.isFlipped;
       if (!scene.isFlipped && isStreamingChoiceActive(scene.getSelectedMovie())) {
         cancelStreamingServiceChoice(scene);
@@ -566,6 +612,7 @@ export function toggleFlip(scene: StoreScene) {
       scene.heroSpine = false;
       scene.selectedBackCoverRegionIdx = scene.isFlipped && !scene.getSelectedMovie()?.streaming ? 0 : -1;
       scene.updateBackCoverHighlight();
+      if (scene.getSelectedMovie()?.streaming) scene.onSelectionChange?.(scene.getSelectedMovie());
       retailAudio.playBoxFlip();
       scene.onConsoleLog(`[System] Flipped case: ${scene.isFlipped ? 'Back' : 'Front'}`, "system");
       return;
@@ -605,7 +652,7 @@ export function updateBackCoverHighlight(scene: StoreScene) {
   scene.heroFrontMesh.material = scene.heroFrontMaterials(movie);
   scene.applyNrBayWash?.(scene.heroFrontMesh);
   if (movie.streaming && scene.heroBackMesh) {
-    scene.heroBackMesh.material = createHeroRentalMaterials(movie, true, Math.min(scene.selectedLibraryIdx, 4));
+    refreshSleeve(scene, movie);
   }
 
   // Flipping changes the pose, never the physical rental construction.
@@ -666,7 +713,7 @@ export function ensureHeroCases(scene: StoreScene, movie: Movie, nrCase = false)
     // keyed internally, so a movie/cartridge title strips it right back off.
     syncJewelDressing(scene.heroFrontMesh, movie, gameDims);
     // Every wall and aisle uses the ordinary title-specific store-copy sleeve.
-    scene.heroBackMesh.material = createHeroRentalMaterials(movie, wantDetail !== null, probeIdx);
+    scene.heroBackMesh.material = createHeroRentalMaterials(movie, wantDetail !== null, probeIdx, scene.sleeveReader);
     scene.applyNrBayWash?.(scene.heroBackMesh);
     perfTrace.end(SP_HERO);
     if (movie.isSeries && !movie.streaming) scene.ensureSeriesEpisodes(movie);
@@ -802,12 +849,14 @@ export function rotateHeroFace(scene: StoreScene, dir: number) {
 }
 
 export function resetHeroFace(scene: StoreScene) {
+  scene.sleeveReader = null;
   scene.heroFace = 0;
   scene.heroFaceRot = 0;
   scene.heroEpisodeIdx = 0;
 }
 
 export function hideHeroCases(scene: StoreScene) {
+  scene.sleeveReader = null;
   scene.heroSlotKey = null;
   if (scene.heroFrontMesh) scene.heroFrontMesh.visible = false;
   if (scene.heroBackMesh) scene.heroBackMesh.visible = false;

@@ -749,7 +749,7 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 function updateMovieHUD(movie: Movie | null) {
-  if (!movie || isWelcomeActive()) return;
+  if (!movie || (isWelcomeActive() && storeScene?.mode !== 'inspect')) return;
 
   const isInspecting = storeScene?.mode === 'inspect';
   const requestable = isRequestTitle(movie, getJellyseerrConfig() !== null);
@@ -762,6 +762,15 @@ function updateMovieHUD(movie: Movie | null) {
   // BACK only — never advertise letter keys, clicks, or hold gestures here.
   const hint = document.getElementById('browse-hint');
   if (hint) {
+    if (isInspecting && movie.streaming && !isStreamingChoiceActive(movie)) {
+      const touch = isTouchInputActive();
+      hint.textContent = storeScene?.sleeveReader
+        ? (touch ? 'TAP SIDES TO TURN PAGES' : '↑ ↓ TURN PAGES  •  BACK TO CASE  •  OK TO CHECK OUT')
+        : storeScene?.isFlipped
+          ? (touch ? 'TAP THE BACK TO READ' : '↑ ↓ READ DETAILS  •  ◀ ▶ FLIP  •  OK TO CHECK OUT')
+          : (touch ? 'SWIPE TO READ THE BACK' : '◀ ▶ FLIP  •  OK TO CHECK OUT');
+      return;
+    }
     if (isTouchInputActive()) {
       hint.textContent = touchMovieHUDText(
         !!isInspecting, !!movie.game, !!movie.discovery, !!movie.collectionGap,
@@ -772,9 +781,7 @@ function updateMovieHUD(movie: Movie | null) {
       if (movie.game) {
         hint.textContent = 'FLIP CASE  •  OK TO RENT & PLAY THIS GAME';
       } else if (movie.streaming) {
-        hint.textContent = isStreamingChoiceActive(movie)
-          ? 'ARROWS SELECT SERVICE  •  OK TO CONFIRM  •  BACK TO CANCEL'
-          : 'FLIP CASE  •  OK TO CHECK OUT';
+        hint.textContent = '↑ ↓ SELECT SERVICE  •  OK TO CONFIRM  •  BACK TO CANCEL';
       } else if ((movie.discovery || movie.collectionGap) && !requestable) {
         hint.textContent = 'FLIP CASE  •  NOT IN STOCK';
       } else if (movie.discovery) {
@@ -2620,6 +2627,9 @@ async function buildStoreScene(preservePosterCache: boolean) {
 
     // Wire up state machine callbacks
     scene.onModeChange = (mode) => {
+      const hud = document.getElementById('hud-overlay');
+      if (hud) hud.dataset.mode = mode;
+      if (mode === 'inspect') dismissWelcome();
       logToConsole(`[System] Mode changed to: ${mode}`, 'system');
       // Set the generic per-mode hint first; for browse/inspect,
       // updateMovieHUD() below immediately refines it with movie-specific
@@ -2775,7 +2785,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       // You've just come in through the doors — ring the entry chime. (May stay
       // silent if the browser hasn't seen a user gesture yet; that's fine.)
       scene.playDoorChime();
-      triggerHostedWelcome({
+      if (scene.mode !== 'inspect') triggerHostedWelcome({
         isDemo: isDemoMode,
         isTouch: isTouchInputActive(),
         showToast: showClerkToast,

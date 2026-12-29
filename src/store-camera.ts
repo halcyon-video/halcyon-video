@@ -1,4 +1,4 @@
-import { STREAMING_PAIR_X } from './streaming-case-pose';
+import { pairHalfDepth, STREAMING_PAIR_X } from './streaming-case-pose';
 import { mobileStoreActive } from './mobile-store';
 import { selfLit } from './material-lighting';
 // Browse-camera targeting & selection presentation — extracted from
@@ -8,7 +8,7 @@ import { selfLit } from './material-lighting';
 // snapping. Every function takes the StoreScene as its first parameter and
 // reads/writes scene state exactly as the original methods did.
 import * as THREE from 'three';
-import { CASE_WIDTH, CASE_HEIGHT } from './video-case';
+import { CASE_WIDTH, CASE_HEIGHT, CASE_MEDIUM, VHS_RIM_RIGHT_FT, rentalBoxHeight, rentalBoxDepth } from './video-case';
 import { FIELD_Z_FRONT, BROWSE_WINDOW_SIZE, AISLE_SHELF_HEIGHTS, BOX_SPACING, UNIT_FRAME_HEIGHT, unitDepthAtHeight, BACK_WALL_UNIT_IDX, extraCopiesCount, MovieSlot, STORE_CENTER_X } from './store-layout';
 import { getActiveTheme } from './themes';
 import { activeStoreFormat } from './store-format';
@@ -544,6 +544,27 @@ export function updateCameraTarget(scene: StoreScene) {
 
       scene.targetCameraPos.set(cameraX, boxCenterY, cameraZ);
       scene.targetLookAt.set(fWorldX, boxCenterY, fWorldZ);
+      // The pair rotates around its centre. On the back the rental sleeve
+      // is on the right, with the thicker VHS hinge now on the left.
+      const reader = scene.sleeveReader;
+      if (streamingPair && reader && reader.movie === activeSlot.movie) {
+        const face = reader.face;
+        const hinge = CASE_MEDIUM === 'vhs' ? VHS_RIM_RIGHT_FT : 0;
+        const width = CASE_WIDTH + hinge, height = rentalBoxHeight(), depth = rentalBoxDepth();
+        const across = STREAMING_PAIR_X - hinge / 2 + (face.x + face.width / 2 - .5) * width;
+        const above = activeSlot.backYLift + (.5 - face.y - face.height / 2) * height;
+        const forward = pairHalfDepth(activeSlot.depth, depth) + depth / 2;
+        // In portrait the buttons sit below the label. On a wide phone
+        // they flank it, leaving the full central column for the print.
+        const available = mobileStoreActive() && aspect < 1.6
+          ? Math.max(.38, Math.min(.68, 1 - 234 / scene.container.clientHeight)) : .72;
+        const distance = Math.max(face.width * width / (.82 * aspect), face.height * height / available)
+          / (2 * Math.tan(vFov / 2));
+        const x = fWorldX + normalZ * across + normalX * forward;
+        const z = fWorldZ - normalX * across + normalZ * forward;
+        scene.targetLookAt.set(x, boxCenterY + above, z);
+        scene.targetCameraPos.set(x + normalX * distance, boxCenterY + above, z + normalZ * distance);
+      }
     }
   }
 

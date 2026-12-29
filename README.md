@@ -123,7 +123,10 @@ searches by title, actor, director, or genre. Add a year to narrow the list.
 Tap a counter monitor, ask the clerk to **Search the store**, or press `/`. Use up and down to
 choose a match and left and right to change pages, or tap a result on your
 phone. Streaming titles open their cases so you can read the back and
-choose a service before checkout.
+choose a service before checkout. Flip a streaming case and tap the printed
+label, or press up or down, for the full story, credits and availability.
+Tap either side of the print or use up and down to change pages. Back
+returns to the whole case.
 
 ![Inspecting a VHS rental case](docs/screenshots/v019/03-vhs-case.jpg)
 
