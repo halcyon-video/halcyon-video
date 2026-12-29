@@ -224,15 +224,7 @@ export function openFlatSearchOverlay(
     resultsGrid.parentElement!.scrollTop = 0;
     status.textContent = scope;
 
-    if (query.length === 0) {
-      resultsGrid.innerHTML = `
-        <div class="flat-search-empty-state">
-          <h3 class="flat-search-empty-title">Find a title</h3>
-          <p class="flat-search-empty-text">Search by title, director or genre.</p>
-        </div>
-      `;
-      return;
-    }
+    if (!query) return;
 
     const filtered = allMovies.filter(m => {
       return (
@@ -242,16 +234,8 @@ export function openFlatSearchOverlay(
       );
     });
 
-    if (filtered.length === 0) {
-      resultsGrid.innerHTML = `
-        <div class="flat-search-empty-state">
-          <h3 class="flat-search-empty-title">No matches</h3>
-          <p class="flat-search-empty-text"></p>
-        </div>
-      `;
-      // textContent, not template interpolation: the query is user input
-      const emptyText = resultsGrid.querySelector('.flat-search-empty-text');
-      if (emptyText) emptyText.textContent = `We couldn't find any matches for "${query}".`;
+    if (!filtered.length) {
+      status.textContent = 'No matches · ' + scope;
       return;
     }
 

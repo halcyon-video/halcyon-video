@@ -44,7 +44,9 @@
 .flat-logo-container { display: flex; flex: none; }
 .flat-brand-logo-img { width: clamp(82px, 8vw, 124px); display: block; filter: drop-shadow(0 3px 2px #0006); }
 .flat-location { flex: 1; display: flex; align-items: center; gap: 1vw; min-width: 0; }
-.flat-store-root :is(.flat-title, .flat-section-title-inline) {
+.flat-section-title-inline {
+  padding-left: 1.4vw;
+  border-left: 1px solid #ffffff50;
   font: 400 clamp(1.5rem, 2.5vw, 2.25rem)/1.2 var(--heading);
   white-space: nowrap;
   overflow: hidden;
@@ -52,7 +54,6 @@
   letter-spacing: .035em;
   text-shadow: 0 2px 0 #0006;
 }
-.flat-title, .flat-section-title-inline { padding-left: 1.4vw; border-left: 1px solid #ffffff50; }
 .flat-menu-container { position: relative; }
 .flat-header :is(.flat-menu-btn, .flat-back-btn), .flat-row-heading .flat-row-turn {
   display: flex;
@@ -351,9 +352,6 @@
   .flat-content:has(.flat-library-grid) { padding-inline: 0; }
   .flat-library-grid { grid-template-columns: minmax(0, 1fr); --box-limit: 132px; }
 }
-@media (max-width: 370px) {
-  .flat-store-root .flat-title { font-size: 6vw; }
-}
 @media (min-width: 821px) {
   .flat-library-grid { margin-top: clamp(18px, 4vh, 52px); }
   .flat-library-grid:has(.flat-library-card:only-child) { max-width: min(840px, 96vh); }
@@ -517,7 +515,6 @@
   .flat-logo-container .flat-brand-logo-img { width: 72px; }
   .flat-header button:not(.flat-menu-item) span { display: none; }
   .flat-section-title-inline { padding-left: 0; border: 0; }
-  .flat-title { margin-left: 6px; padding-left: 10px; }
   .flat-awning { height: 100px; }
   .flat-row-heading { gap: 9px; }
   .flat-row-count { font-size: .9rem; }
@@ -617,9 +614,6 @@
 .flat-search-results-grid .case { width: 100%; }
 .flat-search-results-grid .case__front { height: auto; aspect-ratio: 2 / 3; }
 .flat-search-results-grid .case__title { margin-top: 8px; }
-.flat-search-empty-state { grid-column: 1/-1; text-align: center; margin: 12vh auto 0; }
-.flat-search-empty-title { font: 400 clamp(2rem, 4vw, 4rem) var(--heading); }
-.flat-search-empty-text { color: var(--muted); overflow-wrap: anywhere; max-width: 42ch; font-size: 1.125rem; }
 @media (max-width: 640px) {
   .flat-search-header { padding-inline: 8px; font-size: 1.03rem; }
   .flat-search-input-wrapper { padding-inline: 8px; }

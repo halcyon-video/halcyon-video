@@ -36,7 +36,7 @@ export function buildAwning(name = brandString('brand-wordmark', 'HALCYON')): HT
   awning.appendChild(img);
 
   // Brand lettering overlay
-  const letters = document.createElement('div');
+  const letters = document.createElement('h1');
   letters.className = 'flat-awning-letters';
   const text = document.createElement('span');
   text.className = 'flat-awning-text';
@@ -108,10 +108,6 @@ export function bootFlatStore(
 
   const location = document.createElement('div');
   location.className = 'flat-location';
-  const title = document.createElement('h1');
-  title.className = 'flat-title';
-  title.textContent = libraries.length ? 'Choose an aisle' : 'Libraries';
-  location.appendChild(title);
 
   // SEARCH, as a thing you can touch. The overlay itself has existed all
   // along, but the only way in was the bare "/" key — which a phone visitor
@@ -283,6 +279,8 @@ export function bootFlatStore(
   } else {
     const grid = document.createElement('div');
     grid.className = 'flat-library-grid';
+    grid.setAttribute('role', 'group');
+    grid.setAttribute('aria-label', 'Libraries');
     grid.dataset.frame = theme.shelving.frame;
 
     libraries.forEach((lib, idx) => {
