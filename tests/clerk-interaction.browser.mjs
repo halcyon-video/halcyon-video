@@ -84,7 +84,7 @@ try {
   await page.evaluate(() => { window.chat.setNear(true); });
   await page.tap('.clerk-prompt');
   assert.equal(await page.evaluate(() => window.chat.isChatting()), true, 'touch cannot open chat');
-  await click('Looking for something specific');
+  await click('Search the store');
   assert.equal(await page.evaluate(() => window.searches), 1);
 
   // Repeated confirmation cannot create duplicate orders. A completion after

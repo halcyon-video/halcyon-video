@@ -61,3 +61,13 @@ test('the floor is home on a phone and the overview is home on a computer', () =
   assert.equal(storeDepth(at('walk-around'), true, ui, false, true), 1, 'the address card');
   assert.equal(storeDepth(null, true, { ...ui, isAnyOverlayOpen: true, isLoginOpen: true }, false, false), 0, 'sign-in is an entrance');
 });
+
+test('a clerk search counts once above the standing spot, regardless of the parked camera', () => {
+  const search = { ...ui, isAnyOverlayOpen: true, isSearchingFromWalk: true };
+  for (const phone of [true, false]) {
+    const walking = storeDepth(at('walk-around'), phone, ui, false, false);
+    for (const under of ['library-select', 'overview', 'browse']) {
+      assert.equal(storeDepth(at(under), phone, search, false, false), walking + 1);
+    }
+  }
+});

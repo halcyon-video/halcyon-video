@@ -756,10 +756,12 @@ export function updateSelectionArrow(scene: StoreScene) {
   scene.updateSelectionArrowLabel(scene.getActiveAisleName());
 }
 
-export function jumpToTitle(scene: StoreScene, query: string, opts: { flip?: boolean } = {}): boolean {
+export function jumpToTitle(scene: StoreScene, query: string | MovieSlot['movie'], opts: { flip?: boolean } = {}): boolean {
   // T23: no search-warping out of an active rental lockout.
   if (scene.mode === 'backroom' && !scene.rentalUnlocked) return false;
-  const q = query.toLowerCase();
+  // The counter already resolved a specific copy. Never substitute a title
+  // that happens to contain its id, or an equal id from a different server.
+  const q = typeof query === 'string' ? query.toLowerCase() : '';
   // Rank candidates: exact id/title beats prefix beats substring, and a
   // shelving slot beats a display-stand copy of the same tier (the aisle
   // shelf is the title's canonical home).
@@ -767,8 +769,13 @@ export function jumpToTitle(scene: StoreScene, query: string, opts: { flip?: boo
   let bestRank = -1;
   scene.slotsByPosition.forEach((s) => {
     if (s.hidden || s.unitIdx >= BACK_WALL_UNIT_IDX) return;
-    const t = s.movie.title.toLowerCase();
-    let rank = s.movie.id === query || t === q ? 6 : t.startsWith(q) ? 4 : t.includes(q) ? 2 : -1;
+    let rank = 6;
+    if (typeof query !== 'string') {
+      if (s.movie.id !== query.id || s.movie.sourceId !== query.sourceId) return;
+    } else {
+      const t = s.movie.title.toLowerCase();
+      rank = s.movie.id === query || t === q ? 6 : t.startsWith(q) ? 4 : t.includes(q) ? 2 : -1;
+    }
     if (rank < 0) return;
     if (s.source !== 'fixture') rank += 1;
     if (rank > bestRank) { bestRank = rank; target = s; }

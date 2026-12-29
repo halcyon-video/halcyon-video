@@ -219,6 +219,7 @@ export class EntranceCheckout implements StoreFixture {
   // behaviour). The diegetic search terminal pins this to the query line (0)
   // so the cursor doesn't wander down into the result list.
   private terminalCursorLine: number | null = null;
+  private terminalHighlight?: number;
 
   // The station-0 monitor screen doubles as the live search terminal. Its
   // world transform (once the CRT model has loaded) lets the camera dock
@@ -226,6 +227,7 @@ export class EntranceCheckout implements StoreFixture {
   // (known synchronously, before the GLTF resolves) so a camera move can be
   // requested immediately even on a cold start.
   private searchScreenMesh: THREE.Mesh | null = null;
+  private terminalGlass: THREE.MeshPhysicalMaterial | null = null;
   private searchStationOrigin = new THREE.Vector3();
   private searchStationRotY = 0;
   private doors: VestibuleDoor[] = [];
@@ -1155,6 +1157,7 @@ export class EntranceCheckout implements StoreFixture {
 
     const terminalRoot = new THREE.Group();
     terminalRoot.name = 'counter-terminal-hardware';
+    terminalRoot.userData.catalogTerminal = true;
     parent.add(terminalRoot);
     const stationGroups = stations.map((st, index) => {
       const g = new THREE.Group();
@@ -1252,7 +1255,7 @@ export class EntranceCheckout implements StoreFixture {
             // dome, and at the tube default it mirrors the whole bright store
             // over the rental menu the clerk has to read (the old flat pane only
             // ever caught the ceiling lights).
-            (glassMesh as THREE.Mesh).material = makeCrtGlassMaterial({ intensity: 0.5, roughness: 0.14 });
+            (glassMesh as THREE.Mesh).material = this.monitorGlass(idx);
             (glassMesh as THREE.Mesh).castShadow = false;
             (glassMesh as THREE.Mesh).renderOrder = 1;
           }
@@ -1354,7 +1357,7 @@ export class EntranceCheckout implements StoreFixture {
           screen.position.set(0, 0.72, 0.615);
           g.add(screen);
           if (usesTubeEffects) {
-            const gloss = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.72), makeCrtGlassMaterial());
+            const gloss = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.72), this.monitorGlass(idx));
             gloss.position.set(0, 0.72, 0.619);
             gloss.renderOrder = 1;
             g.add(gloss);
@@ -1506,7 +1509,16 @@ export class EntranceCheckout implements StoreFixture {
     drawn.forEach((line, i) => {
       const y = bodyTop + i * lineH;
       const text = line.slice(0, 40);
+      // Reverse video survives a curved tube and keeps the query cursor
+      // separate from the result that will open on confirmation.
+      const highlighted = i === this.terminalHighlight;
+      if (highlighted) {
+        ctx.fillStyle = palette.bar;
+        ctx.fillRect(PAD_X - CH * 0.5, y - 2, SAFE_W + CH, lineH);
+        ctx.fillStyle = palette.ink;
+      }
       ctx.fillText(text, PAD_X, y);
+      if (highlighted) ctx.fillStyle = palette.text;
       if (i === cursorIdx && this.terminalCursorOn) {
         const w = ctx.measureText(text).width;
         ctx.fillRect(PAD_X + w + CH * 0.4, y + FONT_PX * 0.1, CH * 0.7, FONT_PX * 0.9);
@@ -1551,13 +1563,31 @@ export class EntranceCheckout implements StoreFixture {
     if (this.terminalLcdTex) this.terminalLcdTex.needsUpdate = true;
   }
 
+  // Keep passing reflections while the desk is idle. Close to the tube the
+  // same highlight can obscure the first few letters of an entire column.
+  // Loading the model after a menu opened must give the same result.
+  private monitorGlass(station: number): THREE.MeshPhysicalMaterial {
+    const glass = makeCrtGlassMaterial({ intensity: 0.5, roughness: 0.14 });
+    if (station === 0) {
+      this.terminalGlass = glass;
+      this.updateTerminalGlare();
+    }
+    return glass;
+  }
+
+  private updateTerminalGlare() {
+    if (this.terminalGlass) this.terminalGlass.opacity = this.terminalLines ? 0.035 : 1;
+  }
+
   // Mirror arbitrary text onto the desk CRTs (the diegetic search terminal
   // feeds its query + results through here every keystroke). Pass null to
   // fall back to the idle screen. `cursorLine` pins the blinking cursor block
   // to a specific line (e.g. 0 for the query line); omitted = last line.
-  setTerminalText(lines: string[] | null, cursorLine?: number) {
+  setTerminalText(lines: string[] | null, cursorLine?: number, highlight?: number) {
     this.terminalLines = lines;
+    this.updateTerminalGlare();
     this.terminalCursorLine = cursorLine ?? null;
+    this.terminalHighlight = highlight;
     this.drawTerminal();
   }
 
@@ -1803,6 +1833,7 @@ export class EntranceCheckout implements StoreFixture {
     this.terminalCanvas = null;
     this.terminalLcdCanvas = null;
     this.searchScreenMesh = null;
+    this.terminalGlass = null;
     this.bagMouthWorld = null;
     this.bag?.dispose(); // dropped items' geometry/materials are caller-owned — only refs drop
     this.bag = null;

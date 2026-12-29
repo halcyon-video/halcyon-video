@@ -48,7 +48,7 @@ export function backTrail(history: HistoryLike, ladder: BackLadder, now = () => 
   };
 }
 
-export interface StoreUi { isAnyOverlayOpen: boolean; isPlaybackActive: boolean; isLoginOpen: boolean; isSetupOpen: boolean }
+export interface StoreUi { isSearchingFromWalk?: boolean; isAnyOverlayOpen: boolean; isPlaybackActive: boolean; isLoginOpen: boolean; isSetupOpen: boolean }
 
 export function storeDepth(scene: Pick<StoreScene, 'mode' | 'walkReturnPose'> | null, phone: boolean, ui: StoreUi,
   choosing: boolean, cardOpen: boolean): number {
@@ -57,7 +57,9 @@ export function storeDepth(scene: Pick<StoreScene, 'mode' | 'walkReturnPose'> | 
   if (!scene) return over;
   // Phones stand on the shop floor and computers in the overview.
   const overview = phone ? 1 : 0;
-  if (scene.mode === 'walk-around') return over + (phone ? 0 : 1);
+  // Search parks the walking camera and temporarily reveals its prior mode.
+  // The visitor still needs just one Back to be standing where they were.
+  if (ui.isSearchingFromWalk || scene.mode === 'walk-around') return over + (phone ? 0 : 1);
   if (scene.mode === 'overview' || scene.mode === 'library-select') return over + overview;
   if (scene.mode === 'inspect') {
     return over + (choosing ? 1 : 0) + (scene.walkReturnPose ? (phone ? 1 : 2) : overview + 2);

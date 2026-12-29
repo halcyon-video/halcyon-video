@@ -119,7 +119,11 @@ Shelf browsing moves case by case without duplicate dead ends. Pick up a
 title to see its real cover on a correctly proportioned rental shell, then
 flip it for synopsis, cast, runtime, ratings, and a technical table generated
 from the file's media streams. TV seasons use box sets, and the clerk's CRT
-searches by title, director, or genre.
+searches by title, actor, director, or genre. Add a year to narrow the list.
+Tap a counter monitor, ask the clerk to **Search the store**, or press `/`. Use up and down to
+choose a match and left and right to change pages, or tap a result on your
+phone. Streaming titles open their cases so you can read the back and
+choose a service before checkout.
 
 ![Inspecting a VHS rental case](docs/screenshots/v019/03-vhs-case.jpg)
 

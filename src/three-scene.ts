@@ -1480,9 +1480,9 @@ export class StoreScene {
   // feeds its query + results through here every keystroke). Pass null to
   // fall back to the idle screen. `cursorLine` pins the blinking cursor to a
   // specific line (0 = the query line while searching).
-  public setTerminalText(lines: string[] | null, cursorLine?: number) {
+  public setTerminalText(lines: string[] | null, cursorLine?: number, highlight?: number) {
     this.requestRender();
-    this.entrance?.setTerminalText(lines, cursorLine);
+    this.entrance?.setTerminalText(lines, cursorLine, highlight);
   }
 
   // ─── Diegetic search camera dock ───────────────────────────────────────────
@@ -3836,7 +3836,7 @@ export class StoreScene {
   // browse -> arrow-key walk. `query` matches a movie id exactly or a title
   // case-insensitively as a substring. Mirrors jumpFromEndcapToMovie()'s state
   // handoff. Returns false when no visible aisle/fixture slot matches.
-  public jumpToTitle(query: string, opts: { flip?: boolean } = {}): boolean { return cam.jumpToTitle(this, query, opts); }
+  public jumpToTitle(query: string | Movie, opts: { flip?: boolean } = {}): boolean { return cam.jumpToTitle(this, query, opts); }
 
   // Harness hooks for --state wrapup (src/harness.ts): park the browse
   // selection on the TOP shelf row (so the next moveUp() exercises the

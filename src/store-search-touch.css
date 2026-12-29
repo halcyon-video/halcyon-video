@@ -1,0 +1,87 @@
+/* A close-up of the rental terminal. Its palette follows the store year. */
+#store-search {
+  --edge: max(10px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  position: fixed;
+  inset: calc(var(--offset) + var(--available) / 2) 0 auto;
+  transform: translateY(-50%);
+  margin: 0 auto;
+  width: min(480px, 94vw);
+  max-width: none;
+  max-height: calc(var(--available) - var(--edge) * 2);
+  border: 5px ridge #b9afa1;
+  border-radius: 12px;
+  padding: 8px;
+  background: var(--screen-background);
+  color: var(--screen-text);
+  box-shadow: 0 8px 28px #0009, inset 0 0 0 3px #231f17;
+  color-scheme: dark;
+  font: bold 16px/1.25 'Courier New', monospace;
+}
+#store-search[open] { display: flex; flex-direction: column; }
+#store-search::backdrop { background: #02050d99; }
+#store-search :is(header, footer) {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--screen-ink);
+  background: var(--screen-bar);
+}
+#store-search header { padding-left: 10px; }
+#store-search footer[hidden] { display: none; }
+#store-search button {
+  background: transparent;
+  color: inherit;
+  border: none;
+  padding: 6px 10px;
+  min-height: 44px;
+  font: inherit;
+  touch-action: manipulation;
+}
+#store-search button:disabled { opacity: .5; }
+#store-search button:focus-visible { outline: 2px dashed currentColor; outline-offset: -4px; }
+#store-search input {
+  flex: none;
+  width: 100%;
+  height: 48px;
+  margin-top: 8px;
+  border: 1px solid var(--screen-bar);
+  border-radius: 0;
+  outline-offset: -3px;
+  outline-color: var(--screen-bar);
+  padding: 0 9px;
+  background: transparent;
+  color: inherit;
+  font: 16px/1.25 sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#store-search input::placeholder { color: inherit; opacity: .85; }
+#store-search p { flex: none; padding: 8px; font-size: 15px; }
+#store-search .results { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+#store-search .results button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  text-align: left;
+  gap: 2px 8px;
+  font: 16px/1.25 sans-serif;
+  min-height: 58px;
+  border-top: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+}
+#store-search .results strong { overflow-wrap: anywhere; }
+#store-search .results span { grid-column: 1; font-size: 14px; }
+#store-search .results span:last-child {
+  grid-area: 1 / 2 / 3 / 3;
+  font: bold 16px monospace;
+}
+#store-search .results button:is(:active, [aria-current]) {
+  background: var(--screen-bar);
+  color: var(--screen-ink);
+}
+@media (max-height: 420px) {
+  #store-search { --edge: 4px; padding: 4px; }
+  #store-search input { margin: 0; height: 44px; }
+  #store-search p { padding-block: 3px; }
+}
