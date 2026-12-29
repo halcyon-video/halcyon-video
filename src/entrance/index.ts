@@ -52,7 +52,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createGlassSurfaceNormalMap, createHvacVentTexture, useCheapMaterials } from '../canvas-textures';
 import { getTubeMaskCanvas } from '../crt-tube';
-import { makeCrtGlassMaterial, addGlassReflectionPane } from '../glass-reflection';
+import { makeCrtGlassMaterial, addVestibuleReflection } from '../glass-reflection';
 import { assetUrl } from '../asset-url';
 import { FixtureContext, StoreFixture } from '../fixtures';
 import { getActiveTheme, themeKneeGoldHex } from '../themes';
@@ -254,14 +254,8 @@ export class EntranceCheckout implements StoreFixture {
       m.receiveShadow = true;
       group.add(m);
       this.ctx.addCollider(m);
-      // Every glazed panel gets its reflection back (glass-reflection.ts): the
-      // pane's 0.06 opacity was cutting the env reflection to 6% along with
-      // the tint, which is why a full-height glazed chamber read as flat film.
-      // FrontSide, not DoubleSide: these panels are SLABS, and outward normals
-      // mean the far faces are depth-rejected behind the near one, so the
-      // reflection adds exactly once instead of twice through the thickness.
-      // No collider for the reflection — only `m` is solid.
-      if (isGlass) addGlassReflectionPane(m, group, { side: THREE.FrontSide });
+      // Only the solid panel is a collider.
+      if (isGlass) addVestibuleReflection(m, group);
       return m;
     };
 
@@ -326,14 +320,16 @@ export class EntranceCheckout implements StoreFixture {
     // preset's frameColor when the active theme defines one — see StoreTheme.frameColorOverride.
     const resolvedFrameColor = getActiveTheme().frameColorOverride ?? spec.frameColor;
     const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(resolvedFrameColor), roughness: 0.5, metalness: 0.8 });
-    // Matched to the store side-wall + storefront glass (was color 0xeef2f4 /
-    // roughness 0.04, which read subtly different from the rest): same tint,
-    // gloss, and the faint "living glass" clearcoat ripple. Shared by the
-    // vestibule walls AND the door leaves, so this unifies both.
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xddf0ff, transparent: true, opacity: 0.06, roughness: 0.05, metalness: 0.0, envMapIntensity: 1.2,
-      // Clearcoat ripple dropped on quality low (see setCheapMaterials).
+    // A visitor looks through a closed box, not a flat window. Its outward
+    // normals give us one front face from either direction. Tinting both
+    // faces with the lit window material turned the counter grey, especially
+    // under the public store's bright environment. Keep the tint just visible
+    // here and let the separate reflection show the outline of the glass.
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xddf0ff, transparent: true, opacity: 0.006, side: THREE.FrontSide,
+      roughness: 0.05, metalness: 0, envMapIntensity: 1.2,
       ...(useCheapMaterials() ? {} : { clearcoat: 0.4, clearcoatRoughness: 0.05, clearcoatNormalMap: createGlassSurfaceNormalMap(), clearcoatNormalScale: new THREE.Vector2(0.1, 0.1) }),
-      side: THREE.DoubleSide }); // clear, fresnel-reflective (0.12 -> 0.06, see windows.ts — kill the gray veil)
+    });
     // Constant effective reflection strength across day/night display gains
     // (1.2 x the day gain 1.3) — the vestibule chamber runs full height, and
     // its fresnel-grazing panes overhead blew out white under night's 3.0 env

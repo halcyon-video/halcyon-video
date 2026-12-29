@@ -10,7 +10,7 @@ import { finishedPanelGeometry } from '../joinery-model';
 //   'single'   — a lighter pull-door variant: thinner frame, a vertical pull
 //     handle instead of a push bar, opens one direction only.
 import * as THREE from 'three';
-import { addGlassReflectionPane } from '../glass-reflection';
+import { addVestibuleReflection } from '../glass-reflection';
 import { FixtureContext } from '../fixtures';
 import { StorefrontSpec } from '../store-layout';
 import { createDoorLeafFrame, createDoorPushBarGeometry } from './door-leaf';
@@ -116,11 +116,8 @@ export function buildVestibuleDoor(
     glassMesh.castShadow = false;
     glassMesh.receiveShadow = true;
     addToDoorGroup(glassMesh, false);
-    // Reflection the leaf's 0.06-opacity glass can't show on its own — see
-    // glass-reflection.ts. FrontSide because the leaf is a slab (outward
-    // normals; the far faces depth-reject behind the near one), and it goes on
-    // doorGroup directly so it swings with the leaf but never becomes a collider.
-    addGlassReflectionPane(glassMesh, doorGroup, { side: THREE.FrontSide });
+    // Swing with the leaf without adding a second collider.
+    addVestibuleReflection(glassMesh, doorGroup);
 
     if (isSingle) {
       // Vertical pull handles on both interior and exterior near the leaf's free edge (latch stile).
@@ -154,11 +151,8 @@ export function buildVestibuleDoor(
     glassMesh.castShadow = false;
     glassMesh.receiveShadow = true;
     addToDoorGroup(glassMesh, false);
-    // Reflection the leaf's 0.06-opacity glass can't show on its own — see
-    // glass-reflection.ts. FrontSide because the leaf is a slab (outward
-    // normals; the far faces depth-reject behind the near one), and it goes on
-    // doorGroup directly so it swings with the leaf but never becomes a collider.
-    addGlassReflectionPane(glassMesh, doorGroup, { side: THREE.FrontSide });
+    // Swing with the leaf without adding a second collider.
+    addVestibuleReflection(glassMesh, doorGroup);
 
     if (isSingle) {
       const latchOffset = hingeOnLeftOrInner ? (w / 2 - 0.22) : -(w / 2 - 0.22);

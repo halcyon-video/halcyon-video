@@ -216,3 +216,12 @@ export function addGlassReflectionPane(
   parent.add(pane);
   return pane;
 }
+
+/** Vestibule walls and moving doors share the sightline into the store.
+ * Reflect once per slab. Attenuate both specular layers, since Three uses
+ * scene.environmentIntensity in place of envMapIntensity for a shared probe.
+ * Keep the stronger reflection on the perimeter windows and display glass.
+ */
+export function addVestibuleReflection(glass: THREE.Mesh, parent: THREE.Object3D): void {
+  addGlassReflectionPane(glass, parent, { side: THREE.FrontSide, layerGain: 0.018 });
+}
