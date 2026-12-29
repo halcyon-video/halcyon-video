@@ -7,13 +7,12 @@ import type { StoreTheme } from '../themes';
 import { getActiveTheme, applyThemeCssVars } from '../themes';
 import { getActiveLogoSpec } from '../logo-spec';
 import { drawLogo } from '../logo-renderer';
-import { buildLibraryRows } from './flat-rows';
+import { buildLibraryRows, bindShelfControls } from './flat-rows';
 import { initFlatNavigation, setLibraryFocus, setButtonFocus, setFocus } from './flat-nav';
 import { beginFlatSession, endFlatSession, flatSignal } from './flat-lifecycle';
 import { brandString } from '../brand-pack';
 
 
-let isNavInitialized = false;
 let activeGameMovies: Movie[] = [];
 let activeDiscoveryMovies: Movie[] = [];
 
@@ -78,11 +77,11 @@ export function bootFlatStore(
 ): void {
   activeGameMovies = gameMovies;
   activeDiscoveryMovies = discoveryMovies;
-  // Open (or reuse) the flat session so every window listener registered below
-  // and by flat-nav/flat-detail is scoped to a signal teardownFlatStore() can
-  // abort on an in-process swap back to 3D. Idempotent: internal re-renders
-  // (the Back button re-runs bootFlatStore) reuse the same session.
+  // Back rebuilds the library directory. Retire the previous directory's
+  // window and menu listeners, including references to the old catalog.
+  endFlatSession();
   beginFlatSession();
+  mount.classList.remove('flat-browsing');
   // Clear any existing content
   mount.innerHTML = '';
 
@@ -107,15 +106,12 @@ export function bootFlatStore(
   // no second copy of the artwork anywhere.
   logoContainer.appendChild(buildBrandLogoImg(theme));
 
+  const location = document.createElement('div');
+  location.className = 'flat-location';
   const title = document.createElement('h1');
   title.className = 'flat-title';
-  title.textContent = brandString('flat-title', 'HALCYON  STREAMING');
-
-  // The two-tone house tagline under the wordmark.
-  const tagline = document.createElement('span');
-  tagline.className = 'flat-total-access-tag';
-  tagline.innerHTML = `<span class="flat-total-access-blue">${brandString('flat-tagline-lead', 'HOME')}</span>`
-    + ` <span class="flat-total-access-yellow">${brandString('flat-tagline-tail', 'CINEMA')}</span>`;
+  title.textContent = 'Libraries';
+  location.appendChild(title);
 
   // SEARCH, as a thing you can touch. The overlay itself has existed all
   // along, but the only way in was the bare "/" key — which a phone visitor
@@ -140,7 +136,7 @@ export function bootFlatStore(
   const menuContainer = document.createElement('div');
   menuContainer.className = 'flat-menu-container';
   menuContainer.innerHTML = `
-    <button class="flat-menu-btn" aria-haspopup="true" aria-expanded="false" id="btn-flat-menu">
+    <button class="flat-menu-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" id="btn-flat-menu">
       <svg class="flat-menu-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="3" y1="12" x2="21" y2="12"></line>
         <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -189,8 +185,7 @@ export function bootFlatStore(
   `;
 
   header.appendChild(logoContainer);
-  header.appendChild(title);
-  header.appendChild(tagline);
+  header.appendChild(location);
   header.appendChild(searchContainer);
   header.appendChild(menuContainer);
 
@@ -262,7 +257,7 @@ export function bootFlatStore(
   });
 
   // Close dropdown on click outside
-  window.addEventListener('click', (e) => {
+  mount.addEventListener('click', (e) => {
     if (dropdown.classList.contains('visible') && !menuContainer.contains(e.target as HTMLElement)) {
       dropdown.classList.remove('visible');
       menuBtn.setAttribute('aria-expanded', 'false');
@@ -277,8 +272,8 @@ export function bootFlatStore(
 
   const gridTitle = document.createElement('h2');
   gridTitle.className = 'flat-section-title';
-  gridTitle.textContent = 'Select a Library';
-  content.appendChild(gridTitle);
+  gridTitle.textContent = 'Choose an aisle';
+  if (libraries.length) content.appendChild(gridTitle);
 
   mount.appendChild(content);
   if (libraries.length === 0) {
@@ -286,9 +281,8 @@ export function bootFlatStore(
     const emptyGrid = document.createElement('div');
     emptyGrid.className = 'flat-library-empty-state';
     emptyGrid.innerHTML = `
-      <span class="flat-library-empty-icon">🔌</span>
-      <h3 class="flat-library-empty-title">No Libraries Synced</h3>
-      <p class="flat-library-empty-text">Please open settings or reconnect to ${provider().displayName} to synchronize your media libraries.</p>
+      <h3 class="flat-library-empty-title">Opening day</h3>
+      <p class="flat-library-empty-text">Open Menu and choose Store Settings to add streaming services or connect ${provider().displayName}.</p>
     `;
     content.appendChild(emptyGrid);
   } else {
@@ -300,8 +294,7 @@ export function bootFlatStore(
       card.className = 'flat-library-card';
       card.setAttribute('tabindex', '0');
       card.dataset.libraryId = lib.id;
-      // Watermark letter rendered by .flat-library-card::after
-      card.dataset.initial = (lib.name.trim().charAt(0) || '#').toUpperCase();
+      card.setAttribute('role', 'button');
 
       const aisleEl = document.createElement('span');
       aisleEl.className = 'flat-library-aisle';
@@ -313,11 +306,26 @@ export function bootFlatStore(
 
       const countEl = document.createElement('p');
       countEl.className = 'flat-library-count';
-      countEl.textContent = `${lib.movies.length} titles`;
+      countEl.textContent = lib.movies.length === 1 ? '1 title' : lib.movies.length + ' titles';
 
       card.appendChild(aisleEl);
       card.appendChild(nameEl);
       card.appendChild(countEl);
+      const samples = document.createElement('div');
+      samples.className = 'flat-library-samples';
+      // Shared catalogs can have the same opening titles in every aisle.
+      for (let i = 0; i < lib.movies.length; i++) {
+        const movie = lib.movies[(idx * 3 + i) % lib.movies.length];
+        if (!movie.posterUrl) continue;
+        const cover = document.createElement('img');
+        cover.alt = '';
+        cover.src = movie.posterUrl;
+        cover.loading = 'lazy';
+        cover.addEventListener('error', () => cover.remove(), { once: true });
+        samples.appendChild(cover);
+        if (samples.childElementCount === 3) break;
+      }
+      card.appendChild(samples);
       grid.appendChild(card);
 
       // Event listeners to load library
@@ -343,11 +351,7 @@ export function bootFlatStore(
     }
   }
 
-  // Initialize navigation key/mouse handlers once
-  if (!isNavInitialized) {
-    initFlatNavigation();
-    isNavInitialized = true;
-  }
+  initFlatNavigation();
 }
 
 /**
@@ -358,14 +362,11 @@ export function bootFlatStore(
  */
 export function teardownFlatStore(mount: HTMLElement): void {
   endFlatSession();
-  // Force nav to re-bind on the next flat entry — its listeners were just
-  // aborted, but the once-only guard would otherwise skip re-initialization.
-  isNavInitialized = false;
   document
     .querySelectorAll('.flat-detail-overlay, .flat-search-overlay')
     .forEach((el) => el.remove());
   mount.innerHTML = '';
-  mount.classList.remove('flat-store-root');
+  mount.classList.remove('flat-store-root', 'flat-browsing');
   const hud = document.getElementById('hud-overlay');
   if (hud) hud.style.display = '';
 }
@@ -376,30 +377,34 @@ function loadLibrary(
   allLibraries: JellyfinLibrary[],
   mountEl: HTMLElement
 ) {
+  mountEl.classList.add('flat-browsing');
   contentEl.innerHTML = '';
+  contentEl.scrollTop = 0;
   contentEl.dataset.activeLibraryId = lib.id;
 
-  const sectionHeader = document.createElement('div');
-  sectionHeader.className = 'flat-section-header';
+  const sectionHeader = mountEl.querySelector<HTMLElement>('.flat-location')!;
+  sectionHeader.replaceChildren();
 
   const backBtn = document.createElement('button');
   backBtn.className = 'flat-back-btn';
-  backBtn.textContent = '← Back to Libraries';
+  backBtn.setAttribute('aria-label', 'Back to libraries');
+  backBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M19 12H4m7-7-7 7 7 7"/></svg><span>Libraries</span>';
   backBtn.addEventListener('click', () => {
     bootFlatStore(allLibraries, mountEl, activeGameMovies, activeDiscoveryMovies, lib.id);
   });
 
-  const libTitle = document.createElement('h2');
+  const libTitle = document.createElement('h1');
   libTitle.className = 'flat-section-title-inline';
   libTitle.textContent = lib.name;
 
   sectionHeader.appendChild(backBtn);
   sectionHeader.appendChild(libTitle);
-  contentEl.appendChild(sectionHeader);
+
 
   // Build rows
   const rowsEl = buildLibraryRows(lib, activeGameMovies, activeDiscoveryMovies);
   contentEl.appendChild(rowsEl);
+  bindShelfControls(rowsEl);
 
   // Verify if library rows have any movie cases
   const firstCase = rowsEl.querySelector('.case') as HTMLElement;
@@ -407,15 +412,13 @@ function loadLibrary(
     const emptyState = document.createElement('div');
     emptyState.className = 'flat-library-empty-state';
     emptyState.innerHTML = `
-      <span class="flat-library-empty-icon">📼</span>
-      <h3 class="flat-library-empty-title">Empty Library</h3>
-      <p class="flat-library-empty-text">This library does not contain any titles yet. Connect media sources to sync content!</p>
+      <h3 class="flat-library-empty-title">No titles yet</h3>
+      <p class="flat-library-empty-text">Choose another library or check your sources in Store Settings.</p>
     `;
     contentEl.appendChild(emptyState);
     
     // Focus back button
-    backBtn.classList.add('is-focused');
-    backBtn.focus();
+    setButtonFocus(backBtn);
   } else {
     setFocus(firstCase);
   }

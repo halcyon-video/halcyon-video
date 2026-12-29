@@ -2,6 +2,8 @@ import { JellyfinLibrary, Movie } from '../jellyfin';
 import { activeMediaCutoff } from '../media-release-date';
 import { selectNewReleases } from '../store-new-releases';
 import { createCase } from './flat-case';
+import { flatSignal } from './flat-lifecycle';
+import { setFocus } from './flat-nav';
 
 export function buildLibraryRows(
   library: JellyfinLibrary,
@@ -93,7 +95,14 @@ function createRowElement(title: string, movies: Movie[]): HTMLElement {
   const rowTitle = document.createElement('h3');
   rowTitle.className = 'flat-row-title';
   rowTitle.textContent = title;
-  row.appendChild(rowTitle);
+  const heading = document.createElement('div');
+  heading.className = 'flat-row-heading';
+  heading.appendChild(rowTitle);
+  const count = document.createElement('span');
+  count.className = 'flat-row-count';
+  count.textContent = movies.length === 1 ? '1 title' : movies.length + ' titles';
+  heading.appendChild(count);
+  row.appendChild(heading);
 
   const scrollContainer = document.createElement('div');
   scrollContainer.className = 'flat-row-scroll-container';
@@ -103,6 +112,53 @@ function createRowElement(title: string, movies: Movie[]): HTMLElement {
     scrollContainer.appendChild(caseEl);
   });
 
+  // The remote steps one case at a time. Mouse users can page a shelf
+  // without a horizontal wheel. Touch keeps its native, continuous pan.
+  for (const direction of [-1, 1]) {
+    const turn = document.createElement('button');
+    turn.className = 'flat-row-turn';
+    turn.setAttribute('tabindex', '-1');
+    turn.setAttribute('aria-label', (direction < 0 ? 'Previous' : 'Next') + ' titles in ' + title);
+    turn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>';
+    heading.appendChild(turn);
+  }
+
   row.appendChild(scrollContainer);
   return row;
+}
+
+// Observe mounted tracks only. The poster slots have fixed sizes, so their
+// scroll range can change on resize, but never as more images decode.
+export function bindShelfControls(rows: HTMLElement) {
+  const signal = flatSignal();
+  const refresh = (track: HTMLElement) => {
+    const [prev, next] = track.parentElement!.querySelectorAll<HTMLButtonElement>('.flat-row-turn');
+    const end = track.scrollWidth - track.clientWidth;
+    prev.hidden = next.hidden = end <= 1;
+    prev.disabled = track.scrollLeft <= 1;
+    next.disabled = track.scrollLeft >= end - 1;
+  };
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) refresh(entry.target as HTMLElement);
+  });
+  signal?.addEventListener('abort', () => observer.disconnect(), { once: true });
+  for (const track of rows.querySelectorAll<HTMLElement>('.flat-row-scroll-container')) {
+    observer.observe(track);
+    track.addEventListener('scroll', () => refresh(track), { passive: true });
+    const buttons = track.parentElement!.querySelectorAll<HTMLButtonElement>('.flat-row-turn');
+    buttons.forEach((btn, i) => btn.addEventListener('click', () => {
+      const gutter = parseFloat(getComputedStyle(track).paddingLeft);
+      const start = track.scrollLeft + gutter;
+      const end = track.scrollLeft + track.clientWidth - gutter;
+      const cases = Array.from(track.querySelectorAll<HTMLElement>('.case'));
+      // Page onto the first case that wasn't entirely shown. Align its
+      // near edge, leaving room to read the label on both ends.
+      const first = i ? cases.find(c => c.offsetLeft + c.offsetWidth > end + 1)
+        : cases.reverse().find(c => c.offsetLeft < start - 1);
+      if (!first) return;
+      track.scrollLeft = i ? first.offsetLeft - gutter
+        : first.offsetLeft + first.offsetWidth + gutter - track.clientWidth;
+      setFocus(first);
+    }));
+  }
 }

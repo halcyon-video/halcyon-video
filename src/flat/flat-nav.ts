@@ -4,8 +4,6 @@ import { isFlatSearchOverlayOpen } from './flat-search';
 import { flatSignal } from './flat-lifecycle';
 import { flatInputTarget } from './flat-input';
 
-let isNavigatingWithKeyboard = false;
-
 // Cached reference to whichever element currently carries `.is-focused` among the ones this
 // module manages (.case / .flat-library-card / .flat-back-btn / .flat-menu-btn). Kept in sync
 // by setFocus/setButtonFocus/setLibraryFocus below. A couple of other modules (the details
@@ -28,39 +26,56 @@ function getCurrentFocused(): HTMLElement | null {
   return focusedElement;
 }
 
-function scrollToFocused(caseEl: HTMLElement) {
-  // Scroll horizontal row container
-  const rowContainer = caseEl.closest('.flat-row-scroll-container') as HTMLElement;
-  if (rowContainer) {
-    const containerWidth = rowContainer.clientWidth;
-    const caseLeft = caseEl.offsetLeft;
-    const caseWidth = caseEl.clientWidth;
-
-    // Center the focused case in the horizontal row
-    const targetScrollLeft = caseLeft - (containerWidth / 2) + (caseWidth / 2);
-    rowContainer.scrollTo({
-      left: targetScrollLeft,
-      behavior: 'smooth'
-    });
-  }
-
-  // Scroll vertical main content container
-  const mainContent = caseEl.closest('.flat-content') as HTMLElement;
-  if (mainContent) {
-    const rowEl = caseEl.closest('.flat-row') as HTMLElement;
-    if (rowEl) {
-      const containerHeight = mainContent.clientHeight;
-      const rowTop = rowEl.offsetTop;
-      const rowHeight = rowEl.clientHeight;
-
-      // Center the row vertically in the main viewport
-      const targetScrollTop = rowTop - (containerHeight / 2) + (rowHeight / 2);
-      mainContent.scrollTo({
-        top: targetScrollTop,
-        behavior: 'smooth'
-      });
+// Up/down follows the line of sight, not the source shelf's catalog index.
+// Measure in viewport coordinates so different scroll offsets and case widths
+// (including landscape games) are both accounted for. Never pan the destination.
+function caseAtColumn(row: Element, source: HTMLElement): HTMLElement | null {
+  const track = row.querySelector('.flat-row-scroll-container');
+  if (!track) return null;
+  const bounds = track.getBoundingClientRect();
+  const from = source.getBoundingClientRect();
+  const x = Math.max(bounds.left, Math.min(bounds.right, from.left + from.width / 2));
+  let nearest: HTMLElement | null = null;
+  let distance = Infinity;
+  for (const item of track.querySelectorAll<HTMLElement>('.case')) {
+    const { left, right } = item.getBoundingClientRect();
+    if (right <= bounds.left) continue;
+    if (left >= bounds.right) break;
+    const gap = Math.max(left - x, x - right, 0);
+    if (gap < distance) {
+      nearest = item;
+      distance = gap;
+      if (gap === 0) break;
     }
   }
+  return nearest;
+}
+
+function focusShelf(row: Element | null, source: HTMLElement) {
+  const target = row && caseAtColumn(row, source);
+  if (target) setFocus(target, 'vertical');
+}
+
+// Only the axis being navigated may move. Keep already visible rows/cases
+// still and reveal the leading/trailing gutter when stepping past the edge.
+function revealCase(item: HTMLElement, axis: 'horizontal' | 'vertical') {
+  const track = item.closest<HTMLElement>('.flat-row-scroll-container');
+  const row = item.closest<HTMLElement>('.flat-row');
+  const content = item.closest<HTMLElement>('.flat-content');
+  if (!track || !row || !content) return;
+
+  if (axis === 'horizontal') {
+    const gutter = parseFloat(getComputedStyle(track).paddingLeft);
+    const left = item.offsetLeft - gutter;
+    const right = item.offsetLeft + item.offsetWidth + gutter - track.clientWidth;
+    if (left < track.scrollLeft) track.scrollLeft = left;
+    else if (right > track.scrollLeft) track.scrollLeft = right;
+  }
+
+  const top = row.offsetTop;
+  const bottom = top + row.offsetHeight - content.clientHeight;
+  if (top < content.scrollTop) content.scrollTop = top;
+  else if (bottom > content.scrollTop) content.scrollTop = Math.min(top, bottom);
 }
 
 export function setButtonFocus(el: HTMLElement) {
@@ -72,7 +87,7 @@ export function setButtonFocus(el: HTMLElement) {
   focusedElement = el;
 }
 
-export function setFocus(caseEl: HTMLElement) {
+export function setFocus(caseEl: HTMLElement, axis?: 'horizontal' | 'vertical') {
   const current = getCurrentFocused();
   if (current) current.classList.remove('is-focused');
 
@@ -81,15 +96,7 @@ export function setFocus(caseEl: HTMLElement) {
   caseEl.focus({ preventScroll: true });
   focusedElement = caseEl;
 
-  // Auto-centering is reserved for keyboard navigation. On hover this used to run
-  // unconditionally, which kicked off a scroll/mouseover feedback loop: the horizontal row
-  // scroll is `scroll-behavior: smooth` (flat.css), so it kept dragging a different case under
-  // the stationary pointer for the whole animation, re-firing mouseover and scrolling again;
-  // the vertical page scroll (no smooth behavior set) was worse, instantly yanking the whole
-  // page on every hover in a non-centered row. (#101)
-  if (isNavigatingWithKeyboard) {
-    scrollToFocused(caseEl);
-  }
+  if (axis) revealCase(caseEl, axis);
 }
 
 export function setLibraryFocus(el: HTMLElement) {
@@ -99,7 +106,7 @@ export function setLibraryFocus(el: HTMLElement) {
   el.classList.add('is-focused');
   el.focus({ preventScroll: true });
   focusedElement = el;
-  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  el.scrollIntoView({ block: 'nearest' });
 }
 
 // Geometric spatial navigation
@@ -173,10 +180,6 @@ export function initFlatNavigation() {
       e.preventDefault();
     }
 
-    // Any keydown reaching this point is keyboard-driven navigation; setFocus/scrollToFocused
-    // gate their auto-centering scroll on this so mouse hover never triggers it (#101).
-    isNavigatingWithKeyboard = true;
-
     // ─── Dropdown Menu Mode ───
     const dropdown = document.getElementById('flat-menu-dropdown');
     if (dropdown && dropdown.classList.contains('visible')) {
@@ -247,8 +250,8 @@ export function initFlatNavigation() {
         }
       } else if (e.key === 'ArrowDown') {
         const backBtn = document.querySelector('.flat-back-btn') as HTMLElement;
-        if (backBtn && btnIdx === 0) {
-          setButtonFocus(backBtn);
+        if (backBtn) {
+          focusShelf(document.querySelector('.flat-row'), focusedMenu);
         } else {
           const libraryCards = Array.from(document.querySelectorAll('.flat-library-card')) as HTMLElement[];
           if (libraryCards.length > 0) {
@@ -302,10 +305,7 @@ export function initFlatNavigation() {
           return;
         }
       } else if (e.key === 'ArrowDown') {
-        const firstCase = document.querySelector('.case') as HTMLElement;
-        if (firstCase) {
-          setFocus(firstCase);
-        }
+        focusShelf(document.querySelector('.flat-row'), focusedBack);
         e.preventDefault();
       } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'Backspace' || e.key === 'Escape') {
         focusedBack.click();
@@ -386,81 +386,19 @@ export function initFlatNavigation() {
     const currentRow = focused.closest('.flat-row') as HTMLElement;
     if (!currentRow) return;
 
-    const rowScrollContainer = currentRow.querySelector('.flat-row-scroll-container') as HTMLElement;
-    if (!rowScrollContainer) return;
-
-    const rowCases = Array.from(rowScrollContainer.querySelectorAll('.case')) as HTMLElement[];
-    const currentIndex = rowCases.indexOf(focused);
-
-    if (e.key === 'ArrowLeft') {
-      if (currentIndex > 0) {
-        setFocus(rowCases[currentIndex - 1]);
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const item = e.key === 'ArrowLeft' ? focused.previousElementSibling : focused.nextElementSibling;
+      if (item instanceof HTMLElement && item.classList.contains('case')) setFocus(item, 'horizontal');
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const up = e.key === 'ArrowUp';
+      const row = up ? currentRow.previousElementSibling : currentRow.nextElementSibling;
+      if (row) {
+        focusShelf(row, focused);
+      } else if (up) {
+        const buttons = Array.from(document.querySelectorAll<HTMLElement>('.flat-header .flat-menu-btn, .flat-back-btn'));
+        const nearest = navigateSpatialGrid(buttons, focused, 'ArrowUp');
+        if (nearest) setButtonFocus(nearest);
       }
-      e.preventDefault();
-    } else if (e.key === 'ArrowRight') {
-      if (currentIndex < rowCases.length - 1) {
-        setFocus(rowCases[currentIndex + 1]);
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowUp') {
-      // Find previous flat-row
-      let prevRow = currentRow.previousElementSibling as HTMLElement;
-      while (prevRow && !prevRow.classList.contains('flat-row')) {
-        prevRow = prevRow.previousElementSibling as HTMLElement;
-      }
-
-      if (prevRow) {
-        const prevScrollContainer = prevRow.querySelector('.flat-row-scroll-container');
-        if (prevScrollContainer) {
-          const prevCases = Array.from(prevScrollContainer.querySelectorAll('.case')) as HTMLElement[];
-          if (prevCases.length > 0) {
-            const targetIndex = Math.min(currentIndex, prevCases.length - 1);
-            setFocus(prevCases[targetIndex]);
-          }
-        }
-      } else {
-        const headerBtns = Array.from(document.querySelectorAll('.flat-header .flat-menu-btn')) as HTMLElement[];
-        const backBtn = document.querySelector('.flat-back-btn') as HTMLElement;
-        const focusedRect = focused.getBoundingClientRect();
-        const focusedCenter = focusedRect.left + focusedRect.width / 2;
-
-        if (backBtn && focusedCenter < window.innerWidth * 0.4) {
-          setButtonFocus(backBtn);
-        } else if (headerBtns.length > 0) {
-          let bestBtn = headerBtns[headerBtns.length - 1];
-          let bestDist = Infinity;
-          for (const btn of headerBtns) {
-            const rect = btn.getBoundingClientRect();
-            const dist = Math.abs(rect.left + rect.width / 2 - focusedCenter);
-            if (dist < bestDist) {
-              bestDist = dist;
-              bestBtn = btn;
-            }
-          }
-          setButtonFocus(bestBtn);
-        } else if (backBtn) {
-          setButtonFocus(backBtn);
-        }
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowDown') {
-      // Find next flat-row
-      let nextRow = currentRow.nextElementSibling as HTMLElement;
-      while (nextRow && !nextRow.classList.contains('flat-row')) {
-        nextRow = nextRow.nextElementSibling as HTMLElement;
-      }
-
-      if (nextRow) {
-        const nextScrollContainer = nextRow.querySelector('.flat-row-scroll-container');
-        if (nextScrollContainer) {
-          const nextCases = Array.from(nextScrollContainer.querySelectorAll('.case')) as HTMLElement[];
-          if (nextCases.length > 0) {
-            const targetIndex = Math.min(currentIndex, nextCases.length - 1);
-            setFocus(nextCases[targetIndex]);
-          }
-        }
-      }
-      e.preventDefault();
     } else if (e.key === 'Enter' || e.key === ' ') {
       const movie = (focused as any).movie as Movie;
       const mount = focused.closest('.flat-store-root') as HTMLElement;
@@ -472,8 +410,11 @@ export function initFlatNavigation() {
     }
   }, { signal: flatSignal() });
 
-  // 2. Mouse hover focus listener (via event delegation)
-  window.addEventListener('mouseover', (e) => {
+  // Scrolling under a stationary pointer also fires mouseover. Only actual
+  // pointer movement may take focus away from the remote.
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY)) return;
+    if (document.getElementById('flat-menu-dropdown')?.classList.contains('visible')) return;
     if (!flatInputTarget()) return;
     if (document.querySelector('.flat-detail-overlay')) {
       return;
@@ -486,7 +427,6 @@ export function initFlatNavigation() {
     // Library cards hover
     const cardEl = target.closest('.flat-library-card') as HTMLElement;
     if (cardEl && !cardEl.classList.contains('is-focused')) {
-      isNavigatingWithKeyboard = false;
       setLibraryFocus(cardEl);
       return;
     }
@@ -494,7 +434,6 @@ export function initFlatNavigation() {
     // Cases hover
     const caseEl = target.closest('.case') as HTMLElement;
     if (caseEl && !caseEl.classList.contains('is-focused')) {
-      isNavigatingWithKeyboard = false;
       setFocus(caseEl);
       return;
     }
@@ -502,7 +441,6 @@ export function initFlatNavigation() {
     // Back button hover
     const backBtn = target.closest('.flat-back-btn') as HTMLElement;
     if (backBtn && !backBtn.classList.contains('is-focused')) {
-      isNavigatingWithKeyboard = false;
       setButtonFocus(backBtn);
       return;
     }
@@ -510,7 +448,6 @@ export function initFlatNavigation() {
     // Menu button hover
     const menuBtn = target.closest('.flat-menu-btn') as HTMLElement;
     if (menuBtn && !menuBtn.classList.contains('is-focused')) {
-      isNavigatingWithKeyboard = false;
       setButtonFocus(menuBtn);
       return;
     }

@@ -67,151 +67,48 @@ export function createCase(movie: Movie): HTMLElement {
   }
 
   caseEl.setAttribute('tabindex', '-1');
-  // Seed --case-aspect from Jellyfin's PrimaryImageAspectRatio when known so
-  // the case is already sized to the art before the lazy poster loads (#108) —
-  // rewriting the aspect on load reflows the whole row and shifts scroll-snap
-  // offsets. Games/discovery/harness titles lack it and fall back to the
-  // physical case profile until the image corrects them below.
-  const metaAspect = movie.primaryImageAspectRatio;
-  const seedAspect = (typeof metaAspect === 'number' && isFinite(metaAspect) && metaAspect > 0) ? metaAspect : aspect;
-  caseEl.style.setProperty('--case-aspect', seedAspect.toString());
-  caseEl.style.setProperty('--case-depth-ratio', depthRatio.toString());
+  caseEl.setAttribute('role', 'button');
+  // Keep every slot stable while lazy posters arrive. A poster of unknown
+  // size gets a standard portrait slot. Wide game boxes retain their shape.
+  const ratio = movie.primaryImageAspectRatio;
+  const width = ratio && Number.isFinite(ratio) && ratio > 0 ? ratio : movie.game ? aspect : 2 / 3;
+  caseEl.style.setProperty('--case-aspect', String(width));
+  caseEl.style.setProperty('--case-depth-ratio', String(depthRatio));
   caseEl.dataset.movieId = movie.id;
   (caseEl as any).movie = movie;
 
-  // 1. Spine (left edge)
-  const spineEl = document.createElement('div');
-  spineEl.className = 'case__spine';
-
-  // Spine Top - tiny logo or icon
-  const spineTop = document.createElement('div');
-  spineTop.className = 'case__spine-top';
-  spineTop.textContent = theme.defaultMedium === 'vhs' ? '📼' : '🎬';
-  spineEl.appendChild(spineTop);
-
-  // Spine Title
-  const spineTitle = document.createElement('span');
-  spineTitle.className = 'case__spine-title';
-  spineTitle.textContent = movie.title;
-  spineEl.appendChild(spineTitle);
-
-  // Spine Bottom - random serial number
-  const spineBottom = document.createElement('div');
-  spineBottom.className = 'case__spine-bottom';
-  spineBottom.textContent = `V-${Math.floor(10000 + Math.random() * 90000)}`;
-  spineEl.appendChild(spineBottom);
-
-  // 1.5. Clamshell Tray (rental tray peeking out)
-  let trayEl: HTMLElement | null = null;
-  if (!movie.game) {
-    trayEl = document.createElement('div');
-    trayEl.className = 'case__tray';
-  }
-
-  // 2. Front
-  const frontEl = document.createElement('div');
-  frontEl.className = 'case__front';
-
-  const imgEl = document.createElement('img');
-  imgEl.className = 'case__image';
-  imgEl.loading = 'lazy';
-  imgEl.decoding = 'async';
+  const front = document.createElement('div');
+  front.className = 'case__front';
+  const fallback = () => {
+    front.classList.add('case__front--missing');
+    front.textContent = movie.title;
+  };
   if (movie.posterUrl) {
-    imgEl.src = movie.posterUrl;
+    const image = document.createElement('img');
+    image.className = 'case__image';
+    image.alt = '';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.addEventListener('error', fallback, { once: true });
+    image.src = movie.posterUrl;
+    front.appendChild(image);
+  } else {
+    fallback();
   }
-  imgEl.alt = movie.title;
+  caseEl.appendChild(front);
 
-  // Size the case to the artwork's real aspect ratio — never crop the art.
-  // Skip the write when the seeded aspect already matches (metadata-seeded
-  // cases): each rewrite reflows the row and yanks the viewport (#108).
-  imgEl.addEventListener('load', () => {
-    if (imgEl.naturalWidth && imgEl.naturalHeight) {
-      const realAspect = imgEl.naturalWidth / imgEl.naturalHeight;
-      if (Math.abs(realAspect - seedAspect) > 0.01) {
-        caseEl.style.setProperty('--case-aspect', realAspect.toString());
-      }
-    }
-  });
+  const label = document.createElement('span');
+  label.className = 'case__title';
+  label.textContent = movie.title;
+  caseEl.appendChild(label);
 
-  // Sheen overlay (glass gloss highlight)
-  const sheenEl = document.createElement('div');
-  sheenEl.className = 'case__sheen';
-  frontEl.appendChild(sheenEl);
-
-  // Badges
-  const badgesEl = document.createElement('div');
-  badgesEl.className = 'case__badges';
-
-  // 4K Badge
-  if (movie.is4k) {
-    const badge4k = document.createElement('span');
-    badge4k.className = 'case__badge case__badge--4k';
-    badge4k.textContent = '4K';
-    badgesEl.appendChild(badge4k);
-  }
-
-  // NEW Badge (dateCreated < 30 days)
-  let isNew = false;
-  if (movie.dateCreated) {
-    const createdDate = new Date(movie.dateCreated);
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - createdDate.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    if (diffDays < 30) {
-      isNew = true;
-    }
-  }
-  if (isNew) {
-    const badgeNew = document.createElement('span');
-    badgeNew.className = 'case__badge case__badge--new';
-    badgeNew.textContent = 'NEW RELEASE';
-    badgesEl.appendChild(badgeNew);
-  }
-
-  // Rating Chip
-  const ratingText = movie.rating || 'NR';
-  const badgeRating = document.createElement('span');
-  badgeRating.className = 'case__badge case__badge--rating';
-  badgeRating.textContent = ratingText;
-  badgesEl.appendChild(badgeRating);
-
-  frontEl.appendChild(imgEl);
-  frontEl.appendChild(badgesEl);
-
-  const isRequested = (movie.discovery || movie.collectionGap) &&
+  const meta = document.createElement('span');
+  meta.className = 'case__meta';
+  const requested = (movie.discovery || movie.collectionGap) &&
     (movie.discoveryRequested || isDiscoveryRequested(movie.tmdbId));
-  if (isRequested) {
-    caseEl.classList.add('case--requested');
-    const requestedBanner = document.createElement('div');
-    requestedBanner.className = 'case__requested-banner';
-    requestedBanner.textContent = movie.collectionGap ? 'COMING SOON' : 'REQUESTED';
-    frontEl.appendChild(requestedBanner);
-  }
-
-  // 3D Edges/Sides
-  const topEl = document.createElement('div');
-  topEl.className = 'case__top';
-
-  const bottomEl = document.createElement('div');
-  bottomEl.className = 'case__bottom';
-
-  const rightEl = document.createElement('div');
-  rightEl.className = 'case__right';
-
-  // 3. Shadow
-  const shadowEl = document.createElement('div');
-  shadowEl.className = 'case__shadow';
-
-  // Append elements in 3D layering order
-  caseEl.appendChild(spineEl);
-  caseEl.appendChild(topEl);
-  caseEl.appendChild(bottomEl);
-  caseEl.appendChild(rightEl);
-  if (trayEl) {
-    caseEl.appendChild(trayEl);
-  }
-  caseEl.appendChild(frontEl);
-  caseEl.appendChild(shadowEl);
+  meta.textContent = requested ? (movie.collectionGap ? 'Coming soon' : 'Requested')
+    : [movie.year, movie.game ? movie.platform : movie.rating, movie.is4k && '4K'].filter(Boolean).join(' · ');
+  caseEl.appendChild(meta);
 
   // Click event listener to open details screen
   caseEl.addEventListener('click', () => {

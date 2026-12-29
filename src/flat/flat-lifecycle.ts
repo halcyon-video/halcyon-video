@@ -9,9 +9,8 @@
 //
 // One AbortController spans a single flat mounting: every flat module passes
 // `flatSignal()` to addEventListener, and teardownFlatStore() aborts it to drop
-// them all at once. `beginFlatSession()` is idempotent so the store's internal
-// re-renders (e.g. the "Back to Libraries" button re-runs bootFlatStore) reuse
-// the same session instead of orphaning the listeners bound to a prior signal.
+// them all at once. Returning to the directory starts a fresh mounting
+// and discards the previous controls and their observers.
 
 let controller: AbortController | null = null;
 

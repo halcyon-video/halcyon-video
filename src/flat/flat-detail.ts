@@ -335,17 +335,6 @@ export function openDetailsOverlay(
       // Return focus to originating case
       originatingCase.classList.add('is-focused');
       originatingCase.focus({ preventScroll: true });
-      // Center the case again
-      const rowContainer = originatingCase.closest('.flat-row-scroll-container') as HTMLElement;
-      if (rowContainer) {
-        const containerWidth = rowContainer.clientWidth;
-        const caseLeft = originatingCase.offsetLeft;
-        const caseWidth = originatingCase.clientWidth;
-        rowContainer.scrollTo({
-          left: caseLeft - (containerWidth / 2) + (caseWidth / 2),
-          behavior: 'smooth'
-        });
-      }
     }, 250);
   };
 
@@ -441,16 +430,9 @@ export function openDetailsOverlay(
         retailAudio.playCheckoutChime();
         logSystemMessage(`[System] Requested "${movie.title}" -- it'll show as REQUESTED here once it's picked up.`);
 
-        // Restyle the originating case to show it is requested
-        const bannerText = movie.collectionGap ? 'COMING SOON' : 'REQUESTED';
-        originatingCase.classList.add('case--requested');
-        const frontEl = originatingCase.querySelector('.case__front');
-        if (frontEl && !frontEl.querySelector('.case__requested-banner')) {
-          const requestedBanner = document.createElement('div');
-          requestedBanner.className = 'case__requested-banner';
-          requestedBanner.textContent = bannerText;
-          frontEl.appendChild(requestedBanner);
-        }
+        // Keep status with the shelf caption, outside the artwork.
+        const status = originatingCase.querySelector('.case__meta');
+        if (status) status.textContent = movie.collectionGap ? 'Coming soon' : 'Requested';
 
         // Disable the button and change its text
         playBtn.disabled = true;
