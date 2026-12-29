@@ -1,4 +1,3 @@
-@import './streaming-handoff.css';
 @import './startup-menu.css';
 /* Typefaces are BUNDLED, never fetched (owner mandate 2026-08-06).
  *
@@ -70,6 +69,12 @@
   --crt-dim: #a58414;
   --crt-black: #0a0700;
   --crt-ink: #000a1c;
+
+  /* The counter can render before the chosen store year is applied. */
+  --screen-background: var(--crt-black);
+  --screen-text: var(--crt-text);
+  --screen-bar: var(--crt-gold);
+  --screen-ink: var(--crt-ink);
 
   --bg-dark: #000714;
   --panel-bg: rgba(0, 10, 26, 0.88);
@@ -771,6 +776,7 @@ html, body {
    same bars, framed as a little tube floating over the dimmed store —
    the shared curved-glass pseudo-layers above apply here too. */
 .crt-panel {
+  --panel-gutter: 28px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -788,8 +794,7 @@ html, body {
 
 /* Side gutters for panel content; the gold bars themselves run full-bleed. */
 .crt-panel > :not(.crt-panel-title):not(.crt-panel-footer) {
-  margin-left: 28px;
-  margin-right: 28px;
+  margin-inline: var(--panel-gutter);
 }
 
 .crt-panel-title {
@@ -799,7 +804,7 @@ html, body {
   background: var(--crt-gold);
   color: var(--crt-ink);
   text-shadow: none;
-  padding: 12px 28px 14px;
+  padding: 12px var(--panel-gutter) 14px;
   text-align: left;
 }
 
@@ -816,7 +821,7 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 10px 28px;
+  padding: 10px var(--panel-gutter);
   margin-top: auto;
   margin-bottom: -20px; /* cancel the panel's bottom padding: bar sits flush */
 }
@@ -2435,13 +2440,15 @@ html, body {
   width: 1.2ch;
 }
 
-.episode-item.selected {
+.episode-item.selected,
+dialog.crt-panel .episode-item:focus {
   background: var(--crt-gold);
   color: var(--crt-ink);
   text-shadow: none;
 }
 
-.episode-item.selected::before {
+.episode-item.selected::before,
+dialog.crt-panel .episode-item:focus::before {
   content: '>';
 }
 
@@ -2471,6 +2478,76 @@ html, body {
 
 .episode-item.selected .episode-duration {
   color: rgba(0, 10, 28, 0.72);
+}
+
+/* Native dialogs use the same counter panel, bars and selection rows as
+   the version picker. The counter's year supplies its screen colours. */
+dialog.crt-panel {
+  --crt-black: var(--screen-background);
+  --crt-gold: var(--screen-bar);
+  --crt-text: var(--screen-text);
+  --crt-ink: var(--screen-ink);
+  --panel-gutter: clamp(14px, 4vw, 28px);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(600px, 94vw);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--crt-text) 25%, transparent);
+  cursor: default !important;
+}
+dialog.crt-panel:not([open]) { display: none; }
+/* One set of controls at a time. The shop stays visible through the backdrop. */
+body:has(dialog.crt-panel[open]) :is(#hud-overlay, #walk-crosshair, .clerk-prompt) { display: none; }
+dialog.crt-panel::backdrop { background: rgba(0, 0, 0, 0.62); }
+dialog.crt-panel > * { flex-shrink: 0; overflow-wrap: anywhere; }
+dialog.crt-panel .crt-panel-title { gap: 4px; }
+dialog.crt-panel .episode-card-label {
+  font-size: clamp(16px, 3.4vw, 22px);
+  letter-spacing: .13em;
+  color: inherit;
+}
+dialog.crt-panel .episode-card-title {
+  white-space: normal;
+  text-wrap: balance;
+  font-size: clamp(23px, 5vw, 32px);
+  line-height: 1.12;
+  letter-spacing: .025em;
+}
+dialog.crt-panel .crt-panel-detail {
+  font-size: clamp(18px, 3.8vw, 24px);
+  text-transform: uppercase;
+}
+dialog.crt-panel .episode-list { flex: none; max-height: none; }
+dialog.crt-panel .episode-item {
+  min-height: 48px;
+  padding: 8px 10px;
+  gap: 8px;
+  font-size: clamp(18px, 3.8vw, 24px);
+  line-height: 1.2;
+  text-decoration: none;
+  text-transform: uppercase;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer !important;
+  touch-action: manipulation;
+}
+dialog.crt-panel .crt-panel-footer {
+  font-size: clamp(15px, 3.2vw, 21px);
+  white-space: normal;
+}
+@media (max-height: 420px) {
+  dialog.crt-panel { gap: 8px; }
+  dialog.crt-panel .crt-panel-title { padding-block: 6px; }
+  dialog.crt-panel .episode-card-title { font-size: 22px; }
+  dialog.crt-panel .episode-card-label,
+  dialog.crt-panel .crt-panel-footer { font-size: 16px; }
+  dialog.crt-panel .episode-item { min-height: 44px; font-size: 19px; }
 }
 
 /* ─── Version Picker Overlay (4K / 1080p) ────────────────────────────────── */

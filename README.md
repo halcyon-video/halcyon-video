@@ -139,9 +139,10 @@ returns to the whole case.
 Flip the artwork case and its store-copy sleeve together to read the back.
 Streaming checkout chooses one provider before the counter and carry-out.
 At the register, check the film, year and service. To switch providers,
-press down or tap **Change service**. After the bag leaves the store, the
-receipt shows whether the link opens the film, a search or watch options.
-It opens in a new tab so you can come back to the store.
+press down or tap **Change service**. After you carry out the bag,
+the checkout menu shows the film and service you chose. The highlighted
+link opens the film page, search results or watch options in a new tab.
+Choose **Back to store** to keep browsing.
 
 ![Store-copy sleeve with monochrome metadata](docs/screenshots/presentation/04-store-copy.jpg)
 
@@ -184,6 +185,8 @@ typeface across storefronts, rental cases, aisle signs, counters and bags.
 The STARLIGHT and MOONLIGHT storefronts above show two original store names.
 Brand packs can also supply era-specific fonts, palettes, surfaces and wraps;
 private assets stay in the git-ignored `public/user-assets/` directory.
+The [interface design system](docs/interface-design.md) shows how the
+entrance, shelves and counter menus use those choices.
 
 ## What can stock the shelves?
 

@@ -1,3 +1,4 @@
+import { counterCrtPalette } from './crt-theme';
 import type { LogoSpec } from './logo-spec';
 import { getUserLogoEdits } from './logo-spec';
 import { getBrandPack, brandAssetUrl } from './brand-pack';
@@ -397,6 +398,12 @@ function hexToRgbStr(hex: string): string {
 export function applyThemeCssVars(theme: StoreTheme): void {
   if (typeof document === 'undefined') return;
   const style = document.documentElement.style;
+
+  // Search and the checkout dialog share the colours of the actual desk
+  // monitor. A store-year change updates them together.
+  for (const [key, value] of Object.entries(counterCrtPalette(theme.id))) {
+    style.setProperty('--screen-' + key, value);
+  }
 
   // Hex Colors
   style.setProperty('--bb-primary', theme.palette.primary);

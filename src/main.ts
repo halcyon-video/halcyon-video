@@ -2157,7 +2157,7 @@ async function openSearch() {
   searchResultIndex = 0;
   scene.enterSearchMode();
   if (isTouchInputActive()) {
-    touchSearch = openTouchSearch(getActiveTheme().id, {
+    touchSearch = openTouchSearch({
       type: changeSearch, back: () => void closeSearch(), move: moveSearch,
       pick: index => { searchResultIndex = index; void confirmSearchSelection(); },
     });

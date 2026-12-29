@@ -1,11 +1,10 @@
-import { counterCrtPalette } from './crt-theme';
 import { searchShowsCase, SEARCH_PAGE } from './store-search';
 import type { Title } from './providers/media-source-provider';
 import './store-search-touch.css';
 
 /** A close-up of the counter display for touch input. The same six records
  * and selection drive the in-world monitor and the phone. */
-export function openTouchSearch(theme: string, actions: {
+export function openTouchSearch(actions: {
   type: (value: string) => void;
   pick: (index: number) => void;
   move: (delta: number) => void;
@@ -14,9 +13,6 @@ export function openTouchSearch(theme: string, actions: {
   const panel = document.createElement('dialog');
   panel.id = 'store-search';
   panel.setAttribute('aria-label', 'Search the store');
-  for (const [key, value] of Object.entries(counterCrtPalette(theme))) {
-    panel.style.setProperty('--screen-' + key, value);
-  }
   panel.innerHTML = `
     <header><strong>SEARCH THE STORE</strong><button type="button" class="back">Back</button></header>
     <input type="search" aria-label="Title, actor, director or genre"
