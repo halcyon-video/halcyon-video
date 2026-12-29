@@ -3466,6 +3466,7 @@ export class StoreScene {
   }
 
   public getActiveAisleName(): string {
+    if (this.mode === 'checkout') return getStreamingCheckoutMovie(this)?.title || 'Checkout counter';
     if (this.mode === 'person-endcap' && this.personEndcap) {
       return this.personEndcap.person.toUpperCase();
     }
@@ -5824,6 +5825,7 @@ export class StoreScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     if (this.mode === 'inspect' && !this.searchPreCameraPos) this.updateCameraTarget();
+    if (this.mode === 'checkout' && !this.checkoutRunning && !this.searchPreCameraPos) checkout.aimAtRegister(this);
     if (this.searchPreCameraPos) {
       const pose = this.entrance?.getSearchCameraPose();
       if (pose) {

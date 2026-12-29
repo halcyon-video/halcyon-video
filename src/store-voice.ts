@@ -3,7 +3,7 @@
 // and silence. One hidden line says what a sighted visitor sees; it changes
 // only when that does. Nothing here speaks for the clerk.
 import { sleevePageSpeech } from './sleeve-reader.ts';
-import { getStreamingChoiceState, streamingAvailabilityText, type StreamingServiceChoiceState } from './streaming-checkout.ts';
+import { canChangeService, getStreamingCheckoutMovie, getStreamingChoiceState, streamingAvailabilityText, type StreamingServiceChoiceState } from './streaming-checkout.ts';
 import type { Movie } from './jellyfin.ts';
 import type { StoreScene } from './three-scene.ts';
 
@@ -30,14 +30,18 @@ export function installStoreVoice(getScene: () => StoreScene | null): void {
   document.body.append(line);
   window.setInterval(() => {
     const scene = getScene();
-    if (!scene || document.hidden || scene.attractTour) return;
+    if (!scene || document.hidden || scene.attractTour || document.getElementById('streaming-handoff')) return;
     const canvas = scene.renderer.domElement;
     if (!canvas.hasAttribute('aria-label')) {
       canvas.setAttribute('role', 'img');
       canvas.setAttribute('aria-label', 'A walk-in video store in 3D');
     }
     const movie = scene.getSelectedMovie();
-    const text = scene.sleeveReader ? sleevePageSpeech(scene.sleeveReader) : storeVoiceLine(scene.mode, movie, scene.isFlipped, getStreamingChoiceState(scene),
+    const rental = scene.mode === 'checkout' && getStreamingCheckoutMovie(scene);
+    const text = rental
+      ? 'At the counter. ' + rental.title + (rental.year ? ', ' + rental.year : '') + ' on ' + rental.streamingServiceName
+        + (canChangeService(scene) ? '. Down to change service.' : '.')
+      : scene.sleeveReader ? sleevePageSpeech(scene.sleeveReader) : storeVoiceLine(scene.mode, movie, scene.isFlipped, getStreamingChoiceState(scene),
       movie?.streaming ? streamingAvailabilityText(movie) : '');
     if (line.textContent !== text) line.textContent = text;
   }, 400);

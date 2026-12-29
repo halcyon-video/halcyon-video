@@ -318,6 +318,39 @@ html, body {
   }
 }
 
+/* The counter replaces the aisle locator with what the clerk will ring up.
+   Leave the middle of the shot free for the register and the bag. */
+#hud-overlay[data-mode="checkout"] #browse-locator {
+  width: max-content;
+  max-width: min(84vw, 660px);
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 18px;
+  background: rgb(0 10 28 / 90%);
+  border-bottom: 3px solid var(--bb-yellow);
+  text-align: center;
+}
+#hud-overlay[data-mode="checkout"] .browse-locator-arrow { display: none; }
+#hud-overlay[data-mode="checkout"] .browse-locator-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 500 clamp(21px, 2vw, 32px)/1.08 var(--font-title);
+  letter-spacing: .045em;
+}
+#counter-service { color: var(--bb-yellow); font: 700 clamp(15px, 1.3vw, 21px)/1.12 var(--font-body); }
+#hud-overlay:not([data-mode="checkout"]) #counter-service { display: none; }
+#hud-overlay[data-mode="checkout"] #browse-hint:not(:empty) {
+  padding: 4px 10px;
+  width: max-content;
+  background: rgb(0 10 28 / 86%);
+  color: white;
+  letter-spacing: .06em;
+  white-space: normal;
+}
+@media (max-height: 520px) {
+  #hud-overlay[data-mode="checkout"] #browse-locator { top: 10px; max-width: 55vw; }
+}
+
 /* Dev Console Log Overlay */
 #dev-console {
   position: absolute;

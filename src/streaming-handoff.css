@@ -1,36 +1,65 @@
+/* The handoff is the customer's copy of the same order shown at the till. */
 #streaming-handoff {
-  box-sizing: border-box;
-  /* The page-wide margin reset would pin the modal to the top-left corner. */
+  --paper: #fff8e5;
+  --ink: #211d19;
   margin: auto;
-  width: min(440px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
   overflow: auto;
-  padding: 24px;
-  border: 3px double #dccb99;
+  overscroll-behavior: contain;
+  padding: 0 24px 18px;
+  border: 0;
   border-radius: 0;
-  background: #211d19;
-  color: #fff4d6;
-  font: 18px/1.5 Arial, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.4 var(--font-body);
   text-align: center;
-  box-shadow: 0 6px 0 #080706;
+  box-shadow: 0 10px 32px #0008;
 }
-#streaming-handoff::backdrop { background: rgb(0 0 0 / 65%); }
-#streaming-handoff h2 { margin: 0 0 16px; font-size: 22px; }
-#streaming-handoff p { margin: 0 0 12px; overflow-wrap: anywhere; }
-#streaming-handoff .streaming-handoff-title { font-weight: bold; }
-#streaming-handoff a, #streaming-handoff button {
+#streaming-handoff::backdrop { background: rgb(0 8 20 / 65%); }
+#streaming-handoff h2 {
+  background: var(--bb-blue);
+  color: white;
+  border-bottom: 4px solid var(--bb-yellow);
+  margin: 0 -24px 20px;
+  padding: 13px 8px;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  font: 500 24px/1.1 var(--font-title);
+}
+#streaming-handoff p { overflow-wrap: anywhere; }
+#streaming-handoff .streaming-handoff-title { font: 800 clamp(22px, 5vw, 28px)/1.15 var(--font-body); }
+#streaming-handoff .streaming-handoff-service {
+  margin: 7px 0 15px;
+  padding-bottom: 14px;
+  border-bottom: 2px dashed #645f4f;
+  font: 700 19px/1.2 var(--font-mono);
+  text-transform: uppercase;
+}
+#streaming-handoff .streaming-handoff-account { margin: 6px 0 18px; font-size: 15px; }
+#streaming-handoff :is(a, button) {
   display: block;
   box-sizing: border-box;
   width: 100%;
-  margin-top: 16px;
+  min-height: 48px;
+  margin-top: 8px;
   padding: 12px 8px;
-  border: 2px solid #dccb99;
-  border-radius: 0;
-  background: #fff4d6;
-  color: #211d19;
-  font: bold 16px/1.4 Arial, sans-serif;
+  border: 2px solid var(--bb-navy);
+  background: var(--bb-yellow);
+  color: var(--bb-navy);
+  font: 800 16px/1.3 var(--font-body);
   text-decoration: none;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
-#streaming-handoff button { background: transparent; color: #fff4d6; }
-#streaming-handoff :focus-visible { outline: 3px solid white; outline-offset: 4px; }
+#streaming-handoff button { background: transparent; border-color: transparent; }
+#streaming-handoff :focus-visible { outline: 3px solid var(--bb-blue); outline-offset: 2px; }
+#streaming-handoff :is(button,a):hover { text-decoration: underline; }
+@media (max-height: 500px) {
+  #streaming-handoff { width: min(600px, 94vw); padding-bottom: 8px; font-size: 16px; }
+  #streaming-handoff h2 { padding: 7px; margin-bottom: 8px; font-size: 19px; }
+  #streaming-handoff .streaming-handoff-title { font-size: 21px; }
+  #streaming-handoff .streaming-handoff-service { margin: 4px 0 6px; padding-bottom: 5px; }
+  #streaming-handoff .streaming-handoff-account { margin: 2px 0; }
+  #streaming-handoff :is(a, button) { min-height: 44px; padding: 9px 6px; }
+}

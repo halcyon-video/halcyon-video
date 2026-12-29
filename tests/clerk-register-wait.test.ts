@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { closeStoreModules, loadStoreModule } from './scene-modules.ts';
 
 const { StoreClerk } = await loadStoreModule('clerk');
-const { enterCheckout } = await loadStoreModule('store-checkout');
+const { enterCheckout, aimAtRegister } = await loadStoreModule('store-checkout');
 const THREE = await import('three');
 after(closeStoreModules);
 
@@ -14,8 +14,8 @@ const spot = (x: number, z: number) => ({ x, z, yaw: 0 });
 function counter() {
   const clerk = new StoreClerk(null, [], [], undefined, null, { register: spot(0, 0), terminals: [spot(6, 0), spot(-6, 0)] });
   const scene: any = { clerk, mode: 'overview', checkoutRunning: false, isWalkAroundMode: false, carried: null,
-    targetCameraPos: new THREE.Vector3(), targetLookAt: new THREE.Vector3(),
-    entrance: { bagMouthWorld: new THREE.Vector3(), getCounterFrame: () => ({ ux: 1, uz: 0, nx: 0, nz: 1, fx: 0, fz: 0, facingYaw: Math.PI }) },
+    camera: { aspect: 16 / 9 }, targetCameraPos: new THREE.Vector3(), targetLookAt: new THREE.Vector3(),
+    entrance: { getClerkNav: () => ({ register: spot(0, 0) }), bagMouthWorld: new THREE.Vector3(), getCounterFrame: () => ({ ux: 1, uz: 0, nx: 0, nz: 1, fx: 0, fz: 0, facingYaw: Math.PI }) },
     checkoutStand: (v: any) => v, requestRender() {}, hideOverviewVisuals() {}, hideHeroCases() {}, updateSelectionArrow() {},
     triggerLibrarySelectUpdate() {}, onConsoleLog() {} };
   enterCheckout(scene);
@@ -46,4 +46,22 @@ test('she stays for a checkout that is still being bagged', t => {
   scene.checkoutRunning = true;
   scene.mode = 'overview';
   assert.equal(leavesAfter(scene.clerk, 10), null);
+});
+
+test('portrait frames the clerk, and rotating back restores the wide counter', t => {
+  const scene = counter();
+  t.after(() => scene.clerk.dispose());
+  const original = scene.targetLookAt.clone();
+  scene.camera.aspect = 390 / 844;
+  aimAtRegister(scene);
+  assert.equal(scene.targetLookAt.x, 0);
+  assert.equal(scene.targetLookAt.z, 0);
+  assert.notDeepEqual(scene.targetLookAt, original);
+  scene.camera.aspect = 844 / 390;
+  aimAtRegister(scene);
+  assert.deepEqual(scene.targetLookAt, original);
+  scene.camera.aspect = 390 / 844;
+  scene.entrance.getClerkNav = () => null;
+  aimAtRegister(scene);
+  assert.deepEqual(scene.targetLookAt, original);
 });

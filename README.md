@@ -138,6 +138,10 @@ returns to the whole case.
 
 Flip the artwork case and its store-copy sleeve together to read the back.
 Streaming checkout chooses one provider before the counter and carry-out.
+At the register, check the film, year and service. To switch providers,
+press down or tap **Change service**. After the bag leaves the store, the
+receipt shows whether the link opens the film, a search or watch options.
+It opens in a new tab so you can come back to the store.
 
 ![Store-copy sleeve with monochrome metadata](docs/screenshots/presentation/04-store-copy.jpg)
 

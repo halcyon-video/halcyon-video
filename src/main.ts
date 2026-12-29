@@ -131,7 +131,7 @@ import { isReturnVisit, resumeVisit } from './return-visit';
 import { catalogSearch, moveSearchSelection, SEARCH_PAGE, searchScreen, searchShowsCase } from './store-search';
 import { openTouchSearch } from './store-search-touch';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
-import { isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
+import { canChangeService, getStreamingCheckoutMovie, isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
 import { triggerHostedWelcome, isWelcomeActive, dismissWelcome, welcomeHUDText } from './store-welcome';
 import { showClerkToast } from './carried-tapes';
@@ -815,6 +815,20 @@ function updateHUDForMode(mode: string) {
   const hint = document.getElementById('browse-hint');
   if (!hint) return;
 
+  if (mode === 'checkout' && storeScene) {
+    const movie = getStreamingCheckoutMovie(storeScene);
+    const service = document.getElementById('counter-service');
+    if (service) {
+      service.hidden = !movie;
+      service.textContent = movie ? [movie.year, movie.streamingServiceName].filter(Boolean).join('  ·  ') : '';
+    }
+    if (movie) {
+      hint.textContent = isTouchInputActive() ? '' : canChangeService(storeScene)
+        ? 'OK TO CHECK OUT  •  ↓ CHANGE SERVICE  •  BACK TO CANCEL'
+        : 'OK TO CHECK OUT  •  BACK TO CANCEL';
+      return;
+    }
+  }
   if (isWelcomeActive()) {
     hint.textContent = welcomeHUDText(isTouchInputActive());
     return;
@@ -911,6 +925,7 @@ function updateBrowseHUDVisibility() {
   if (!storeScene || !locator || !hint) return;
 
   const suppressed = ui.isAnyOverlayOpen || ui.isPlaybackActive || ui.isScreensaverActive
+    || (storeScene.mode === 'checkout' && storeScene.checkoutRunning)
     || storeScene.mode === 'genre-select'
     // The sub-nav jump index (▼ at the bottom shelf row) owns the bottom of
     // the screen and the arrow keys while it's up — same treatment as any
@@ -2586,7 +2601,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       } else if (movie.streaming) {
         // Checkout completes after an animation, outside the visitor's tap:
         // hand over a real link rather than a popup the browser may block.
-        if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'Your streaming service', movie.streamingUrl);
+        if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'streaming', movie.streamingUrl, movie.year);
         scene.returnToEntrance();
       } else {
         // The episode picked on the back of a boxset, by a visitor wearing a headset.
