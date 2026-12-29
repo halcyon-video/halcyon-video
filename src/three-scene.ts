@@ -5,6 +5,7 @@ import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
+import { libraryLabels } from './library-labels';
 import { streamingInspectPose } from './streaming-case-pose';
 import { capturePinPng } from './feedback-image';
 import { compileProgramsInStages, yieldForPrograms } from './program-warmup';
@@ -676,6 +677,7 @@ export class StoreScene {
   
   // Library and grid tracking
   public libraries: JellyfinLibrary[] = [];
+  public readonly libraryLabels: string[];
   // Jellyseerr discovery suggestions (trending/popular, NOT in the library) --
   // see jellyseerr.ts's fetchDiscoverMovies. Shelved inline with the regular
   // stock (see the constructor's merge) and used as the clerk's suggestion
@@ -1127,6 +1129,7 @@ export class StoreScene {
     this.onConsoleLog = onConsoleLog;
     this.libraries = partitionAboveRRoom(libraries, activeStoreFormat().id === 'mom-and-pop'
       && localStorage.getItem('bb_above_r_room') === '1');
+    this.libraryLabels = libraryLabels(this.libraries);
     this.catalogLibraries = catalog?.libraries ?? libraries;
     this.catalogGames = catalog?.games ?? gameMovies;
     // The store renders on demand, so a live brand repaint has to ask for a
@@ -3478,8 +3481,7 @@ export class StoreScene {
       const genreName = fixture ? (fixture.genre || (fixture.placement.options?.genre as string) || 'display').toUpperCase() : 'DISPLAY';
       return `${genreName} DISPLAY`;
     }
-    const lib = this.libraries[this.selectedLibraryIdx];
-    return lib ? lib.name.toUpperCase() : "MEDIA AISLE";
+    return this.libraryLabels[this.selectedLibraryIdx] ?? "MEDIA AISLE";
   }
 
   public getSelectedMovie(): Movie | null {

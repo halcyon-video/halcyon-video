@@ -85,7 +85,7 @@ export function touchHUDText(mode: string, canHoldToCheckout: boolean, carryMode
         ? 'TAP TAKE TO COUNTER'
         : 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
     case 'walk-around':
-      return 'THUMBSTICK TO WALK  •  DRAG TO LOOK  •  TAP A MOVIE';
+      return 'DRAG TO LOOK  •  TAP A CASE  •  TAP A MONITOR TO SEARCH';
     case 'checkout':
       return 'TAP CHECK OUT';
     case 'backroom':
@@ -196,6 +196,10 @@ body:has(#store-touch-controls[data-mode="inspect"]) #browse-locator { display: 
 #browse-locator { top: max(86px, calc(env(safe-area-inset-top) + 72px)); max-width: calc(100vw - 48px); }
 .browse-locator-name { white-space: normal; text-align: center; font-size: 18px; letter-spacing: 1px; }
 body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 40px; left: auto; right: 16px; transform: none; max-width: calc(100vw - 180px); font: 700 15px/1.4 sans-serif; letter-spacing: .04em; }
+
+body:has(#store-touch-controls.has-carry[data-mode="walk-around"]) #browse-hint {
+  bottom: max(88px, calc(env(safe-area-inset-bottom) + 64px));
+}
 
 /* #browse-hint (styles.css) sits bottom-center, nowrap, exactly where the OK
    button now lives — lift it clear and let it wrap. Phone viewports are
