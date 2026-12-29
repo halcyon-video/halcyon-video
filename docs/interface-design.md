@@ -10,6 +10,16 @@ Halcyon has a shop floor, a counter and a front door. Each surface has a differe
 | At the counter | Monospaced terminal type, solid title and footer bars, a single highlighted choice | [Checkout menu](../src/streaming-handoff.ts) and [counter search](../src/store-search-touch.ts) |
 | Managing the store | Full-screen terminal with the same focus treatment | [Settings and power menus](../src/styles.css) |
 
+## Flat store
+
+The [library directory](../src/flat/flat-store.ts) keeps the large film-strip sign at the entrance. Inside an aisle the fixed header holds the library name, Back, Search and Menu. Phone controls use the same icons and accessible names with shorter labels.
+
+Each [rack](../src/flat/flat-rows.ts) owns its horizontal position. Keep artwork clear from corner to corner. Put the title, year, rating and request status on the shelf edge. A missing cover uses a title insert. The yellow outline identifies the selected case without enlarging it over the next one.
+
+Left and Right reveal one case at a time. Up and Down follow the on-screen position to the nearest visible case on the next rack. A short shelf stops at its last visible case. Only the vertical view moves. A swipe pans one shelf, and the arrows in the heading page that shelf. Opening a case and returning leaves the shelves in place.
+
+[Search](../src/flat/flat-search.ts) uses the counter colours for the query and the same clean covers for matches. Opening a result displays the [printed insert](../src/flat/flat-detail.ts) above the results. Its story and credits scroll separately from the action strip. When several services carry the title, choose one beside Check out. On a phone that choice sits above the buttons. Close returns to the same result.
+
 ## Counter panels
 
 The small panel is shared by the version picker, candy checkout, exit confirmation and streaming checkout. [The stylesheet](../src/styles.css) supplies the glass, scanlines, gutters, bars and selected row. A native `dialog.crt-panel` adds modal focus, compact sizing and wrapping for long titles.

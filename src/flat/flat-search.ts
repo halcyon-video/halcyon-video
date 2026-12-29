@@ -2,15 +2,13 @@ import { JellyfinLibrary, Movie } from '../jellyfin';
 import { createCase } from './flat-case';
 import { openDetailsOverlay } from './flat-detail';
 import { flatInputTarget } from './flat-input';
+import { flatSignal, mountFlatOverlay } from './flat-lifecycle';
 
 let originatingFocusElement: HTMLElement | null = null;
 let currentSearchOverlay: HTMLElement | null = null;
 let onSearchClosed: (() => void) | undefined;
+let unmountSearch: (() => void) | undefined;
 let searchDebounceTimer: number | null = null;
-
-// Whether the last setSearchFocus() call originated from keyboard navigation rather than mouse
-// hover — mirrors flat-nav.ts's isNavigatingWithKeyboard so hover doesn't auto-scroll (#101).
-let isNavigatingWithKeyboard = false;
 
 // Cheap module-state check other modules (flat-nav.ts) can use instead of a document-wide
 // `document.querySelector('.flat-search-overlay')` scan on every keydown/mouseover (#119).
@@ -66,31 +64,47 @@ export function openFlatSearchOverlay(
   // Create overlay
   const overlay = document.createElement('div');
   overlay.className = 'flat-search-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'Search titles');
   currentSearchOverlay = overlay;
 
   overlay.innerHTML = `
     <div class="flat-search-container">
-      <div class="flat-search-input-wrapper">
-        <span class="flat-search-icon">🔍</span>
-        <input type="text" class="flat-search-input" placeholder="Search titles, directors, genres..." autocomplete="off" />
-      </div>
+      <header class="flat-search-header">
+        <button type="button" class="flat-search-back" aria-label="Back to browsing">← Back</button>
+        <label class="flat-search-input-wrapper">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <input type="search" class="flat-search-input" aria-label="Search by title, director or genre" placeholder="Title, director or genre" autocomplete="off" />
+        </label>
+      </header>
+      <div class="flat-search-status" role="status"></div>
       <div class="flat-search-results-container">
         <div class="flat-search-results-grid"></div>
       </div>
     </div>
   `;
 
-  mount.appendChild(overlay);
+  unmountSearch = mountFlatOverlay(mount, overlay);
+  flatSignal()?.addEventListener('abort', closeFlatSearchOverlay, { once: true });
 
   const searchInput = overlay.querySelector('.flat-search-input') as HTMLInputElement;
   const resultsGrid = overlay.querySelector('.flat-search-results-grid') as HTMLElement;
 
+  const back = overlay.querySelector<HTMLButtonElement>('.flat-search-back')!;
+  const status = overlay.querySelector<HTMLElement>('.flat-search-status')!;
+  back.addEventListener('click', closeFlatSearchOverlay);
+
   // Collect movies to search
   let allMovies: Movie[] = [];
+  let scope = 'All libraries';
   if (currentLibraryId) {
     const activeLib = libraries.find(l => l.id === currentLibraryId);
     if (activeLib) {
       allMovies = activeLib.movies;
+      scope = activeLib.name;
     }
   } else {
     // Search across all libraries
@@ -111,10 +125,6 @@ export function openFlatSearchOverlay(
     const focused = document.activeElement as HTMLElement;
     const isInputFocused = focused === searchInput;
 
-    // Any keydown here is keyboard-driven navigation; setSearchFocus gates its auto-centering
-    // scroll on this so hover doesn't trigger it (#101, matching flat-nav.ts).
-    isNavigatingWithKeyboard = true;
-
     if (e.key === 'Escape') {
       closeFlatSearchOverlay();
       e.preventDefault();
@@ -129,12 +139,27 @@ export function openFlatSearchOverlay(
 
     const cases = Array.from(resultsGrid.querySelectorAll('.case')) as HTMLElement[];
 
-    if (isInputFocused) {
-      if (e.key === 'ArrowDown' || e.key === 'Enter') {
-        if (cases.length > 0) {
-          setSearchFocus(cases[0]);
-          e.preventDefault();
+    if (focused === back) {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Backspace') {
+        closeFlatSearchOverlay();
+        e.preventDefault();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        setSearchFocus(searchInput);
+        e.preventDefault();
+      }
+    } else if (isInputFocused) {
+      if (e.key === 'ArrowUp') {
+        setSearchFocus(back);
+        e.preventDefault();
+      } else if (e.key === 'ArrowDown' || e.key === 'Enter') {
+        if (searchDebounceTimer !== null) {
+          window.clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = null;
+          performSearch();
         }
+        const first = resultsGrid.querySelector<HTMLElement>('.case');
+        if (first) setSearchFocus(first);
+        e.preventDefault();
       }
     } else {
       // Focus is on a result case
@@ -172,9 +197,7 @@ export function openFlatSearchOverlay(
           setSearchFocus(next);
         } else {
           // If no element directly above, return focus to search input
-          searchInput.focus();
-          searchInput.classList.add('is-focused');
-          focused.classList.remove('is-focused');
+          setSearchFocus(searchInput);
         }
         e.preventDefault();
       }
@@ -184,13 +207,13 @@ export function openFlatSearchOverlay(
   overlay.addEventListener('keydown', handleOverlayKeydown);
 
   // Mouse hover event delegation for focus
-  overlay.addEventListener('mouseover', (e) => {
-    if (document.querySelector('.flat-detail-overlay')) return;
+  overlay.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY)) return;
+    if (document.activeElement === searchInput || document.querySelector('.flat-detail-overlay')) return;
     const target = e.target as HTMLElement;
     const caseEl = target.closest('.case') as HTMLElement;
     if (caseEl && document.activeElement !== caseEl) {
-      isNavigatingWithKeyboard = false;
-      setSearchFocus(caseEl);
+      setSearchFocus(caseEl, false);
     }
   });
 
@@ -198,13 +221,14 @@ export function openFlatSearchOverlay(
   const performSearch = () => {
     const query = searchInput.value.trim();
     resultsGrid.innerHTML = '';
+    resultsGrid.parentElement!.scrollTop = 0;
+    status.textContent = scope;
 
     if (query.length === 0) {
       resultsGrid.innerHTML = `
         <div class="flat-search-empty-state">
-          <span class="flat-search-empty-icon">🍿</span>
-          <h3 class="flat-search-empty-title">Start Typing...</h3>
-          <p class="flat-search-empty-text">Type title, director, or genre to explore.</p>
+          <h3 class="flat-search-empty-title">Find a title</h3>
+          <p class="flat-search-empty-text">Search by title, director or genre.</p>
         </div>
       `;
       return;
@@ -221,8 +245,7 @@ export function openFlatSearchOverlay(
     if (filtered.length === 0) {
       resultsGrid.innerHTML = `
         <div class="flat-search-empty-state">
-          <span class="flat-search-empty-icon">🍿</span>
-          <h3 class="flat-search-empty-title">No Titles Found</h3>
+          <h3 class="flat-search-empty-title">No matches</h3>
           <p class="flat-search-empty-text"></p>
         </div>
       `;
@@ -232,8 +255,16 @@ export function openFlatSearchOverlay(
       return;
     }
 
+    const count = filtered.length > MAX_SEARCH_RESULTS
+      ? 'Showing ' + MAX_SEARCH_RESULTS + ' of ' + filtered.length
+      : filtered.length === 1 ? '1 match' : filtered.length + ' matches';
+    status.textContent = scope + ' · ' + count;
     filtered.slice(0, MAX_SEARCH_RESULTS).forEach(movie => {
-      const caseEl = createCase(movie);
+      const caseEl = createCase(movie, item => {
+        setSearchFocus(item, false);
+        item.classList.remove('is-focused');
+        openDetailsOverlay(movie, item, mount);
+      });
       caseEl.setAttribute('tabindex', '0');
       resultsGrid.appendChild(caseEl);
     });
@@ -251,9 +282,10 @@ export function openFlatSearchOverlay(
 
   searchInput.addEventListener('input', debouncedSearch);
 
-  // Focus the input
+  searchInput.addEventListener('focus', () => {
+    resultsGrid.querySelector('.is-focused')?.classList.remove('is-focused');
+  });
   searchInput.focus();
-  searchInput.classList.add('is-focused');
 
   if (initialQuery) {
     searchInput.value = initialQuery;
@@ -271,7 +303,7 @@ export function openFlatSearchOverlay(
 export function closeFlatSearchOverlay(): void {
   if (!currentSearchOverlay) return;
 
-  const overlay = currentSearchOverlay;
+  flatSignal()?.removeEventListener('abort', closeFlatSearchOverlay);
   currentSearchOverlay = null;
   onSearchClosed?.();
   onSearchClosed = undefined;
@@ -281,39 +313,20 @@ export function closeFlatSearchOverlay(): void {
     searchDebounceTimer = null;
   }
 
-  overlay.classList.remove('visible');
-
-  setTimeout(() => {
-    overlay.remove();
-    // Restore focus
-    if (originatingFocusElement && document.body.contains(originatingFocusElement)) {
-      originatingFocusElement.classList.add('is-focused');
-      originatingFocusElement.focus();
-    }
-  }, 250);
+  unmountSearch?.();
+  unmountSearch = undefined;
+  if (originatingFocusElement?.isConnected) {
+    originatingFocusElement.classList.add('is-focused');
+    originatingFocusElement.focus({ preventScroll: true });
+  }
+  originatingFocusElement = null;
 }
 
-function setSearchFocus(el: HTMLElement) {
-  // Remove focus class from all elements in the search overlay
-  if (currentSearchOverlay) {
-    const focusedElements = currentSearchOverlay.querySelectorAll('.is-focused, :focus');
-    focusedElements.forEach(item => {
-      item.classList.remove('is-focused');
-      if (item instanceof HTMLElement && item !== el) {
-        item.blur();
-      }
-    });
-  }
-
-  el.classList.add('is-focused');
+function setSearchFocus(el: HTMLElement, reveal = true) {
+  currentSearchOverlay?.querySelector('.is-focused')?.classList.remove('is-focused');
+  if (el.classList.contains('case')) el.classList.add('is-focused');
   el.focus({ preventScroll: true });
-
-  // Auto-centering is reserved for keyboard navigation, matching the main case grid (#101).
-  // 'nearest' already no-ops when the result is fully visible, so hover was only mildly
-  // affected, but gating it fully keeps the two focus paths consistent.
-  if (isNavigatingWithKeyboard) {
-    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
+  if (reveal) el.scrollIntoView({ block: 'nearest' });
 }
 
 // Geometric spatial navigation in search results grid

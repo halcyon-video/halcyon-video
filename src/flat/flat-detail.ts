@@ -4,26 +4,12 @@ import { activeProvider, providerForKind, sessionOf } from '../providers/active-
 import { connectionForTitle } from '../media-sources';
 import { retailAudio } from '../audio';
 import { requestMovie, isDiscoveryRequested } from '../jellyseerr';
-import type { StoreTheme } from '../themes';
 import { getActiveTheme } from '../themes';
-import { getActiveLogoSpec } from '../logo-spec';
-import { drawLogo } from '../logo-renderer';
-import { flatSignal } from './flat-lifecycle';
+import { flatSignal, mountFlatOverlay } from './flat-lifecycle';
 import { flatInputTarget } from './flat-input';
 import { resolveEpisodePlaybackArgs } from './flat-playback';
 
 let launchVideoPlaybackFn: ((movie: Movie, overrideItemId?: string, overridePath?: string) => Promise<void>) | null = null;
-
-function getRatingDescription(rating?: string): string {
-  switch (rating?.toUpperCase()) {
-    case 'G': return 'GENERAL AUDIENCES. All ages admitted.';
-    case 'PG': return 'PARENTAL GUIDANCE SUGGESTED. Some material may not be suitable for children.';
-    case 'PG-13': return 'PARENTS STRONGLY CAUTIONED. Some material may be inappropriate for children under 13.';
-    case 'R': return 'RESTRICTED. Under 17 requires accompanying parent or adult guardian.';
-    case 'NC-17': return 'NO ONE 17 AND UNDER ADMITTED.';
-    default: return 'NOT RATED. This motion picture has not yet been rated.';
-  }
-}
 
 function logSystemMessage(message: string): void {
   const container = document.getElementById('console-logs-container');
@@ -69,49 +55,8 @@ function storedConnection(
   return { server, session: sessionOf(token, userId) };
 }
 
-// The active emblem as a data URL, cached for the session.
-let emblemDataUrl: string | null = null;
-function brandEmblemDataUrl(theme: StoreTheme): string {
-  if (emblemDataUrl !== null) return emblemDataUrl;
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 288;
-  const ctx = canvas.getContext('2d');
-  if (ctx) drawLogo(ctx, getActiveLogoSpec(theme), { x: 0, y: 0, w: 480, h: 288 });
-  emblemDataUrl = ctx ? canvas.toDataURL() : '';
-  return emblemDataUrl;
-}
-
 export function registerPlaybackLauncher(fn: typeof launchVideoPlaybackFn) {
   launchVideoPlaybackFn = fn;
-}
-
-function renderStars(rating?: number): string {
-  if (rating === undefined) return '';
-  const starCount = rating / 2; // scale 0-10 to 0-5
-  let starsHtml = `<div class="flat-detail-rating-stars" title="Community Rating: ${rating.toFixed(1)}/10">`;
-  for (let i = 1; i <= 5; i++) {
-    if (starCount >= i) {
-      starsHtml += '<span class="star star-filled">★</span>';
-    } else if (starCount > i - 1) {
-      const pct = Math.round((starCount - (i - 1)) * 100);
-      starsHtml += `<span class="star star-half" style="--percent: ${pct}%">★</span>`;
-    } else {
-      starsHtml += '<span class="star star-empty">★</span>';
-    }
-  }
-  starsHtml += '</div>';
-  return starsHtml;
-}
-
-function renderCriticRating(rating?: number): string {
-  if (rating === undefined) return '';
-  return `
-    <div class="flat-detail-critic-rating" title="Critic Rating: ${rating}%">
-      <span class="critic-icon">🍅</span>
-      <span class="critic-value">${rating}%</span>
-    </div>
-  `;
 }
 
 export function openDetailsOverlay(
@@ -125,28 +70,24 @@ export function openDetailsOverlay(
   const overlayEl = document.createElement('div');
   overlayEl.className = 'flat-detail-overlay';
 
-  // Build the ratings HTML
-  const starsHtml = renderStars(movie.communityRating);
-  const criticHtml = renderCriticRating(movie.criticRating);
-  let ratingsRowHtml = '';
-  if (starsHtml || criticHtml) {
-    ratingsRowHtml = `
-      <div class="flat-detail-ratings">
-        ${starsHtml ? `
-          <div>
-            <div class="flat-detail-rating-label">Community</div>
-            ${starsHtml}
-          </div>
-        ` : ''}
-        ${criticHtml ? `
-          <div>
-            <div class="flat-detail-rating-label">Critic</div>
-            ${criticHtml}
-          </div>
-        ` : ''}
-      </div>
-    `;
-  }
+  overlayEl.setAttribute('role', 'dialog');
+  overlayEl.setAttribute('aria-modal', 'true');
+  overlayEl.setAttribute('aria-labelledby', 'flat-detail-heading');
+
+  const facts = [movie.game && movie.platform, movie.year, !movie.game && movie.duration !== 'N/A' && movie.duration,
+    movie.rating, movie.is4k && '4K'].filter(Boolean);
+  const ratings = [
+    movie.communityRating ? `Community ${movie.communityRating.toFixed(1)}/10` : '',
+    movie.criticRating ? `Critics ${movie.criticRating}%` : '',
+  ].filter(Boolean);
+  const credits = [
+    ['Director', movie.director === 'Unknown Director' ? '' : movie.director],
+    ['Cast', movie.actors?.join(', ')],
+    ['Studio', movie.studios?.join(', ')],
+  ].filter(([, value]) => value);
+  const services = (movie.streamingServices ?? []).filter(service => service.url);
+  const service = services.find(s => s.url === movie.streamingUrl) ?? services[0];
+  const art = movie.posterUrl || movie.backdropUrl;
 
   // Determine button text/state
   const isRequested = (movie.discovery || movie.collectionGap) &&
@@ -157,10 +98,8 @@ export function openDetailsOverlay(
 
   if (movie.game) {
     playBtnText = 'Rent';
-    playBtnIcon = '🎮';
   } else if (movie.streaming) {
-    playBtnIcon = '▶';
-    const hasUrl = !!movie.streamingUrl || (movie.streamingServices && movie.streamingServices.length > 0);
+    const hasUrl = !!(movie.streamingUrl || service);
     if (!hasUrl) {
       playBtnText = 'Link unavailable';
       playBtnDisabled = 'disabled';
@@ -173,116 +112,54 @@ export function openDetailsOverlay(
     playBtnDisabled = isRequested ? 'disabled' : '';
   } else if (movie.comingSoon) {
     playBtnText = 'Coming Soon';
-    playBtnIcon = '⏱';
+    playBtnIcon = '';
     playBtnDisabled = 'disabled';
   }
 
-  // The clamshell lip's small embossed brand mark: the ACTIVE emblem, painted
-  // from the LogoSpec onto an offscreen canvas (one-shot — flat mode is DOM,
-  // not a render loop, and the brand can't change without a reload).
-  const theme = getActiveTheme();
-  const headerLogoHtml = `<img class="flat-brand-logo-img" alt="${escapeHtml(theme.brand.name)}" src="${brandEmblemDataUrl(theme)}">`;
-
+  const kind = movie.game ? 'Game' : movie.isSeries ? 'Series' : 'Movie';
+  const serviceName = movie.streamingServiceName || service?.name;
   overlayEl.innerHTML = `
     <div class="flat-detail-container bb-box-back">
-      <!-- Clamshell lip: plain plastic, small embossed brand logo only -->
-      <div class="bb-box-back__header">
-        <div class="bb-box-back__header-logo">
-          ${headerLogoHtml}
+      <header class="flat-sleeve-header">
+        <span>${escapeHtml(getActiveTheme().brand.name)}</span>
+        <span>${kind}</span>
+      </header>
+      <div class="flat-sleeve-body" tabindex="0" aria-label="Title information">
+        ${art ? `<img class="flat-sleeve-art" src="${escapeHtml(art)}" alt="">` : ''}
+        <div class="flat-sleeve-summary">
+          <h1 class="flat-detail-title" id="flat-detail-heading">${escapeHtml(movie.title)}</h1>
+          <div class="flat-detail-meta">${facts.map(escapeHtml).join(' · ')}</div>
+          <div class="flat-detail-genres">${escapeHtml(movie.genres?.join(' · '))}</div>
         </div>
-      </div>
-
-      <div class="bb-box-back__body">
-        <div class="flat-detail-left">
-          <h1 class="flat-detail-title">${escapeHtml(movie.title)}</h1>
-          
-          <div class="flat-detail-meta">
-            ${movie.game ? `
-              <span class="flat-detail-badge-platform">${escapeHtml(movie.platform)}</span>
-              <span class="flat-detail-meta-divider">|</span>
-              <span class="flat-detail-meta-item">${escapeHtml(movie.year)}</span>
-            ` : movie.discovery ? `
-              <span class="flat-detail-meta-item">${escapeHtml(movie.year)}</span>
-            ` : `
-              <span class="flat-detail-meta-item">${escapeHtml(movie.year)}</span>
-              <span class="flat-detail-meta-divider">|</span>
-              <span class="flat-detail-meta-item">${escapeHtml(movie.duration)}</span>
-              <span class="flat-detail-meta-divider">|</span>
-              <span class="flat-detail-meta-item">${escapeHtml(movie.rating || 'NR')}</span>
-              ${movie.is4k ? `
-                <span class="flat-detail-meta-divider">|</span>
-                <span class="flat-detail-badge-4k">4K</span>
-              ` : ''}
-            `}
-          </div>
-
-          ${ratingsRowHtml}
-
+        <div class="flat-sleeve-copy">
           <p class="flat-detail-overview">${plotHtml(movie.overview || 'No description available.')}</p>
-
-          ${(movie.game || movie.discovery) ? '' : `
-          <div class="flat-detail-credits">
-            <div class="flat-detail-credits-label">Director</div>
-            <div class="flat-detail-credits-value">${escapeHtml(movie.director || 'Unknown')}</div>
-            
-            <div class="flat-detail-credits-label">Cast</div>
-            <div class="flat-detail-credits-value">${escapeHtml(movie.actors && movie.actors.length > 0 ? movie.actors.join(', ') : 'Unknown')}</div>
-
-            <div class="flat-detail-credits-label">Studio</div>
-            <div class="flat-detail-credits-value">${escapeHtml(movie.studios && movie.studios.length > 0 ? movie.studios.join(', ') : 'Unknown')}</div>
-          </div>
-          `}
-
-          ${movie.isSeries ? `
-            <div class="flat-detail-episodes">
-              <h4 class="flat-detail-episodes-title">Episodes</h4>
-              <div class="flat-detail-episodes-list">
-                <div class="flat-detail-episodes-loading">Loading episodes...</div>
-              </div>
-            </div>
-          ` : ''}
-
-          <div class="flat-detail-actions">
-            <button class="flat-detail-btn flat-detail-btn--play" ${playBtnDisabled}>
-              <span class="flat-detail-btn-icon">${playBtnIcon}</span>
-              <span class="flat-detail-btn-text">${playBtnText}</span>
-            </button>
-            <button class="flat-detail-btn flat-detail-btn--close">
-              <span class="flat-detail-btn-text">Close</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="flat-detail-right">
-          <!-- Printed screenshot frame, like the stills on the back of a video box -->
-          ${movie.backdropUrl ? `
-            <div class="bb-box-back__still-frame">
-              <div class="bb-box-back__still-image-wrapper">
-                <img class="bb-box-back__still-image" src="${escapeHtml(movie.backdropUrl)}" alt="${escapeHtml(movie.title)} Still">
-              </div>
-            </div>
-          ` : ''}
-
-          <!-- MPAA rating block -->
-          <div class="bb-box-back__rating-card">
-            <div class="bb-box-back__rating-symbol">${escapeHtml(movie.rating || 'NR')}</div>
-            <div class="bb-box-back__rating-info">
-              <div class="bb-box-back__rating-details">${getRatingDescription(movie.rating)}</div>
-            </div>
-          </div>
-
-          <!-- Barcode Sticker -->
-          <div class="bb-box-back__barcode-sticker">
-            <div class="bb-box-back__barcode-brand">${escapeHtml(theme.brand.name.toUpperCase())}</div>
-            <div class="bb-box-back__barcode-graphic"></div>
-            <div class="bb-box-back__barcode-value">*000${Math.floor(100000000 + Math.random() * 900000000)}*</div>
-          </div>
+          ${credits.length ? `<dl class="flat-detail-credits">${credits.map(([label,value]) =>
+            `<dt>${label}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl>` : ''}
+          ${ratings.length ? `<p class="flat-detail-ratings">${escapeHtml(ratings.join(' · '))}</p>` : ''}
+          ${movie.isSeries && !movie.streaming ? `
+            <h2 class="flat-detail-episodes-title">Episodes</h2>
+            <div class="flat-detail-episodes-list">Loading episodes…</div>` : ''}
         </div>
       </div>
+      <footer class="flat-detail-actions">
+        ${movie.streaming && services.length > 1 ? `
+          <label class="flat-service">Watch on
+            <select aria-label="Streaming service">${services.map(s =>
+              `<option ${s === service ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}</select>
+          </label>` : movie.streaming && serviceName ? `<span class="flat-service">${escapeHtml(serviceName)}</span>` : ''}
+        <button class="flat-detail-btn flat-detail-btn--play" ${playBtnDisabled}>
+          <span class="flat-detail-btn-icon" aria-hidden="true">${playBtnIcon}</span>
+          <span class="flat-detail-btn-text">${playBtnText}</span>
+        </button>
+        <button class="flat-detail-btn flat-detail-btn--close">Close</button>
+      </footer>
     </div>
   `;
-
-  mount.appendChild(overlayEl);
+  const unmount = mountFlatOverlay(mount, overlayEl);
+  const picture = overlayEl.querySelector<HTMLImageElement>('.flat-sleeve-art');
+  picture?.addEventListener('error', () => picture.remove(), { once: true });
+  const reader = overlayEl.querySelector<HTMLElement>('.flat-sleeve-body')!;
+  const choice = movie.streaming && services.length > 1 ? overlayEl.querySelector('select') : null;
 
   // Trigger CSS transition
   requestAnimationFrame(() => {
@@ -292,50 +169,33 @@ export function openDetailsOverlay(
   // Focusable elements management
   const playBtn = overlayEl.querySelector('.flat-detail-btn--play') as HTMLButtonElement;
   const closeBtn = overlayEl.querySelector('.flat-detail-btn--close') as HTMLButtonElement;
-  
-  if (movie.streaming) {
-    const btnTextEl = playBtn.querySelector('.flat-detail-btn-text');
-    if (btnTextEl) {
-      const hasUrl = !!movie.streamingUrl || (movie.streamingServices && movie.streamingServices.length > 0);
-      if (!hasUrl) {
-        btnTextEl.textContent = 'Link unavailable';
-      } else {
-        btnTextEl.textContent = 'Check out';
-      }
-    }
-  }
 
-  let items: HTMLElement[] = [playBtn, closeBtn];
-  let focusedIndex = (movie.comingSoon || (movie.streaming && !movie.streamingUrl)) ? 1 : 0;
+  const items: HTMLElement[] = [playBtn, closeBtn];
+  let focusedIndex = playBtnDisabled ? 1 : 0;
   let episodesList: Episode[] = [];
 
   const setOverlayFocus = (index: number) => {
     // Remove existing focus
     items.forEach(el => el.classList.remove('is-focused'));
     
-    focusedIndex = index;
+    focusedIndex = index === 0 && playBtn.disabled ? 1 : index;
     const activeEl = items[focusedIndex];
     if (activeEl) {
       activeEl.classList.add('is-focused');
       activeEl.focus({ preventScroll: true });
       // Scroll focused episode into view if it's inside the scrollable list
       if (focusedIndex >= 2) {
-        activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        activeEl.scrollIntoView({ block: 'nearest' });
       }
     }
   };
 
   const closeOverlay = () => {
-    overlayEl.classList.remove('visible');
     window.removeEventListener('keydown', handleKeydown);
     
-    // Remove from DOM after transition
-    setTimeout(() => {
-      overlayEl.remove();
-      // Return focus to originating case
-      originatingCase.classList.add('is-focused');
-      originatingCase.focus({ preventScroll: true });
-    }, 250);
+    unmount();
+    originatingCase.classList.add('is-focused');
+    originatingCase.focus({ preventScroll: true });
   };
 
   // GH #71 (latent, do not naively fix): ep.path can legitimately be ''.
@@ -352,61 +212,46 @@ export function openDetailsOverlay(
 
   const handleKeydown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || !flatInputTarget()) return;
-    if (e.key === 'ArrowLeft') {
-      if (focusedIndex === 1) {
-        setOverlayFocus(0);
-      } else if (focusedIndex === 0) {
-        setOverlayFocus(1);
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowRight') {
-      if (focusedIndex === 0) {
-        setOverlayFocus(1);
-      } else if (focusedIndex === 1) {
-        setOverlayFocus(0);
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowDown') {
-      if (focusedIndex === 0 || focusedIndex === 1) {
-        if (items.length > 2) {
-          setOverlayFocus(2);
-        }
-      } else {
-        const nextIndex = focusedIndex + 1;
-        if (nextIndex < items.length) {
-          setOverlayFocus(nextIndex);
-        } else {
-          setOverlayFocus(0);
-        }
-      }
-      e.preventDefault();
-    } else if (e.key === 'ArrowUp') {
-      if (focusedIndex === 0 || focusedIndex === 1) {
-        if (items.length > 2) {
-          setOverlayFocus(items.length - 1);
-        }
-      } else if (focusedIndex === 2) {
-        setOverlayFocus(0);
-      } else {
-        setOverlayFocus(focusedIndex - 1);
-      }
-      e.preventDefault();
-    } else if (e.key === 'Enter') {
-      const activeEl = items[focusedIndex];
-      if (activeEl) {
-        activeEl.click();
-      }
-      e.preventDefault();
-    } else if (e.key === 'Backspace' || e.key === 'Escape') {
+    if (e.key === 'Backspace' || e.key === 'Escape') {
       closeOverlay();
-      e.preventDefault();
-    }
+    } else if (choice && document.activeElement === choice) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter') setOverlayFocus(0);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const delta = e.key === 'ArrowLeft' ? -1 : 1;
+        choice.selectedIndex = (choice.selectedIndex + delta + services.length) % services.length;
+      } else return;
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (focusedIndex < 2) setOverlayFocus(1 - focusedIndex);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const down = e.key === 'ArrowDown';
+      if (!down && focusedIndex < 2 && choice && reader.scrollTop === 0) {
+        items.forEach(item => item.classList.remove('is-focused'));
+        choice.focus({ preventScroll: true });
+      } else if (focusedIndex >= 2) {
+        const next = focusedIndex + (down ? 1 : -1);
+        setOverlayFocus(next < 2 || next >= items.length ? 0 : next);
+      } else if (items.length > 2 && down) {
+        setOverlayFocus(2);
+      } else {
+        reader.scrollBy({ top: (down ? 1 : -1) * Math.max(60, reader.clientHeight * .7) });
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      items[focusedIndex]?.click();
+    } else return;
+    e.preventDefault();
   };
+
+  overlayEl.addEventListener('focusin', event => {
+    const index = items.indexOf(event.target as HTMLElement);
+    if (index < 0 && event.target !== choice) return;
+    items.forEach((item, i) => item.classList.toggle('is-focused', i === index));
+    if (index >= 0) focusedIndex = index;
+  });
 
   // Wire event handlers
   playBtn.addEventListener('click', async () => {
     if (movie.streaming) {
-      const url = movie.streamingUrl || movie.streamingServices?.[0]?.url;
+      const url = choice ? services[choice.selectedIndex]?.url : movie.streamingUrl || service?.url;
       if (!url) return;
       logSystemMessage(`[System] Opening streaming checkout for "${movie.title}"...`);
       try {
@@ -436,6 +281,7 @@ export function openDetailsOverlay(
 
         // Disable the button and change its text
         playBtn.disabled = true;
+        setOverlayFocus(1);
         const btnTextEl = playBtn.querySelector('.flat-detail-btn-text');
         if (btnTextEl) btnTextEl.textContent = movie.collectionGap ? 'Coming Soon' : 'Requested';
         const btnIconEl = playBtn.querySelector('.flat-detail-btn-icon');
@@ -458,8 +304,8 @@ export function openDetailsOverlay(
     closeOverlay();
   });
 
-  // Fetch episodes if series
-  if (movie.isSeries) {
+  // Streaming series open on the service, not on the local server.
+  if (movie.isSeries && !movie.streaming) {
     const listContainer = overlayEl.querySelector('.flat-detail-episodes-list') as HTMLElement;
 
     // Through the ACTIVE provider, never straight at jellyfin.ts. This file
@@ -484,7 +330,7 @@ export function openDetailsOverlay(
             listContainer.innerHTML = '<div class="flat-detail-episodes-empty">No episodes found.</div>';
           } else {
             episodes.forEach((ep) => {
-              const epEl = document.createElement('div');
+              const epEl = document.createElement('button');
               epEl.className = 'flat-detail-episode-item';
               epEl.innerHTML = `
                 <div class="flat-detail-episode-info">
@@ -499,8 +345,6 @@ export function openDetailsOverlay(
               listContainer.appendChild(epEl);
               items.push(epEl);
             });
-            // Update focus list
-            setOverlayFocus(focusedIndex);
           }
         }
       })

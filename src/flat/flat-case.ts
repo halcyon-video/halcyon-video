@@ -22,7 +22,7 @@ export const CASE_PROFILES: Record<string, { w: number; h: number; d: number }> 
   'GAME BOY ADVANCE': { w: 4.0, h: 4.8, d: 0.8 }
 };
 
-export function createCase(movie: Movie): HTMLElement {
+export function createCase(movie: Movie, onResult?: (item: HTMLElement) => void): HTMLElement {
   const caseEl = document.createElement('div');
 
   // Determine the medium/platform style
@@ -113,6 +113,10 @@ export function createCase(movie: Movie): HTMLElement {
   // Click event listener to open details screen
   caseEl.addEventListener('click', () => {
     if (document.querySelector('.flat-detail-overlay')) return;
+    if (onResult) {
+      onResult(caseEl);
+      return;
+    }
     if (document.querySelector('.flat-search-overlay')) return;
 
     setFocus(caseEl);

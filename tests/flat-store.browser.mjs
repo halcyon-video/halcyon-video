@@ -43,6 +43,13 @@ try {
           posterUrl: n === 31 ? undefined : '/demo-posters/metropolis.jpg',
           primaryImageAspectRatio: row === 1 && n % 3 === 0 ? 1.36 : .67,
         })));
+      Object.assign(films[0], {
+        streaming: true, streamingServices: [
+          { name: 'First', url: 'https://example.org/1' },
+          { name: 'Second', url: 'https://example.org/2' },
+        ],
+      });
+      window.open = url => { window.chosenLink = url; };
       const libraries = [{ id: 'l', name: 'Family films and home movies', movies: films }];
       window.HTPC = { openSearch: () => openFlatSearchOverlay(libraries, 'l', root) };
       window.remote = dispatchFlatInput;
@@ -104,6 +111,42 @@ try {
     await page.waitForSelector('.flat-row-turn:last-of-type:not(:disabled)');
     await page.click('.flat-row-turn:last-of-type');
     assert.ok((await tracks())[0] > 0);
+    const afterPage = await tracks();
+    const activate = selector => phone ? page.tap(selector) : page.click(selector);
+    await activate('#btn-flat-search');
+    await page.waitForSelector('.flat-search-input');
+    await page.keyboard.type('Action');
+    await page.waitForSelector('.flat-search-results-grid .case');
+    await activate('.flat-search-results-grid .case');
+    await page.waitForSelector('.flat-detail-overlay.visible');
+    assert.ok(await page.$eval('.flat-search-overlay', el => el.inert));
+    const sleeve = await page.evaluate(() => {
+      const sheet = document.querySelector('.flat-detail-container');
+      const reader = document.querySelector('.flat-sleeve-body');
+      const buttons = [...sheet.querySelectorAll('button, select')];
+      return {
+        title: sheet.querySelector('h1').textContent,
+        fits: sheet.scrollWidth <= sheet.clientWidth && reader.scrollWidth <= reader.clientWidth,
+        actions: buttons.length === 3 && buttons.every(el => {
+          const box = el.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight && box.height >= 44;
+        }),
+      };
+    });
+    assert.deepEqual(sleeve, { title: 'Action Movie 0', fits: true, actions: true });
+    await remote('ArrowUp');
+    await remote('ArrowRight');
+    await remote('ArrowDown');
+    await remote('Enter');
+    assert.equal(await page.evaluate(() => window.chosenLink), 'https://example.org/2');
+    await remote('ArrowDown');
+    assert.ok(await page.$eval('.flat-sleeve-body', el => el.scrollTop > 0));
+    await activate('.flat-detail-btn--close');
+    await page.waitForSelector('.flat-search-results-grid .case.is-focused');
+    assert.equal(await selected(), 'Action0');
+    assert.ok(await page.$eval('.flat-search-overlay', el => !el.inert));
+    await activate('.flat-search-back');
+    assert.deepEqual(await tracks(), afterPage);
     console.log(width, height, 'shelves', before, 'down to', below);
   }
   assert.deepEqual(errors, []);

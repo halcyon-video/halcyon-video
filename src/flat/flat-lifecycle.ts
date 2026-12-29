@@ -35,3 +35,15 @@ export function endFlatSession(): void {
   controller?.abort();
   controller = null;
 }
+
+// A sleeve can open over search, which itself sits over a shelf. Release
+// only the layer we covered, so Tab cannot reach controls behind a modal.
+export function mountFlatOverlay(mount: HTMLElement, overlay: HTMLElement): () => void {
+  const below = (Array.from(mount.children) as HTMLElement[]).filter(el => !el.inert);
+  below.forEach(el => { el.inert = true; });
+  mount.appendChild(overlay);
+  return () => {
+    overlay.remove();
+    below.forEach(el => { el.inert = false; });
+  };
+}
