@@ -7,51 +7,106 @@
 }
 #mobile-era-choice {
   --startup-accent: #fff;
-  box-sizing: border-box; width: min(94vw, 660px); max-height: 92dvh;
-  margin: auto; padding: 0; overflow: auto; border: 0; border-radius: 0;
-  color: #fff; background: var(--startup-blue); font-family: var(--startup-body);
+  --poster-width: min(94vw, 660px);
+  --poster-gutter: clamp(14px, 4vw, 30px);
+  box-sizing: border-box;
+  width: var(--poster-width);
+  max-height: 92dvh;
+  margin: auto;
+  padding: clamp(16px, 4dvh, 34px) var(--poster-gutter) var(--poster-gutter);
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  color: white;
+  background: var(--startup-blue);
+  font-family: var(--startup-body);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-#mobile-era-choice::backdrop { background: #030b16e8; }
-.mobile-era-heading {
-  padding: 34px 3% 20px; color: #fff; background: var(--startup-blue);
+#mobile-era-choice::backdrop { background: #030b16f7; }
+#mobile-era-title {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  font: 400 min((var(--poster-width) - 2 * var(--poster-gutter)) / 7.4, 12dvh, 78px)/1.05 var(--startup-display);
+  letter-spacing: -.025em;
 }
-#mobile-era-title, .mobile-era-intro { margin: 0; text-align: center; line-height: 1; font-family: var(--startup-display); font-weight: 400; }
-.mobile-era-fit { display: inline-block; white-space: nowrap; font-size: 64px; line-height: 1.05; letter-spacing: -.025em; }
-.mobile-era-body { padding: 18px 3% 0; text-align: center; }
-.mobile-era-intro { margin-bottom: 4px; }
+.mobile-era-fit { white-space: nowrap; }
+.mobile-era-fit:first-child {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: .75em;
+  font-size: clamp(15px, 4.4vw, 24px);
+  letter-spacing: .13em;
+}
+.mobile-era-fit:first-child::before, .mobile-era-fit:first-child::after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  background: currentColor;
+}
 .mobile-era-carousel {
-  display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center; gap: 5px; touch-action: pan-y;
+  margin: clamp(8px, 2.8dvh, 24px) 0 0;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  align-items: center;
+  touch-action: pan-y;
 }
-.mobile-era-current { min-width: 0; padding: 4px 0 0; }
-#mobile-era-year { font: 400 clamp(58px, 23vw, 142px)/1.04 var(--startup-display); letter-spacing: -.055em; }
+.mobile-era-current { min-width: 0; }
+/* Four digits fit between two fixed tap targets, including before the display
+   font arrives. Cap the height separately for short landscape screens. */
+#mobile-era-year {
+  font: 400 clamp(46px, (var(--poster-width) - 2 * var(--poster-gutter) - 100px) / 2.7, min(26dvh, 148px))/1.06 var(--startup-display);
+  letter-spacing: -.055em;
+}
 .mobile-era-step {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 7px; min-height: 86px; width: 100%; padding: 4px 0;
-  border: 0; background: transparent; color: #fff; cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 82px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: white;
 }
-.mobile-era-chevron { color: var(--startup-accent); font: 400 46px/1 Arial, sans-serif; }
-.mobile-era-step:hover .mobile-era-chevron { color: #fff; }
-.mobile-era-neighbor { font: 700 15px var(--startup-body); font-variant-numeric: tabular-nums; }
+.mobile-era-chevron { color: var(--startup-accent); font: 400 44px/.86 Arial, sans-serif; }
+.mobile-era-neighbor { font: 700 15px/1.1 var(--startup-body); }
 .mobile-era-step:disabled { visibility: hidden; }
-.mobile-era-hint { margin: 8px 0 18px; color: #fff; font: 400 15px/1.35 var(--startup-body); }
+.mobile-era-hint { margin: 10px 0 20px; color: white; font: 400 16px/1.35 var(--startup-body); }
 .mobile-era-enter {
-  display: block; width: 100%; min-height: 54px; margin: 0;
-  padding: 14px 3%; border: 0; border-radius: 0;
-  background: var(--startup-blue); color: #fff; border-top: 1px solid #ffffff80;
-  cursor: pointer; font: 400 21px/1.2 var(--startup-display); text-transform: uppercase;
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 4px;
+  border: 2px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+  color: white;
+  font: 400 20px/1.2 var(--startup-display);
+  letter-spacing: .045em;
 }
 .mobile-era-step, .mobile-era-enter { touch-action: manipulation; }
-.mobile-era-enter:hover { text-decoration: underline; }
-#mobile-era-choice button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+.mobile-era-enter:active, .mobile-era-step:active { background: #ffffff26; }
+#mobile-era-choice button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .mobile-era-carousel:focus-visible { outline: none; }
-.mobile-era-carousel:focus-visible #mobile-era-year { text-decoration: underline; text-decoration-color: var(--startup-accent); text-decoration-thickness: 3px; text-underline-offset: 8px; }
+.mobile-era-carousel:focus-visible #mobile-era-year {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 5px;
+}
 @media (max-height: 520px) {
-  .mobile-era-heading { padding-top: 12px; padding-bottom: 10px; }
-  .mobile-era-body { padding-top: 10px; }
-  .mobile-era-fit { max-height: 50px; font-size: 48px; }
-  #mobile-era-year { font-size: 76px; }
-  .mobile-era-step { min-height: 64px; gap: 0; }
-  .mobile-era-hint { margin-bottom: 10px; font-size: 15px; }
-  .mobile-era-enter { min-height: 46px; padding-block: 10px; font-size: 19px; }
+  #mobile-era-choice { padding-block: 12px; }
+  .mobile-era-fit:first-child { font-size: 15px; }
+  .mobile-era-carousel { margin-top: 4px; }
+  .mobile-era-step { min-height: 62px; gap: 1px; }
+  .mobile-era-hint { margin: 7px 0 10px; font-size: 15px; }
+  .mobile-era-enter { min-height: 46px; padding-block: 7px; font-size: 18px; }
+}
+@media (max-height: 355px) {
+  #mobile-era-title { font-size: min(11vw, 10dvh); }
+  #mobile-era-year { font-size: min(22dvh, 17vw); }
 }
