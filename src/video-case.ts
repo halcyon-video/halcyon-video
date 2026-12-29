@@ -38,7 +38,7 @@ import { getLowResFrontMaterial, disposeLowResFrontMaterials } from './hero-lowr
 // the shared badge stamper the poster queue above calls. Cycle is function-level
 // only (that file reads every binding from here inside a function, never at
 // module scope) — same arrangement as hero-lowres-front.
-import { stampPosterBadges, getHeroFrontMaterial, disposeHeroFrontDetail, restampHeroFront, heroDetailArtEnabled } from './hero-front-detail';
+import { exposeHeldPrint, stampPosterBadges, getHeroFrontMaterial, disposeHeroFrontDetail, restampHeroFront, heroDetailArtEnabled } from './hero-front-detail';
 import { drawStreamingStoreLabel } from './streaming-store-label';
 import { streamingAvailabilityText } from './streaming-checkout';
 // The two DVD typed-metadata passes live in their own module (this file is at
@@ -2284,6 +2284,7 @@ function heroFaceMaterial(
   let mat = heroFaceMaterialCache.get(key);
   if (!mat) {
     mat = build();
+    exposeHeldPrint(mat);
     heroFaceMaterialCache.set(key, mat);
   }
   return mat;

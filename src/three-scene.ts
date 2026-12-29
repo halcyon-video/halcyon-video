@@ -5,6 +5,7 @@ import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
+import { hasHeldPoster } from './hero-front-detail';
 import { libraryLabels } from './library-labels';
 import { streamingInspectPose } from './streaming-case-pose';
 import { capturePinPng } from './feedback-image';
@@ -5395,7 +5396,8 @@ export class StoreScene {
         // Once its art has shown, the box keeps it: the hero material owns that
         // texture, so a later LRU eviction of the CPU pixels (shelves keep
         // decoding behind an open inspect) must not hide the box as it turns.
-        const artReady = posterPixelCache.has(slot.movie.id) || textureArrayManager.hasArt(slot.movie.id);
+        const artReady = posterPixelCache.has(slot.movie.id) || textureArrayManager.hasArt(slot.movie.id)
+          || hasHeldPoster(slot.movie.id, hf.material);
         if (artReady) hf.userData.heroArtFor = slot.movie.id;
         hf.visible = artReady || hf.userData.heroArtFor === slot.movie.id || bScale <= 0.0001;
         hb.visible = bScale > 0.0001;
