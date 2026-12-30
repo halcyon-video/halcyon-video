@@ -46,6 +46,11 @@ libraries and release dates; Browsing & Rentals for camera and checkout behavior
 and Overhead TVs for programs and feeds. Store Look, Store Brand, Playback,
 Video Games, Performance and Connection keep their own controls.
 
+In **Catalog → New Releases**, choose **Date added** (the default) for recent
+library additions or **Release date** for the newest films. This sets which
+titles stock the wall and the flat shelf. A pinned catalog date still follows
+the release calendar.
+
 ![Shield emblem, sage walls, warm carpet and customers in the 1993 store](docs/screenshots/presentation/01-shield-interior.jpg)
 
 ![Dimensional shield sign and the daylight brick storefront](docs/screenshots/presentation/02-shield-exterior.jpg)
@@ -81,8 +86,11 @@ storefronts without changing the library underneath.
 ![The later-era store and its revised counter layout](docs/screenshots/v019/12-2010-sales-floor.jpg)
 
 Halcyon is meant to be used from the couch. A keyboard, gamepad, TV remote,
-or phone can drive the same remote-first interface. First-person walk mode
-adds mouse look, and a [WebXR headset](#in-a-headset) puts the cases in your hands.
+or phone can drive the same remote-first interface. On a computer, click a
+shelf to go there, click a case to pick it up, then click the front to turn
+it over. The keys along the bottom are clickable too. Press Esc to step back
+or F to walk with the mouse. A [WebXR headset](#in-a-headset) puts the cases
+in your hands.
 
 ## A store worth spending time in
 
@@ -389,12 +397,20 @@ offer it on a secure address: `https`, or `localhost`.
 | Left stick, right stick | Walk, and turn |
 | Trigger | Pick up the case you point at; pull again to keep it. At the counter it checks out what you carry |
 | Grip | Hold a case for as long as you squeeze |
-| A or X | Turn the case over to read the back |
+| A or X | Turn a case over, or confirm a menu choice |
 | B or Y | Put it back. With empty hands, leave the headset view |
 | Right stick up and down | Another episode or streaming service on the back of the case |
 
 Stand close to the clerk and point at her to talk. The stick picks an answer
-and the trigger gives it.
+and the trigger, A or X gives it. Choose **Show me that one** to follow her
+to the shelf. She waits if you fall behind. B or Y cancels the walk.
+
+At the register, watch the cases land on the counter and go into the bag.
+**Quick playback** skips this step. To watch a Plex film on another device,
+move the right stick down to **Save to Plex playlist** and confirm with A
+or the trigger. The film goes back on the shelf without starting playback.
+Open **Playlists → Halcyon Watchlist** on the same Plex server and profile.
+This is a personal video playlist, separate from Plex’s Universal Watchlist.
 
 **Remote Play** streams the live canvas and audio over WebRTC while control
 returns through the same connection. A shared mirror follows the living-room

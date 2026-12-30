@@ -497,6 +497,22 @@ export function registerCoreSettings(): void {
   });
 
   registerSetting({
+    key: 'bb_new_releases',
+    label: 'New Releases',
+    kind: 'cycle',
+    group: 'Catalog',
+    values: [
+      { id: 'added', label: 'Date added' },
+      { id: 'release', label: 'Release date' },
+    ],
+    default: 'added',
+    applyMode: 'rebuild-scene',
+    hint: () => loadMediaReleasePin()
+      ? 'The catalog date takes precedence until you clear it.'
+      : 'Stock the newest films or the latest additions to your library.',
+  });
+
+  registerSetting({
     key: 'bb_studio_picks',
     label: 'Featured Studios',
     kind: 'text',

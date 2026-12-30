@@ -110,6 +110,18 @@ test('personal releases use valid add dates, independent of ratings, premiere or
   assert.deepEqual(selectNewReleases([film('Unknown')], null), []);
 });
 
+test('release date stocks new films even when an older film was just imported', () => {
+  const classic = film('Classic', { dateCreated: '2026-09-01', premiereDate: '1984-06-08' });
+  const fresh = film('Fresh', { tmdbId: 1, dateCreated: '2026-08-01', premiereDate: '2026-07-01' });
+  const extra = film('Year only', { year: 2025 });
+  const all = [classic, fresh, extra, film('Unknown', { year: 0 }),
+    { ...fresh, id: 'also-on-second-server' }, film('Online', { streaming: true, year: 2027 })];
+  // Both servers have the same dates. Either copy represents the same film.
+  assert.deepEqual(selectNewReleases(all, null).map(m => m.title), ['Classic', 'Fresh']);
+  assert.deepEqual(selectNewReleases(all, null, 'release').map(m => m.title), ['Fresh', 'Year only', 'Classic']);
+  assert.deepEqual(selectNewReleases(all, new Date('2000-01-01'), 'release'), [classic]);
+});
+
 test('only the newest titles that fit reach physical bays, then they face out alphabetically', () => {
   const movies = Array.from({ length: 32 }, (_, i) => film('Title ' + (32 - i), {
     dateCreated: new Date(Date.UTC(2026, 8, 32 - i)).toISOString(),

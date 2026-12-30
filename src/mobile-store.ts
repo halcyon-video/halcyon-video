@@ -1,6 +1,6 @@
 import { mobileCheckoutAction } from './mobile-checkout';
-// Direct manipulation for the hosted touch store. Desktop input stays in its
-// existing keyboard/mouse state machine.
+// Direct manipulation for the hosted touch store. Mouse clicks share the
+// shelf hit test and slot placement, never the touch gestures or checkout.
 import * as THREE from 'three';
 import { mobileFlickTarget } from './mobile-flick.ts';
 import { OVERVIEW_POS } from './scene-shared.ts';
@@ -89,7 +89,7 @@ export function slotWorld(slot: MovieSlot, out: THREE.Vector3): THREE.Vector3 {
 }
 
 /** Check if a tap intersects or lands within forgiving range (>= 44px) of the floating cursor. */
-export function isCursorTap(scene: StoreScene, clientX: number, clientY: number): boolean {
+export function isCursorTap(scene: StoreScene, clientX: number, clientY: number, exact = false): boolean {
   if (!scene.selectionArrow || !scene.selectionArrow.visible) return false;
 
   const rect = scene.renderer.domElement.getBoundingClientRect();
@@ -101,6 +101,7 @@ export function isCursorTap(scene: StoreScene, clientX: number, clientY: number)
   const arrowHits = ray.intersectObject(scene.selectionArrow, true);
   ray.layers.disable(1);
   if (arrowHits.length > 0) return true;
+  if (exact) return false;
 
   // 2. Projected 2D screen bounding check with forgiving hit radius (>= 44px)
   arrowPosBottom.copy(scene.selectionArrow.position).project(scene.camera);
@@ -169,6 +170,23 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
     }
     if (scene.sleeveReader) return true;
   }
+  return pickShelf(scene, false);
+}
+
+/** A mouse can aim precisely. Only the marker opens its own destination.
+ * Clicking a case from the aisle inspects it; empty space does nothing. */
+export function desktopShelfClick(scene: StoreScene, e: PointerEvent): void {
+  if (scene.mode === 'overview' && isCursorTap(scene, e.clientX, e.clientY, true)) {
+    subNavSelect(scene);
+    return;
+  }
+  const rect = scene.renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(point.set((e.clientX - rect.left) / rect.width * 2 - 1,
+    1 - (e.clientY - rect.top) / rect.height * 2), scene.camera);
+  pickShelf(scene, true);
+}
+
+function pickShelf(scene: StoreScene, mouse: boolean): boolean {
   const hits = ray.intersectObjects(scene.scene.children, true);
   let picked: MovieSlot | null = null;
   let caseHit = false;
@@ -177,10 +195,17 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
     // Wandering shopper billboard quads are transparent rectangles and must not
     // occlude shelves or resolve as shelf boards via nearest-slot fallback.
     let p: THREE.Object3D | null = hit.object;
-    while (p && p.name !== 'store-customers') p = p.parent;
+    while (p && p.name !== 'store-customers' && (!mouse || p.visible)) p = p.parent;
     if (p) continue;
     picked = scene.getSlotFromIntersection(hit.object, hit.instanceId!);
     if (picked && !picked.hidden) { caseHit = true; break; }
+    if (mouse) {
+      picked = null;
+      if (scene.mode === 'browse') {
+        if (hit.object instanceof THREE.Mesh && !hit.object.userData.excludeFromSSAO) break;
+        continue;
+      }
+    }
     // Shelf boards/dividers have no title ID. Resolve their physical surface
     // to its nearest stocked cell, never to the overview's current focus.
     let best = 2.25;
@@ -199,12 +224,13 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
   }
 
   if (scene.mode === 'overview') {
-    // Consume empty taps before the desktop fallback confirms the focused shelf.
+    // Blank floor or ceiling must never confirm the focused shelf.
     if (!picked) return true;
 
     // Preserve spatial destination focus when entering shelf directly by tapping
-    const row0 = scene.subNav?.rows[0] ?? [];
-    const matched = row0.find(i => {
+    const row = mouse && picked.source === 'fixture' ? 1 : 0;
+    const destinations = scene.subNav?.rows[row] ?? [];
+    const matched = destinations.find(i => {
       if (picked!.source === 'fixture') {
         const fix = scene.slottedFixtures[i.fixtureIdx];
         return (i.kind === 'fixture' || i.kind === 'endcap') && fix?.placement?.id === picked!.fixtureId;
@@ -216,22 +242,24 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
         return i.unitIdxInLibrary === picked!.unitIdx && i.side === picked!.side;
       }
       return false;
-    }) ?? row0.find(i => i.kind === 'library' && i.libraryIdx === picked!.libraryIdx);
+    }) ?? destinations.find(i => i.kind === 'library' && i.libraryIdx === picked!.libraryIdx);
     if (matched) {
-      scene.subNavRootFocus = { row: 0, label: matched.label };
+      scene.subNavRootFocus = { row, label: matched.label };
     }
   }
 
   if (!picked) return true;
   const wasBrowse = scene.mode === 'browse';
+  if (mouse && scene.claspCursorActive) scene.exitClaspCursor();
   cancelStreamingServiceChoice(scene);
   scene.hideOverviewVisuals();
   scene.hideHeroCases();
   selectSlot(scene, picked);
   scene.mode = 'browse';
-  scene.cameraWindowMinCol = Math.max(0, picked.col - 2);
+  if (!mouse) scene.cameraWindowMinCol = Math.max(0, picked.col - 2);
   scene.onModeChange?.(scene.mode);
   scene.updateCameraTarget();
+  if (mouse && !wasBrowse) scene.loadAllArtworkForActiveLibrary();
   scene.onSelectionChange?.(picked.movie);
   scene.requestRender();
   // Use the host's overlay-aware confirmation path for inspection.

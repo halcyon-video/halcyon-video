@@ -61,6 +61,7 @@ import { tickShelfVisibility } from './shelf-visibility';
 import { markUserActivity } from './user-activity';
 import { fileDecodedCovers } from './poster-textures';
 import { PhoneFrames } from './phone-frames';
+import { clearHeadsetCheckout, ringUpInHeadset } from './store-checkout';
 import { VRLoading } from './vr-loading';
 import { compileProgramsInStages } from './program-warmup';
 import { heldCaseProbes } from './store-program-warmup';
@@ -83,8 +84,6 @@ const VR_PITCH_PAD = 0.05;             // matches the flat loop's pitch clamp po
 // the camera to — before an empty trigger pull (raycast hit nothing) counts
 // as a checkout confirm instead of just... nothing. The hands say so from here on.
 const VR_CHECKOUT_RANGE_FT = 6.0;
-/** From where a visitor led to a shelf can read its covers and reach them. */
-const VR_BEFORE_SHELF_FT = 3.5;
 /** Preparing the store that says nothing for this long has stopped; open it as it is. */
 const VR_PREPARE_SILENCE_MS = 10_000;
 
@@ -157,7 +156,8 @@ function getOrCreateState(scene: StoreScene): VRState {
   rig.add(...controllers);
   const state: VRState = {
     rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), order: new ProgramOrder(scene.renderer), loading: null, reflections: [],
-    hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); }), probes: null,
+    hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); },
+      () => confirmCheckoutInVR(scene, state)), probes: null,
     raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, chooseReady: true, lastTime: 0, onExited: null,
   };
   vrStates.set(scene, state);
@@ -315,16 +315,16 @@ function stopLoading(state: VRState): void {
   state.loading = null;
 }
 
-/** Take the visitor to a title's shelf, facing it. False when it stands on none. */
-export function standBefore(scene: StoreScene, movie: Movie): boolean {
+/** Let the clerk lead the way. Only the visitor may move the headset. */
+export function leadTo(scene: StoreScene, movie: Movie): boolean {
   const state = vrStates.get(scene);
-  let place = scene.slotsByPosition.get(scene.findSlotKeyForMovie(movie.id) ?? '');
-  if (!place) for (const slot of scene.slotsByPosition.values()) if (slot.movie.id === movie.id && !slot.hidden) { place = slot; break; }
-  if (!state?.session || !place) return false;
-  const yaw = place.restingRotY;
-  state.stand = { x: place.restingX + Math.sin(yaw) * VR_BEFORE_SHELF_FT, z: place.restingZ + Math.cos(yaw) * VR_BEFORE_SHELF_FT, yaw };
-  state.hands.showCase(place);
-  return true;
+  if (!state?.session) return false;
+  const preferred = scene.slotsByPosition.get(scene.findSlotKeyForMovie(movie.id) ?? '');
+  if (preferred && state.hands.guideTo(preferred)) return true;
+  for (const slot of scene.slotsByPosition.values()) {
+    if (slot !== preferred && slot.movie.id === movie.id && state.hands.guideTo(slot)) return true;
+  }
+  return false;
 }
 
 function requestExitVR(scene: StoreScene): void {
@@ -343,26 +343,21 @@ function nearCheckoutCounter(scene: StoreScene): boolean {
   return dx * dx + dz * dz <= VR_CHECKOUT_RANGE_FT * VR_CHECKOUT_RANGE_FT;
 }
 
-// The counter half of issue #97: confirming checkout in VR must not fly the
-// camera through the flat flourish (confirmCheckout's wrap/slide/walk-out
-// ritual is timed off the flat animate() loop, which doesn't run during a
-// WebXR session — see store-checkout.ts's confirmCheckoutVR header). Instead
-// this ends the session through the exact same path grip/Back already uses
-// (requestExitVR, the single cleanupAfterSession teardown), and only once
-// that teardown has actually finished — camera restored, flat rendering
-// resumed — does the stashed hand-off fire confirmCheckoutVR(), which is what
-// starts playback. A deny (nothing carried, over the rental cap) is checked
-// FIRST with no side effects (canConfirmCheckout), so a bad-timed trigger
-// pull never tears down the headset view for nothing — confirmCheckoutVR()
-// still runs to voice the same deny buzz/toast confirmCheckout() would, but
-// entirely in-session.
+// Only a finished sale arms the one-shot playback handoff. Removing the
+// headset while a case is still in flight simply puts it back in hand.
 function confirmCheckoutInVR(scene: StoreScene, state: VRState): void {
-  if (!scene.canConfirmCheckout()) {
-    scene.confirmCheckoutVR();
-    return;
-  }
-  state.onExited = () => scene.confirmCheckoutVR();
-  requestExitVR(scene);
+  if (!state.session || state.onExited || !nearCheckoutCounter(scene)) return;
+  ringUpInHeadset(scene, () => {
+    const session = state.session;
+    if (!session || state.onExited) return;
+    state.onExited = () => scene.confirmCheckoutVR();
+    void session.end().catch(() => {
+      if (state.session !== session) return;
+      state.onExited = null;
+      clearHeadsetCheckout(scene);
+      state.hands.say('Checkout interrupted. Your case is still in hand.');
+    });
+  });
 }
 
 function onSelectStart(scene: StoreScene, state: VRState, controller: THREE.Object3D): void {
@@ -537,6 +532,7 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   scene.renderer.xr.enabled = false;
   state.covers.rest();
   stopLoading(state);
+  clearHeadsetCheckout(scene);
   state.hands.end();
   scene.renderer.setOpaqueSort(null!); // three's own order again; its types leave the null out
   for (const pane of state.reflections.splice(0)) pane.visible = true;
@@ -584,6 +580,8 @@ export function disposeVR(scene: StoreScene): void {
       state.covers.rest();
       stopLoading(state);
     }
+    state.onExited = null;
+    clearHeadsetCheckout(scene);
     state.hands.dispose();
     state.probes?.dispose();
     vrStates.delete(scene);

@@ -8,7 +8,7 @@
 //   Right stick    up and down: another episode or service, printed on the back
 //
 // The same buttons talk to the clerk: point at her when she is close, answer with the
-// trigger, choose with the stick, and B says goodbye.
+// trigger or A/X, choose with the stick, and B says goodbye.
 //
 // The case held up is the pair of the screen's inspect view (store-inspect.ts), so it
 // wears the same cover and the same printed back. What is kept moves to the other hand
@@ -22,7 +22,8 @@ import { CASE_DEPTH, CASE_HEIGHT, CASE_WIDTH, getRentalCaseDepth, rentalBoxHeigh
 import { ownCaseDims } from './own-case';
 import { STREAMING_PAIR_X } from './streaming-case-pose';
 import { moveSeriesEpisodeSelection } from './store-nav';
-import { takeTapeIntoCarry } from './store-checkout';
+import { clearHeadsetCheckout, takeTapeIntoCarry } from './store-checkout';
+import { rentalWatchlist } from './rental-watchlist';
 import {
   cancelStreamingServiceChoice, carryChosenService, clearStreamingCheckoutMovie, getStreamingCheckoutMovie,
   getStreamingChoiceState, isStreamingChoiceActive, startStreamingServiceChoice, stepStreamingServiceChoice,
@@ -73,6 +74,8 @@ interface Held {
 }
 
 const TALK: SignRow[] = [{ key: 'TRIGGER', text: 'TALK TO THE CLERK' }], CHECK_OUT: SignRow[] = [{ key: 'TRIGGER', text: 'CHECK OUT' }];
+const WATCH_NOW: SignRow[] = [{ key: '▶', text: 'CHECK OUT' }, { key: ' ', text: 'SAVE TO PLEX PLAYLIST' }];
+const WATCH_LATER: SignRow[] = [{ key: ' ', text: 'CHECK OUT' }, { key: '▶', text: 'SAVE TO PLEX PLAYLIST' }];
 const _at = new THREE.Vector3(), _turn = new THREE.Quaternion(), _over = new THREE.Quaternion();
 const _origin = new THREE.Vector3(), _way = new THREE.Vector3();
 const _matrix = new THREE.Matrix4(), _euler = new THREE.Euler(0, 0, 0, CASE_EULER_ORDER);
@@ -149,6 +152,12 @@ export class VRHands {
   private frame = 0;
   private noticeUntil = 0;
   private paying = false; // at the counter with a film: the trigger is for that
+  private counterFilm: Movie | null = null;
+  private save: ReturnType<typeof rentalWatchlist> = null;
+  private later = false;
+  private saving: Promise<void> | null = null;
+  private guide: MovieSlot | null = null;
+  private guideUntil = 0;
   private shown: MovieSlot | null = null; // the visitor has just been led to it
   private shownUntil = 0;
   private hung = false;
@@ -156,7 +165,8 @@ export class VRHands {
   private printed: { movie?: Movie; source?: XRInputSource | null; squeezed?: boolean; choosing?: boolean; over?: boolean; ordered?: boolean } = {};
 
   /** `leave` ends the visit: nothing is held any more and the visitor still asks to go back. */
-  constructor(private readonly scene: StoreScene, rays: THREE.Object3D[], private readonly leave: () => void) {
+  constructor(private readonly scene: StoreScene, rays: THREE.Object3D[], private readonly leave: () => void,
+    private readonly checkout?: () => void) {
     this.hands = rays.map(ray => {
       const hand: Hand = { ray, source: null, ...makeBeam(this.glow), aimed: null, far: 0, clerk: false, turnDown: false, backDown: false };
       ray.add(hand.beam);
@@ -186,11 +196,13 @@ export class VRHands {
   end(): void {
     const { scene } = this;
     echoClerkToasts(null);
+    this.resetRegister();
     if (this.held) this.land();
     for (const slot of this.away) this.stand(slot);
     this.homing = [];
     this.reachFor(null);
     for (const hand of this.hands) { hand.aimed = null; hand.clerk = hand.beam.visible = false; }
+    this.stopGuide();
     scene.clerk?.talk?.leave();
     this.shown = null;
     this.hint.mesh.visible = this.notice.mesh.visible = false;
@@ -218,19 +230,55 @@ export class VRHands {
 
   /** The trigger, for a hand that has a case up already, and for talking. False when it has something else to do. */
   trigger(ray: THREE.Object3D): boolean {
+    if (this.scene.checkoutRunning || this.saving) return true;
     const talk = this.scene.clerk?.talk, hand = this.hands.find(h => h.ray === ray);
     if (this.held?.hand && this.held.hand === hand) { this.keep(); return true; }
     if (talk?.isChatting()) { talk.answer(); return true; }
+    if (this.paying && this.save && !this.holding) { this.confirmRegister(); return true; }
     if (!hand?.clerk || !talk) return false;
     this.noticeUntil = 0;
     talk.openAtCounter();
     return true;
   }
 
-  /** The visitor stands before this case: it steps forward to be seen. */
-  showCase(slot: MovieSlot): void {
+  /** Stand beside the cover, leaving the visitor a clear line to reach it. */
+  guideTo(slot: MovieSlot): boolean {
+    const { clerk } = this.scene;
+    if (!clerk || slot.taken || slot.hidden) return false;
+    const { restingX: x, restingZ: z, restingRotY: yaw } = slot;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    for (const offset of [1.65, -1.65]) {
+      const dx = sin * 2.2 + cos * offset, dz = cos * 2.2 - sin * offset;
+      if (!clerk.goTo(x + dx, z + dz, Math.atan2(-dx, -dz), true)) continue;
+      this.guide = slot;
+      this.guideUntil = performance.now() + 90000;
+      this.shown = null;
+      this.say('Right this way.', 3200, 'CLERK');
+      return true;
+    }
+    return false;
+  }
+
+  private stopGuide(): void {
+    if (!this.guide) return;
+    this.guide = null;
+    this.noticeUntil = 0;
+    this.scene.clerk?.releaseFromRegister();
+  }
+
+  private guideVisitor(now: number, slot: MovieSlot): void {
+    const { clerk, camera, slotsByPosition } = this.scene;
+    if (!clerk || slot.hidden || slot.taken || slotsByPosition.get(slot.key) !== slot || now >= this.guideUntil) {
+      this.stopGuide();
+      return;
+    }
+    if (!clerk.hasArrived()) return;
+    const dx = camera.position.x - slot.restingX, dz = camera.position.z - slot.restingZ;
+    if (dx * dx + dz * dz > 64) return;
+    this.stopGuide();
     this.shown = slot;
-    this.shownUntil = performance.now() + SHOWN_MS;
+    this.shownUntil = now + SHOWN_MS;
+    this.say(slot.movie.title, 3500, 'CLERK');
   }
 
   /** The trigger, for an empty hand: what it points at, else what its ray met. */
@@ -245,6 +293,7 @@ export class VRHands {
   private take(hand: Hand, slot: MovieSlot, squeezed: boolean): void {
     const { scene } = this, { movie } = slot;
     if (slot.taken) { this.refuse(`You already have "${movie.title}" in your hands, hon.`); return; }
+    this.stopGuide();
     if (this.holding) this.putBack(); // from the other hand
     if (this.held) this.land();
     if (!scene.heroFrontMesh) scene.ensureHeroCases(movie);
@@ -278,7 +327,12 @@ export class VRHands {
     const hand = this.hands.find(h => h.source === source), buttons = source.gamepad?.buttons;
     if (!hand || !buttons) return;
     const turn = !!buttons[4]?.pressed, back = !!buttons[5]?.pressed;
-    if (turn && !hand.turnDown) this.turnOver();
+    if (turn && !hand.turnDown && !this.scene.checkoutRunning && !this.saving) {
+      const talk = this.scene.clerk?.talk;
+      if (!this.holding && talk?.isChatting()) talk.answer();
+      else if (this.paying && !this.holding) this.confirmRegister();
+      else this.turnOver();
+    }
     if (back && !hand.backDown) this.back();
     hand.turnDown = turn;
     hand.backDown = back;
@@ -288,10 +342,18 @@ export class VRHands {
   /** After the eyes have been placed and before the store is drawn. */
   update(now: number, dt: number, atCounter: boolean): void {
     this.frame++;
-    this.paying = atCounter && !this.holding && !!this.scene.carried?.count;
+    this.paying = atCounter && !this.holding && !this.scene.checkoutRunning && !!this.scene.carried?.count;
+    const counterFilm = this.paying ? this.scene.carried!.topMovie() : null;
+    if (!this.saving && counterFilm !== this.counterFilm) {
+      this.counterFilm = counterFilm;
+      this.save = counterFilm ? rentalWatchlist(counterFilm) : null;
+      this.later = false;
+      if (counterFilm) this.noticeUntil = 0;
+    }
     const [one, two] = this.hands, busy = this.held?.hand ?? this.last ?? one, other = busy === one ? two : one;
     this.point(one, this.frame % 4 === 0); // twenty times a second is plenty, one hand at a time
     this.point(two, this.frame % 4 === 2);
+    if (this.guide) this.guideVisitor(now, this.guide);
     if (this.shown && (now > this.shownUntil || this.held)) this.shown = null;
     this.reachFor(this.shown ?? one.aimed ?? two.aimed);
     this.holdUp(now, dt);
@@ -302,6 +364,31 @@ export class VRHands {
     this.hang(now, dt);
   }
 
+  private resetRegister(): void {
+    this.saving = null;
+    this.counterFilm = null;
+    this.save = null;
+    this.paying = this.later = false;
+  }
+
+  private confirmRegister(): void {
+    if (!this.paying || this.saving || this.scene.checkoutRunning ||
+        !this.counterFilm || this.scene.carried?.topMovie() !== this.counterFilm) return;
+    if (!this.later || !this.save) { this.checkout?.(); return; }
+    const save = this.saving = this.save();
+    this.say('Saving to Plex…', Infinity);
+    void save.then(() => {
+      if (this.saving !== save) return; // the headset came off
+      if (this.scene.carried?.topMovie() === this.counterFilm) this.returnCarried(false);
+      this.resetRegister();
+      this.say('Saved to Halcyon Watchlist in Plex Playlists.');
+    }, () => {
+      if (this.saving !== save) return;
+      this.saving = null;
+      this.say('Plex could not confirm the save. Check the playlist or try again.');
+    });
+  }
+
   /** A few words in front of the visitor. */
   say(text: string, ms = 4200, speaker?: string): void {
     this.notice.print([{ key: speaker, text }]);
@@ -309,6 +396,7 @@ export class VRHands {
   }
 
   dispose(): void {
+    this.resetRegister();
     echoClerkToasts(null);
     this.hint.dispose();
     this.notice.dispose();
@@ -321,7 +409,7 @@ export class VRHands {
   }
 
   private point(hand: Hand, look: boolean): void {
-    const free = hand.ray.visible && !!hand.source && this.held?.hand !== hand;
+    const free = !this.scene.checkoutRunning && !this.saving && hand.ray.visible && !!hand.source && this.held?.hand !== hand;
     hand.beam.visible = free && hand.source!.targetRayMode === 'tracked-pointer';
     if (!free) { hand.aimed = null; hand.clerk = false; return; }
     if (!look) return;
@@ -337,7 +425,7 @@ export class VRHands {
   private meetClerk(hand: Hand): void {
     const { clerk } = this.scene;
     hand.clerk = false;
-    if (this.paying || !clerk?.talk?.canStart()) return;
+    if (this.paying || this.guide || this.holding || !clerk?.talk?.canStart()) return;
     const flat = Math.hypot(_way.x, _way.z), dx = clerk.spot.x - _origin.x, dz = clerk.spot.z - _origin.z;
     const along = (dx * _way.x + dz * _way.z) / Math.max(flat, 1e-3), aside = Math.abs(dx * _way.z - dz * _way.x) / Math.max(flat, 1e-3);
     const height = _origin.y + _way.y * along / Math.max(flat, 1e-3), far = along / Math.max(flat, 1e-3);
@@ -359,6 +447,7 @@ export class VRHands {
   }
 
   private squeeze(hand: Hand): void {
+    if (this.scene.checkoutRunning || this.saving || this.scene.clerk?.isChatting()) return;
     if (this.held?.hand === hand) { this.held.squeezed = true; return; }
     if (hand.aimed) { this.take(hand, hand.aimed, true); return; }
     if ((hand.source?.gamepad?.buttons.length ?? 0) < 6) this.back(); // no B or Y on it
@@ -366,8 +455,15 @@ export class VRHands {
 
   private back(): void {
     const now = performance.now(), talk = this.scene.clerk?.talk;
+    if (this.saving) return;
+    if (this.scene.checkoutRunning) {
+      clearHeadsetCheckout(this.scene);
+      this.putBackAt = now;
+      return;
+    }
     if (this.holding) this.putBack();
     else if (talk?.isChatting()) talk.leave();
+    else if (this.guide) this.stopGuide();
     else if (this.scene.carried?.count) this.returnCarried(true);
     else if (now - this.putBackAt > 900) this.leave(); // not the second half of a double press
     this.putBackAt = now;
@@ -383,7 +479,15 @@ export class VRHands {
   }
 
   private choose(dir: number): void {
-    if (!this.holding) { if (this.scene.clerk?.isChatting()) this.scene.clerk.talk!.mark(dir); return; }
+    if (this.saving || this.scene.checkoutRunning) return;
+    if (!this.holding) {
+      if (this.scene.clerk?.isChatting()) this.scene.clerk.talk!.mark(dir);
+      else if (this.paying && this.save) {
+        this.later = dir > 0;
+        this.noticeUntil = 0;
+      }
+      return;
+    }
     if (isStreamingChoiceActive(this.held!.movie)) stepStreamingServiceChoice(this.scene, dir);
     else moveSeriesEpisodeSelection(this.scene, dir);
   }
@@ -552,11 +656,12 @@ export class VRHands {
   /** The notice hangs below the visitor's eyes, clear of the clerk's face, and comes along when they turn away. */
   private hang(now: number, dt: number): void {
     const { mesh } = this.notice, { camera, yaw, clerk } = this.scene, [one, two] = this.hands;
+    if (this.scene.checkoutRunning) { mesh.visible = this.hung = false; return; }
     const card = clerk?.talk?.card();
     if (card) this.notice.print([{ text: card.speech }, ...card.answers.map((text, i) => ({ key: i === card.marked ? '\u25b6' : ' ', text }))]);
     else if (now >= this.noticeUntil) {
       if (!this.holding && (one.clerk || two.clerk)) this.notice.print(TALK);
-      else if (this.paying) this.notice.print(CHECK_OUT);
+      else if (this.paying) this.notice.print(this.save ? (this.later ? WATCH_LATER : WATCH_NOW) : CHECK_OUT);
       else { mesh.visible = this.hung = false; return; }
     }
     const { x, y, z } = camera.position;

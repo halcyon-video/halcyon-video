@@ -47,6 +47,7 @@ test('the settings the issue is about all travel', () => {
     'bb_streaming_enabled',
     'bb_medium',
     'bb_outside',
+    'bb_new_releases',
     'bb_carrylib_primary:9f', // "same carried libraries"
     'bb_tvlib_primary:9f',
     'bb_games_enabled',

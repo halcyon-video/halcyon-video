@@ -134,11 +134,118 @@ test('the clerk answers a visitor in a headset, and sends nobody to a terminal t
   assert.ok(on.hands.trigger(right));
   assert.match(talk.card()!.speech, /help you find/);
   assert.ok(!talk.card()!.answers.some((answer: string) => /search|specific/i.test(answer)), talk.card()!.answers.join(', '));
-  on.hands.trigger(right); // What do you recommend?
+  button(on, right, 4); // A confirms "What do you recommend?" without flipping a case
   assert.match(talk.card()!.speech, /Film 7/);
   on.hands.trigger(right); // Show me that one
   assert.deepEqual(led, [pick]);
   assert.equal(talk.card(), null);
   talk.setNear(false); talk.setNear(true); on.after(300); on.hands.trigger(right); button(on, right, 5);
   assert.equal(talk.isChatting(), false, 'B says goodbye'); assert.equal(on.left(), 0);
+});
+
+test('a guide waits for both arrivals, highlights the right case, and lets B cancel the walk', () => {
+  const place = slot('pick', film('7'), 0, 4, -20), on = store(place), [right] = on.rays;
+  let arrived = false, released = 0;
+  on.scene.clerk = {
+    goTo(x: number, z: number, yaw: number, lead: boolean) {
+      assert.ok(lead && x !== 0 && z > -20 && Number.isFinite(yaw)); return true;
+    },
+    hasArrived: () => arrived,
+    releaseFromRegister: () => released++,
+  };
+  assert.ok(on.hands.guideTo(place));
+  on.after(100);
+  assert.deepEqual(on.scene.camera.position.toArray(), [0, 0, 0]);
+  arrived = true; on.after(100);
+  assert.equal(on.scene.reachedSlotKey, null);
+  on.scene.camera.position.z = -16; on.after(100);
+  assert.equal(on.scene.reachedSlotKey, 'pick');
+  assert.equal(released, 1);
+  arrived = false; on.hands.guideTo(place); button(on, right, 5);
+  assert.equal(released, 2);
+  assert.equal(on.left(), 0);
+  place.taken = true;
+  assert.equal(on.hands.guideTo(place), false);
+});
+
+function register() {
+  const on = store(), scene = on.scene;
+  const drops: string[] = [];
+  scene.entrance = {
+    bagMouthWorld: new THREE.Vector3(3, 4, 0),
+    showBag: () => drops.push('opened'), dropIntoBag: () => drops.push('bagged'), hideBag: () => drops.push('closed'),
+  };
+  scene.checkoutCounterSpots = () => [{ x: 0, y: 3, z: 0, rotY: 0 }];
+  scene.carried.take(film('7'), null, null, 0);
+  const start = () => checkout.ringUpInHeadset(scene, () => drops.push('exit'));
+  return { ...on, drops, start };
+}
+
+test('ring up in the headset, bag first, then hand the sale off once', () => {
+  const { scene, start, drops, after } = register();
+  start(); start();
+  after(1100);
+  assert.deepEqual(drops, ['opened']);
+  assert.equal(scene.carried.checkoutActive, true);
+  after(2800);
+  assert.deepEqual(drops, ['opened', 'bagged']);
+  after(4200);
+  assert.deepEqual(drops, ['opened', 'bagged', 'exit']);
+  checkout.clearHeadsetCheckout(scene);
+  assert.equal(scene.carried.checkoutActive, false);
+});
+
+test('interrupting a bagged sale before exit restores a usable hand and never starts playback', () => {
+  const { scene, start, drops, after, hands, rays } = register();
+  start(); after(2800); button({ hands }, rays[0], 5); after(5000);
+  assert.deepEqual(drops, ['opened', 'bagged', 'closed']);
+  assert.equal(scene.checkoutRunning, false);
+  assert.deepEqual(scene.carried.ids(), ['7']);
+  assert.equal(scene.carried.entries[0].mesh.visible, true);
+  assert.equal(scene.carried.putBackTop(null, performance.now()).id, '7');
+});
+
+test('quick playback skips headset bagging on purpose', () => {
+  page.storage.set('bb_quick_playback', '1');
+  const { start, drops } = register();
+  start();
+  assert.deepEqual(drops, ['exit']);
+});
+
+test('choosing a Plex playlist locks out repeat confirms and keeps a failed save in hand', async () => {
+  const { scene, hands, rays } = register();
+  const source = hands.hands[0].source;
+  hands.update(performance.now(), .02, true);
+  let requests = 0;
+  hands.save = async () => { requests++; throw Error('offline'); };
+  hands.read(source, 1);
+  button({ hands }, rays[0], 4);
+  hands.trigger(rays[0]);
+  await Promise.resolve();
+  assert.equal(requests, 1);
+  assert.equal(scene.carried.count, 1);
+  assert.equal(hands.saving, null);
+  hands.save = async () => { requests++; };
+  hands.trigger(rays[0]);
+  await Promise.resolve();
+  assert.equal(requests, 2);
+  assert.equal(scene.carried.count, 0);
+});
+
+test('a headset streaming checkout bags only its sleeve when also carrying a physical film', () => {
+  const { scene, start, drops, after, hands, rays } = register();
+  scene.carried.setCapacity(2);
+  const online = slot('online', film('8', { streaming: true, streamingServiceId: 'netflix',
+    streamingServiceName: 'Netflix', tmdbId: 9, streamingUrl: 'https://www.netflix.com/title/1' }));
+  scene.slotsByPosition.set(online.key, online);
+  hands.pick(rays[0], online);
+  hands.trigger(rays[0]);
+  assert.deepEqual(scene.carried.ids(), ['7', '8']);
+  start(); after(4200);
+  assert.deepEqual(drops, ['opened', 'bagged', 'exit']);
+  assert.equal(scene.carried.entries[0].bagged, false);
+  checkout.clearHeadsetCheckout(scene);
+  assert.equal(scene.carried.checkoutActive, false);
+  assert.deepEqual(scene.carried.ids(), ['7', '8']);
+  assert.ok(getStreamingCheckoutMovie(scene)?.streamingUrl);
 });

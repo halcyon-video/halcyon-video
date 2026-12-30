@@ -65,3 +65,18 @@ test('portrait frames the clerk, and rotating back restores the wide counter', t
   aimAtRegister(scene);
   assert.deepEqual(scene.targetLookAt, original);
 });
+
+test('a clerk leading a visitor waits, resumes and releases the destination', t => {
+  const clerk = new StoreClerk(null, [], [], undefined, null, { register: spot(0, 0), terminals: [] });
+  t.after(() => clerk.dispose());
+  const camera = new THREE.PerspectiveCamera();
+  assert.equal(clerk.goTo(0, -18, 0, true), true);
+  for (let i = 0; i < 80; i++) clerk.update(.1, camera);
+  assert.ok(clerk.spot.z < -9 && clerk.spot.z > -11 && !clerk.hasArrived());
+  camera.position.z = -14;
+  for (let i = 0; i < 30; i++) clerk.update(.1, camera);
+  assert.ok(clerk.hasArrived());
+  assert.equal(clerk.spot.z, -18);
+  clerk.releaseFromRegister();
+  assert.ok((clerk as any).idleDuration < 10);
+});

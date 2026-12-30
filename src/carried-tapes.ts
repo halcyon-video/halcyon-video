@@ -99,6 +99,7 @@ interface Entry {
   mesh: THREE.Mesh;
   mats: THREE.Material[]; // cloned — owned and disposed by this module
   flight: Flight | null;
+  pendingBag?: Flight;
   staged: boolean; // harness tableau: parked in world space, layout skips it
   bagged: boolean; // checkout: already dropped in the bag (mesh hidden)
 }
@@ -111,6 +112,7 @@ interface CheckoutHooks {
 
 interface CheckoutRun {
   hooks: CheckoutHooks;
+  cases: Entry[];
   bagPhaseStart: number;
   completeAt: number;
   completed: boolean;
@@ -335,9 +337,12 @@ export class CarriedTapes {
    * onComplete fires once with the item ids — the owner then calls
    * clearAll(true).
    */
-  beginCheckout(now: number, spots: CarryPose[], bagMouth: { x: number; y: number; z: number }, hooks: CheckoutHooks): boolean {
-    if (this.checkout || this.entries.length === 0) return false;
-    const n = this.entries.length;
+  beginCheckout(now: number, spots: CarryPose[], bagMouth: { x: number; y: number; z: number }, hooks: CheckoutHooks, only?: Movie): boolean {
+    if (this.checkout || !spots.length) return false;
+    // A streaming handoff takes just its sleeve, leaving other rentals alone.
+    const cases = only ? this.entries.filter(e => e.movie === only) : this.entries;
+    const n = cases.length;
+    if (!n) return false;
     const COUNTER_STAGGER = 480;
     const COUNTER_DUR = 620;
     // The bag beat is THE ritual (user feedback): each case takes a slow,
@@ -350,7 +355,7 @@ export class CarriedTapes {
 
     for (let i = 0; i < n; i++) {
       // Top of the stack (what's in front of your eyes) goes first.
-      const entry = this.entries[n - 1 - i];
+      const entry = cases[n - 1 - i];
       const spot = spots[i % spots.length];
       const f = this.makeFlight('counter', now + 200 + i * COUNTER_STAGGER, COUNTER_DUR, 1.5);
       f.to.set(spot.x, spot.y, spot.z);
@@ -363,17 +368,17 @@ export class CarriedTapes {
     const bagStart = counterDone + BAG_GAP;
     const lastBagLand = bagStart + (n - 1) * BAG_STAGGER + BAG_DUR;
     this.checkout = {
-      hooks,
+      hooks, cases,
       bagPhaseStart: bagStart,
       completeAt: lastBagLand + 550,
       completed: false,
-      ids: this.carryIds(),
+      ids: cases.map(e => carryIdFor(e.movie)),
     };
     // Bag flights are armed as the counter flights complete (see update()) so
     // each case's `from` is its actual counter resting pose. Store the shared
     // bag target on the run via a per-entry schedule below.
     for (let i = 0; i < n; i++) {
-      const entry = this.entries[n - 1 - i];
+      const entry = cases[n - 1 - i];
       const bf = this.makeFlight('bag', bagStart + i * BAG_STAGGER, BAG_DUR, 1.3);
       // Land AT the mouth, full size — the soft-body bag takes it from there
       // (onBagged hands a visible copy to dropIntoBag, which animates the fall
@@ -382,7 +387,7 @@ export class CarriedTapes {
       this._e.set(-0.3, 0, 0, 'YXZ');
       bf.toQ.setFromEuler(this._e);
       bf.toScale = 1;
-      (entry as Entry & { pendingBag?: Flight }).pendingBag = bf;
+      entry.pendingBag = bf;
     }
     return true;
   }
@@ -497,8 +502,8 @@ export class CarriedTapes {
       }
     }
 
-    // Checkout completion (after the last bag landing beat).
-    if (this.checkout && !this.checkout.completed && now >= this.checkout.completeAt) {
+    // A delayed frame must not end a sale before the last case lands.
+    if (this.checkout && !this.checkout.completed && now >= this.checkout.completeAt && this.checkout.cases.every(e => e.bagged)) {
       this.checkout.completed = true;
       const run = this.checkout;
       run.hooks.onComplete(run.ids);
@@ -517,10 +522,10 @@ export class CarriedTapes {
     } else if (f.kind === 'counter') {
       this.checkout?.hooks.onCounter(entry.movie);
       // Arm the queued bag hop from this exact counter pose.
-      const pending = (entry as Entry & { pendingBag?: Flight }).pendingBag;
+      const pending = entry.pendingBag;
       if (pending) {
         entry.flight = pending;
-        (entry as Entry & { pendingBag?: Flight }).pendingBag = undefined;
+        entry.pendingBag = undefined;
         pending.from.copy(entry.mesh.position);
         pending.fromQ.copy(entry.mesh.quaternion);
         pending.fromScale = entry.mesh.scale.x;
@@ -529,12 +534,27 @@ export class CarriedTapes {
     } else if (f.kind === 'bag') {
       entry.bagged = true;
       entry.mesh.visible = false;
-      const isLast = this.entries.every((e2) => e2.bagged);
+      const isLast = !!this.checkout?.cases.every(e => e.bagged);
       this.checkout?.hooks.onBagged(entry.movie, entry.mesh, isLast);
       if (isLast && this.checkout) {
         this.checkout.completeAt = Math.min(this.checkout.completeAt, now + 550);
       }
     }
+  }
+
+  /** Taking the headset off partway through must leave a usable hand. */
+  restoreCheckout(): void {
+    if (!this.checkout) return;
+    for (const entry of this.checkout.cases) {
+      entry.flight = null;
+      entry.pendingBag = undefined;
+      entry.bagged = false;
+      entry.mesh.visible = true;
+      this.holder.add(entry.mesh);
+      this.placeInSlot(entry, this.entries.indexOf(entry));
+      this.setDepthTest(entry, true);
+    }
+    this.checkout = null;
   }
 
   /** After onComplete (or on carry-mode off): drop everything, clear storage. */

@@ -389,13 +389,17 @@ export class StoreClerk {
    * and stamping them for an aisle errand would skew that for the rest of the
    * session. Used to summon her to a recommendation clasp.
    */
-  public goTo(x: number, z: number, faceYaw?: number) {
-    this.waypoints = this.pathTo(x, z) ?? [new THREE.Vector3(x, 0, z)];
+  public goTo(x: number, z: number, faceYaw?: number, lead = false): boolean {
+    const path = this.pathTo(x, z);
+    if (lead && !path) return false; // never lead somebody through a fixture
+    this.leading = lead;
+    this.waypoints = path ?? [new THREE.Vector3(x, 0, z)];
     this.currentWaypointIdx = 0;
     this.faceYaw = faceYaw ?? this.faceYaw;
     this.idleActivity = 'idle';
     this.idleDuration = Number.MAX_SAFE_INTEGER; // parked until released
     this.state = this.waypoints.length > 0 ? 'WALKING' : 'IDLE';
+    return true;
   }
 
   /** True once she has consumed every waypoint of a goTo/goToRegister walk. */
@@ -437,6 +441,7 @@ export class StoreClerk {
   }
 
   // While she waits at the register: is the customer still at the counter?
+  private leading = false;
   private stillNeeded: (() => boolean) | null = null;
 
   /**
@@ -451,6 +456,12 @@ export class StoreClerk {
 
   /** End the register wait — she resumes her normal roaming shortly. */
   public releaseFromRegister() {
+    if (this.leading) {
+      this.leading = false;
+      this.waypoints.length = this.currentWaypointIdx = 0;
+      this.state = 'IDLE';
+      this.faceYaw = this.heading;
+    }
     this.stillNeeded = null;
     if (this.idleDuration === Number.MAX_SAFE_INTEGER) {
       this.idleDuration = 3.0 + Math.random() * 5.0;
@@ -740,6 +751,18 @@ export class StoreClerk {
     }
 
     if (this.stillNeeded && !this.stillNeeded()) this.releaseFromRegister();
+
+    // Turn back for someone who stopped to look at a shelf. Keep the route
+    // and resume the same leg when they catch up.
+    if (this.leading && camera && this.state === 'WALKING') {
+      const dx = camera.position.x - this.currentPos.x, dz = camera.position.z - this.currentPos.z;
+      if (dx * dx + dz * dz > 100) {
+        this.heading = Math.atan2(dx, dz);
+        this.animKey = 'idle';
+        if (visible) this.updateSprite(dt, camera);
+        return;
+      }
+    }
 
     // ── Navigation + activity (Phase B) ──
     // Roam-gate clock: accumulate awake time (walking or idle, not chatting).
