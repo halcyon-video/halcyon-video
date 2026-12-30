@@ -1,0 +1,1 @@
+The checkout screen tells you where the link goes. Here it opens the watch options for the film in a new tab.

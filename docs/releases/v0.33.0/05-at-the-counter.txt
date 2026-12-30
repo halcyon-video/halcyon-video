@@ -1,0 +1,1 @@
+After changing services at the register, the film stays at the counter and the display shows the new choice.
