@@ -20,7 +20,7 @@ Each [rack](../src/flat/flat-rows.ts) owns its horizontal position. Keep artwork
 
 Left and Right reveal one case at a time. Up and Down follow the on-screen position to the nearest visible case on the next rack. A short shelf stops at its last visible case. Only the vertical view moves. A swipe pans one shelf, and the arrows in the heading page that shelf. Opening a case and returning leaves the shelves in place.
 
-[Search](../src/flat/flat-search.ts) uses the counter colours for the query and the same clean covers for matches. Opening a result displays the [printed insert](../src/flat/flat-detail.ts) above the results. Its story and credits scroll separately from the action strip. When several services carry the title, choose one beside Check out. On a phone that choice sits above the buttons. Close returns to the same result.
+[Search](../src/flat/flat-search.ts) uses the counter colours for the query and the same clean covers for matches. Opening a result displays the [printed insert](../src/flat/flat-detail.ts) above the results. The sleeve uses warm lettering on a dark insert, with the store colour on the header and a gold edge on the selected action. The action strip and service picker stay dark when focused. The story and credits scroll separately from the action strip. When several services carry the title, choose one beside Check out. On a phone that choice sits above the buttons. Close returns to the same result.
 
 ## Counter panels
 

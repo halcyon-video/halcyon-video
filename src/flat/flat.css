@@ -634,27 +634,38 @@
   padding: max(12px, env(safe-area-inset-top)) 3vw max(12px, env(safe-area-inset-bottom));
 }
 .flat-detail-container {
+  /* Keep the insert, controls and native picker in the same low light. */
+  color-scheme: dark;
+  --sleeve-paper: color-mix(in srgb, var(--bb-primary) 14%, #101824);
+  --sleeve-band: color-mix(in srgb, var(--bb-primary) 34%, #0a1430);
+  --sleeve-cream: #f1e6ca;
+  --sleeve-rule: #667894;
+  --sleeve-gold: color-mix(in srgb, var(--focus) 50%, var(--sleeve-cream));
   display: flex;
   flex-direction: column;
   width: min(100%, 1050px);
   max-height: 100%;
   min-height: 0;
-  background: color-mix(in srgb, var(--rail) 45%, #fff);
-  color: #171715;
+  background: var(--sleeve-paper);
+  color: #deddd6;
   border-radius: 10px;
   overflow: hidden;
-  border: 6px solid #1a1b22;
-  box-shadow: 0 0 0 1px #ffffff85, 0 20px 70px #000b;
+  border: 6px solid #10131c;
+  box-shadow: 0 0 0 1px var(--sleeve-rule), 0 20px 70px #000b;
   transform: translateY(8px);
   transition: transform .14s ease-out;
+}
+/* Retain the store hue, even when a custom brand uses a very light colour. */
+@supports (color: oklch(from blue l c h)) {
+  .flat-detail-container { --sleeve-band: oklch(from var(--bb-primary) min(l, .43) c h); }
 }
 .flat-detail-overlay.visible .flat-detail-container { transform: none; }
 .flat-sleeve-header {
   padding: 10px 3%;
-  background: var(--bb-primary);
-  color: var(--bb-knockout, white);
-  border-bottom: 3px solid #fff;
-  box-shadow: 0 3px var(--bb-primary);
+  background: var(--sleeve-band);
+  color: var(--sleeve-cream);
+  border-bottom: 3px solid var(--sleeve-gold);
+  box-shadow: 0 3px var(--sleeve-band);
   display: flex;
   gap: 1em;
   justify-content: space-between;
@@ -677,34 +688,34 @@
   padding: clamp(18px, 3vw, 40px);
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-color: #24252680 transparent;
+  scrollbar-color: #8292ad transparent;
   scrollbar-width: thin;
   line-height: 1.48;
   overflow-wrap: anywhere;
 }
-.flat-sleeve-body:focus-visible { outline: 3px solid var(--bb-primary); outline-offset: -4px; }
+.flat-sleeve-body:focus-visible { outline: 2px solid var(--sleeve-gold); outline-offset: -3px; }
 .flat-sleeve-art {
   width: 100%;
   max-height: 54dvh;
   object-fit: contain;
   grid-row: 1 / span 2;
   align-self: start;
-  filter: drop-shadow(0 4px 4px #201d1940);
+  filter: drop-shadow(0 4px 6px #0008);
 }
 .flat-sleeve-summary, .flat-sleeve-copy { grid-column: 2; min-width: 0; }
 .flat-sleeve-summary:first-child, .flat-sleeve-summary:first-child + .flat-sleeve-copy { grid-column: 1 / -1; }
-.flat-detail-title { font: 400 clamp(2.45rem, 4.8vw, 4.4rem)/.98 var(--heading); }
+.flat-detail-title { color: var(--sleeve-cream); font: 400 clamp(2.45rem, 4.8vw, 4.4rem)/.98 var(--heading); }
 .flat-detail-meta, .flat-detail-ratings {
   font: 600 clamp(1rem, 1.55vw, 1.2rem)/1.3 var(--copy);
 }
-.flat-detail-meta { margin-top: 10px; }
-.flat-detail-genres { margin-top: 4px; font: 1.1rem var(--mono); }
-.flat-sleeve-copy { border-top: 2px solid; padding-top: 1em; }
+.flat-detail-meta { margin-top: 10px; color: var(--sleeve-gold); }
+.flat-detail-genres { color: var(--muted); margin-top: 4px; font: 1.1rem var(--mono); }
+.flat-sleeve-copy { border-top: 2px solid var(--sleeve-rule); padding-top: 1em; }
 .flat-detail-overview { font-size: clamp(1rem, 1.38vw, 1.25rem); }
 .flat-detail-credits { display: grid; grid-template-columns: auto 1fr; gap: .45em 1em; margin: 1em 0 0; }
-.flat-detail-credits dt { text-transform: uppercase; font: 1.1rem/1.35 var(--mono); }
+.flat-detail-credits dt { color: var(--sleeve-gold); text-transform: uppercase; font: 1.1rem/1.35 var(--mono); }
 .flat-detail-credits dd { margin: 0; }
-.flat-sleeve-copy .flat-detail-ratings { font: 1rem var(--mono); margin-top: 1em; }
+.flat-sleeve-copy .flat-detail-ratings { color: var(--muted); font: 1rem var(--mono); margin-top: 1em; }
 .flat-sleeve-copy .flat-detail-episodes-title { margin: 1em 0 .3em; font: 1.8rem var(--heading); }
 .flat-detail-episodes-list .flat-detail-episode-item {
   width: 100%;
@@ -712,12 +723,16 @@
   justify-content: space-between;
   align-items: center;
   padding: .5em;
-  border-top: 1px solid #0004;
+  border-top: 1px solid var(--sleeve-rule);
   text-align: left;
   min-height: 46px;
 }
 .flat-detail-episode-number { display: block; font: 1rem var(--mono); }
-.flat-detail-episode-item:is(.is-focused,:hover) { background: var(--bb-primary); color: white; }
+.flat-detail-episode-item:is(.is-focused,:hover,:focus-visible) {
+  background: var(--sleeve-band);
+  color: var(--sleeve-cream);
+  box-shadow: inset 3px 0 var(--sleeve-gold);
+}
 .flat-detail-actions {
   display: flex;
   flex: none;
@@ -726,9 +741,9 @@
   flex-wrap: wrap;
   gap: 12px;
   padding: 14px 3%;
-  border-top: 2px solid;
-  background: var(--rail);
-  color: #151922;
+  border-top: 2px solid var(--sleeve-rule);
+  background: var(--aisle);
+  color: var(--sleeve-cream);
 }
 .flat-service {
   margin-right: auto;
@@ -741,13 +756,16 @@
   font: inherit;
   color: inherit;
   padding: 0 .5em;
-  background: transparent;
-  border: 2px solid;
+  background: var(--sleeve-paper);
+  border: 2px solid var(--sleeve-rule);
   min-height: 44px;
   min-width: 0;
   max-width: 48vw;
 }
-.flat-service select:focus { background: #fff; outline: 2px solid var(--bb-primary); }
+.flat-service select:focus {
+  outline: 2px solid var(--sleeve-gold);
+  outline-offset: 2px;
+}
 .flat-detail-actions .flat-detail-btn {
   display: flex;
   align-items: center;
@@ -755,7 +773,7 @@
   gap: .5em;
   min-height: 48px;
   padding: 7px 1.2em;
-  border: 2px solid;
+  border: 2px solid var(--sleeve-rule);
   border-radius: 3px;
   font: 400 1.55rem/1.1 var(--heading);
   letter-spacing: .03em;
@@ -763,10 +781,10 @@
 .flat-detail-btn-icon { font: .65em var(--copy); }
 .flat-detail-btn-icon:empty { display: none; }
 .flat-detail-actions .flat-detail-btn:is(.is-focused,:hover,:focus-visible):enabled {
-  background: var(--bb-primary);
-  color: var(--bb-knockout, white);
-  border-color: var(--bb-primary);
-  box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--bb-primary);
+  background: var(--sleeve-band);
+  color: var(--sleeve-cream);
+  border-color: var(--sleeve-band);
+  box-shadow: 0 0 0 2px var(--aisle), 0 0 0 4px var(--sleeve-gold);
 }
 .flat-detail-btn:disabled { opacity: .6; }
 @media (max-width: 700px) {
