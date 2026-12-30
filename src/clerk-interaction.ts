@@ -2,6 +2,7 @@ import type { Movie } from './jellyfin';
 import { recommend, isShelfRecommendation } from './clerk-recommend';
 import { keyboardOwnedByControl } from './text-entry-focus';
 import { brandString } from './brand-pack';
+import { installSpeechStyles, pointSpeechAt } from './speech-bubble.ts';
 
 /**
  * Clerk interaction layer (T14 Phase C).
@@ -86,9 +87,11 @@ export class ClerkInteraction {
   private currentOptions: { el: HTMLButtonElement; label: string; action: () => void }[] = [];
   private saying = '';
   private selectedIndex = 0;
+  private headsetCard: { speech: string; answers: string[]; marked: number } | null = null;
 
   constructor(hooks: ClerkInteractionHooks) {
     this.hooks = hooks;
+    installSpeechStyles();
     this.injectStyles();
 
     this.prompt = document.createElement('button');
@@ -154,12 +157,17 @@ export class ClerkInteraction {
     this.openMenu();
   }
 
+  aimSpeech(screenX: number): void {
+    if (this.open && !this.hooks.inHeadset?.()) pointSpeechAt(this.dialog, screenX);
+  }
+
   /** Close enough to talk to, and nobody is talking yet. */
   canStart(): boolean { return this.near && !this.open; }
 
   /** The card, for a visitor who cannot see the page: what she says, the answers, and which is marked. */
   card(): { speech: string; answers: string[]; marked: number } | null {
-    return this.open ? { speech: this.saying, answers: this.currentOptions.map(o => o.label), marked: this.selectedIndex } : null;
+    if (!this.open) return null;
+    return this.headsetCard ??= { speech: this.saying, answers: this.currentOptions.map(o => o.label), marked: this.selectedIndex };
   }
   mark(dir: number): void { this.moveSelection(dir); }
   answer(): void { this.currentOptions[this.selectedIndex]?.action(); }
@@ -500,7 +508,7 @@ export class ClerkInteraction {
   private speech(text: string): HTMLElement {
     this.saying = text;
     const el = document.createElement('div');
-    el.className = 'clerk-speech';
+    el.className = 'clerk-speech clerk-bubble';
     el.setAttribute('role', 'status');
     const name = document.createElement('span');
     name.className = 'clerk-name';
@@ -553,6 +561,7 @@ export class ClerkInteraction {
   }
 
   private applySelection() {
+    this.headsetCard = null;
     this.currentOptions.forEach((opt, i) => {
       opt.el.classList.toggle('selected', i === this.selectedIndex);
       opt.el.tabIndex = i === this.selectedIndex ? 0 : -1;
@@ -589,29 +598,26 @@ export class ClerkInteraction {
       font-weight: 800; box-shadow: inset 0 -2px 0 rgba(0,0,0,.25);
     }
     .clerk-dialog {
-      position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%) translateY(12px) scale(.98);
-      z-index: 61; box-sizing: border-box; width: min(560px, calc(100vw - 24px)); pointer-events: auto;
-      max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain;
+      position: fixed; left: 50%; bottom: max(26px, env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(12px);
+      z-index: 61; box-sizing: border-box; width: min(552px, calc(100vw - 16px)); pointer-events: auto;
+      max-height: calc(100dvh - 52px); overflow-y: auto; overscroll-behavior: contain;
       opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s;
-      font-family: 'Courier New', monospace; color: #eef3ff;
-      background: linear-gradient(180deg, rgba(17,30,64,.97), rgba(9,16,38,.97));
-      border: 3px double #c5d0df; border-radius: 0; padding: 18px 20px;
-      box-shadow: 3px 4px 0 #080c18, inset 0 0 0 2px #202e4a;
+      padding: 38px 8px 10px; font-family: var(--font-body, 'Trebuchet MS', sans-serif);
     }
     body:has(.clerk-dialog.visible) .clasp-prompt { visibility: hidden; }
-    .clerk-dialog.visible { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0) scale(1); }
-    .clerk-speech { overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; margin-bottom: 14px; }
-    .clerk-name {
-      display: block; font-size: 15px; letter-spacing: .18em; color: #ffd54a;
-      margin-bottom: 4px; font-weight: 800;
+    .clerk-dialog.visible { opacity: 1; visibility: visible; transform: translateX(-50%); }
+    .clerk-options {
+      display: flex; flex-direction: column; gap: 2px; width: min(100%, 450px); margin: 15px auto 0;
+      box-sizing: border-box; background: #0e1c39f5; border: 2px solid #f5cf73; border-radius: 10px;
+      padding: 5px; box-shadow: 0 0 0 3px #0b1328, 0 5px 0 2px #0b1328;
     }
-    .clerk-options { display: flex; flex-direction: column; gap: 6px; }
     .clerk-option {
-      display: flex; align-items: center; text-align: left; width: 100%;
-      font-family: inherit; font-size: 15px; min-height: 44px; color: #eef3ff; cursor: pointer;
-      background: transparent; border: 1px solid transparent;
-      border-radius: 0; padding: 8px 12px; transition: background .12s, border-color .12s;
+      display: flex; align-items: center; text-align: left; width: 100%; box-sizing: border-box;
+      font: 600 17px/1.2 var(--font-body, 'Trebuchet MS', sans-serif); color: #fff4d9;
+      min-height: 44px; cursor: pointer; background: transparent; border: 1px solid transparent;
+      border-radius: 4px; padding: 7px 12px; overflow-wrap: anywhere;
     }
+    .clerk-option .clerk-key { flex: none; border-radius: 3px; font-size: 15px; }
     .clerk-option:hover, .clerk-option:focus {
       background: rgba(21,96,189,.35); border-color: #3182d6; outline: none;
     }
@@ -621,10 +627,11 @@ export class ClerkInteraction {
       background: var(--crt-gold, #ffcc00); border-color: var(--crt-gold, #ffcc00);
       color: var(--crt-ink, #000a1c);
     }
-    @media (max-width: 600px) {
-      .clerk-dialog { bottom: max(12px, env(safe-area-inset-bottom)); padding: 16px; max-height: calc(100dvh - 32px); }
+    @media (max-width: 600px), (max-height: 510px) {
+      .clerk-dialog { bottom: max(8px, env(safe-area-inset-bottom)); max-height: calc(100dvh - 24px - env(safe-area-inset-bottom)); }
       .clerk-key { display: none; }
-      .clerk-option { padding: 10px 12px; }
+      .clerk-option { font-size: 16px; padding: 8px 12px; }
+      .clerk-options { margin-top: 12px; }
     }
     .clerk-option.selected .clerk-key {
       background: var(--crt-ink, #000a1c); color: var(--crt-gold, #ffcc00);

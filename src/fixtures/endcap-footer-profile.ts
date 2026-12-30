@@ -20,10 +20,11 @@ export function endcapFooterGeometry(w: number, h: number, d: number): THREE.Buf
   const p = raw.getAttribute('position'), n = raw.getAttribute('normal');
   const lanes: number[][] = Array.from({ length: 6 }, () => []);
   for (let i = 0; i < p.count; i += 3) {
-    // Front corner arcs share the front print rather than leaving square
-    // printed wings outside the rounded body. Side and back faces stay plain.
+    // The straight sides have constant U (0 or 1). Extend the print's
+    // edge around each side so the ribbon meets the corner without a seam.
+    // The back against the gondola stays plain.
     const ny = n.getY(i), nz = n.getZ(i);
-    const role = ny > .5 ? 2 : ny < -.5 ? 3 : nz > .01 ? 4 : 0;
+    const role = ny > .5 ? 2 : ny < -.5 ? 3 : nz >= 0 ? 4 : 0;
     lanes[role].push(i, i + 1, i + 2);
   }
   const positions: number[] = [], normals: number[] = [], uvs: number[] = [];
