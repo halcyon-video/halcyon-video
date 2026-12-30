@@ -15,6 +15,7 @@
 // (carried-tapes.ts) and leaves this one free to point.
 import * as THREE from 'three';
 import type { Movie } from './jellyfin';
+import type { ClerkInteraction } from './clerk-interaction';
 import type { CarryPose } from './carried-tapes';
 import type { MovieSlot } from './store-layout';
 import type { StoreScene } from './three-scene';
@@ -151,6 +152,7 @@ export class VRHands {
   private tall = 0; // the case held up, or the taller of the pair
   private frame = 0;
   private noticeUntil = 0;
+  private dialogue: ReturnType<ClerkInteraction['card']> = null;
   private paying = false; // at the counter with a film: the trigger is for that
   private counterFilm: Movie | null = null;
   private save: ReturnType<typeof rentalWatchlist> = null;
@@ -391,7 +393,9 @@ export class VRHands {
 
   /** A few words in front of the visitor. */
   say(text: string, ms = 4200, speaker?: string): void {
-    this.notice.print([{ key: speaker, text }]);
+    this.dialogue = null;
+    if (speaker === 'CLERK') this.notice.print(undefined, text);
+    else this.notice.print([{ key: speaker, text }]);
     this.noticeUntil = performance.now() + Math.max(ms, 3200);
   }
 
@@ -658,13 +662,23 @@ export class VRHands {
     const { mesh } = this.notice, { camera, yaw, clerk } = this.scene, [one, two] = this.hands;
     if (this.scene.checkoutRunning) { mesh.visible = this.hung = false; return; }
     const card = clerk?.talk?.card();
-    if (card) this.notice.print([{ text: card.speech }, ...card.answers.map((text, i) => ({ key: i === card.marked ? '\u25b6' : ' ', text }))]);
-    else if (now >= this.noticeUntil) {
+    if (card) {
+      if (card !== this.dialogue) {
+        this.notice.print(card.answers.map((text, i) => ({ key: i === card.marked ? '▶' : ' ', text })), card.speech);
+        this.dialogue = card;
+      }
+    } else if (now >= this.noticeUntil) {
+      this.dialogue = null;
       if (!this.holding && (one.clerk || two.clerk)) this.notice.print(TALK);
       else if (this.paying) this.notice.print(this.save ? (this.later ? WATCH_LATER : WATCH_NOW) : CHECK_OUT);
       else { mesh.visible = this.hung = false; return; }
     }
     const { x, y, z } = camera.position;
+    if (clerk) {
+      const dx = clerk.spot.x - x, dz = clerk.spot.z - z;
+      const forward = -dx * Math.sin(yaw) - dz * Math.cos(yaw);
+      this.notice.aim(forward > 0 ? (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / forward : 0);
+    }
     _at.set(x - Math.sin(yaw) * 1.7, y - 0.55 - this.notice.height / 2, z - Math.cos(yaw) * 1.7);
     mesh.position.lerp(_at, this.hung ? 1 - Math.exp(-5 * dt) : 1).y = _at.y; // a longer card must not start in her face
     mesh.quaternion.setFromEuler(_euler.set(-0.25, Math.atan2(x - mesh.position.x, z - mesh.position.z), 0));

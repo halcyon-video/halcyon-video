@@ -1,3 +1,5 @@
+import { visibleClerkToast } from './clerk-toast';
+import { pointSpeechAt } from './speech-bubble';
 import { selfLit } from './material-lighting';
 import * as THREE from 'three';
 import { ClerkInteraction, type ClerkInteractionHooks, type ClerkSuggestion } from './clerk-interaction';
@@ -716,6 +718,13 @@ export class StoreClerk {
   public update(dt: number, camera?: THREE.Camera) {
     const visible = this.computeVisible(camera);
     this.onScreen = visible;
+
+    const toast = visibleClerkToast();
+    if (camera && (toast || this.interaction?.isChatting())) {
+      const x = visible ? this._toCam.copy(this.group.position).setY(5).applyMatrix4(this._projScreen).x : 0;
+      if (toast) pointSpeechAt(toast, x);
+      this.interaction?.aimSpeech(x);
+    }
 
     // ── Player proximity → offer / conduct a chat (Phase C) ──
     if (this.interaction) {

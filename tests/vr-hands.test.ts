@@ -147,6 +147,7 @@ test('a guide waits for both arrivals, highlights the right case, and lets B can
   const place = slot('pick', film('7'), 0, 4, -20), on = store(place), [right] = on.rays;
   let arrived = false, released = 0;
   on.scene.clerk = {
+    spot: new THREE.Vector3(-2, 0, -5),
     goTo(x: number, z: number, yaw: number, lead: boolean) {
       assert.ok(lead && x !== 0 && z > -20 && Number.isFinite(yaw)); return true;
     },
@@ -156,6 +157,12 @@ test('a guide waits for both arrivals, highlights the right case, and lets B can
   assert.ok(on.hands.guideTo(place));
   on.after(100);
   assert.deepEqual(on.scene.camera.position.toArray(), [0, 0, 0]);
+  const bubble = on.hands.notice.mesh.material.map;
+  const left = bubble.version;
+  on.scene.clerk.spot.x = -1.9; on.after(100);
+  assert.equal(bubble.version, left, 'small head movements do not repaint the bubble');
+  on.scene.clerk.spot.x = 2; on.after(100);
+  assert.equal(bubble.version, left + 1, 'the tail changes sides when the clerk crosses the view');
   arrived = true; on.after(100);
   assert.equal(on.scene.reachedSlotKey, null);
   on.scene.camera.position.z = -16; on.after(100);
