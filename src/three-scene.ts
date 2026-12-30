@@ -609,13 +609,13 @@ export class StoreScene {
   public troffers: { x: number; z: number }[] = []; // drop-ceiling light panel centers
 
   // Carpet material + its baked footprint-projection aoMap (see the
-  // bakeFloorAO call in buildStore and docs/lightmap-pipeline.md Phase 1).
+  // bakeFloorLight call in buildStore and docs/lightmap-pipeline.md Phase 1).
   public floorMat: THREE.MeshStandardMaterial | null = null;
   // The shared drywall material plus the frame its texture repeat is sized for,
   // so knee walls built elsewhere (createWindowSection, buildWindowBays) can
   // map onto the same surface. Set by buildStore before either runs.
   public wallSurface: { material: THREE.Material; storeWidth: number; roomHeight: number } | null = null;
-  public floorAOTex: THREE.CanvasTexture | null = null;
+  public floorAOTex: THREE.Texture | null = null;
 
   // Shared with buildCeilingFrame(): how far the chrome+mirror cornice
 

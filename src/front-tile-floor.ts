@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shapeDirectLight } from './floor-light-bake.ts';
 import { frontTilePolygon, offsetChain, bulkheadChain, soffitInterior, TILE_BEYOND_SOFFIT, type PlanPoint } from './front-of-store-plan.ts';
 
 // The bounded gray square-tile zone at the front of the 2000 and 2010 stores
@@ -98,18 +99,8 @@ export function buildFrontTileFloor(soffit: PlanPoint[], glassZ: number, bounds:
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   });
   material.addEventListener('dispose', () => map.dispose());
-  if (lowQuality) {
-    // Same contact-shadow treatment the carpet gets on the shadowless tier.
-    material.customProgramCacheKey = () => 'front-tile-baked-contact-v1';
-    material.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
-        #include <aomap_fragment>
-        #ifdef USE_AOMAP
-          reflectedLight.directDiffuse *= ambientOcclusion;
-        #endif
-      `);
-    };
-  }
+  // The tile wears the carpet's light map, so it must answer to it the same way.
+  shapeDirectLight(material, 'front-tile-light-v2');
   const tile = new THREE.Mesh(shapeGeometry(outline, bounds, TILE_Y), material);
   tile.name = 'Front tile field';
   tile.receiveShadow = true;

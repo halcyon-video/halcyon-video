@@ -16,7 +16,7 @@ import { floorPromotionPlacements, frontRefreshmentPlacements, placeFloorSaleTab
 import { placeStockCart } from './fixtures/stock-cart-layout';
 import { buildNrBayLighting } from './nr-bay-lighting';
 import { NR_BAY_WIDTH, nrColumnX } from './nr-run-layout';
-import { buildClubhouseSoffit, clubhouseSoffitPolygon } from './clubhouse-soffit';
+import { buildClubhouseSoffit, clubhouseSoffitPolygon, CLUBHOUSE_PANELS } from './clubhouse-soffit';
 import { CLUBHOUSE } from './fixtures/clubhouse-layout';
 import { NR_RUN_DEPTH } from './store-layout';
 import { installCeilingGrid } from './ceiling-grid';
@@ -43,7 +43,8 @@ import { lowerBackrestGeometry } from './shelf-profile-geometry';
 import { Movie } from './jellyfin';
 import { assetUrl } from './asset-url';
 import { posterQueue, loadDecorPosterTexture } from './video-case';
-import { bakeFloorAO, makeWallContactAO } from './lightmap-bake';
+import { bakeFloorLight, shapeDirectLight } from './floor-light-bake';
+import { makeWallContactAO } from './lightmap-bake';
 import { buildFrontTileFloor, applyFrontTileAO } from './front-tile-floor';
 import { angularFrontEra } from './front-of-store-plan';
 import { buildCornice } from './ceiling-cornice';
@@ -1300,20 +1301,9 @@ export function buildStore(scene: StoreScene) {
   scene.scene.add(floor);
   // Baked floor AO (docs/lightmap-pipeline.md Phase 1) attaches to this
   // material later in buildStore, once the fixture/counter footprints are
-  // assembled — see the bakeFloorAO call by the clerk-nav block.
+  // assembled — see the bakeFloorLight call by the clerk-nav block.
   scene.floorMat = floorMat;
-  if (scene.effectiveQuality === 'low') {
-    floorMat.customProgramCacheKey = () => 'floor-baked-contact-v1';
-    floorMat.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `
-        #include <aomap_fragment>
-        #ifdef USE_AOMAP
-          reflectedLight.directDiffuse *= ambientOcclusion;
-        #endif
-      `);
-    };
-  }
-
+  shapeDirectLight(floorMat, 'floor-light-v2');
 
   // Real photo-scanned carpet (ambientCG Carpet012, CC0): a full-res set in
   // the git-ignored user-assets tree wins, else the 1K default shipped at
@@ -2662,18 +2652,20 @@ export function buildStore(scene: StoreScene) {
     { cellSize: 0.5, clearance: 0.8, wallMargin: 1.7 },
   );
 
-  // Baked floor AO (docs/lightmap-pipeline.md Phase 1): project the same
-  // ground-plan rectangles the clerk nav just consumed into the carpet's
-  // aoMap — geometry-only, so no sun reroll / theme / day-night change
-  // ever invalidates it. The vestibule chamber rect is excluded: it
-  // represents a walkable glass box, not a solid base.
+  // Baked floor light (docs/lightmap-pipeline.md Phase 1): the ceiling panels'
+  // light on the carpet, blocked by the same ground-plan rectangles the clerk
+  // nav just consumed, plus contact shading under each. Geometry-only, so no
+  // sun reroll / theme / day-night change ever invalidates it. The vestibule
+  // chamber rect is excluded: it is a walkable glass box, not a solid base.
   if (scene.floorMat) {
     scene.floorAOTex?.dispose();
-    scene.floorAOTex = bakeFloorAO(
+    scene.floorAOTex = bakeFloorLight(
       [...scene.clerkNavRects.filter(f => !(f.label ?? '').includes('vestibule')),
         ...scene.nrRuns.map(r => ({ label: 'wall-shelf', cx: r.x + Math.sin(r.yaw) * .65,
           cz: r.z + Math.cos(r.yaw) * .65, w: r.length, d: 1.3, yaw: r.yaw }))],
+      [...scene.troffers, ...(scene.plan.clubhouse ? CLUBHOUSE_PANELS.map(([x, z]) => ({ x: leftEdge + x, z: backWallZ + z })) : [])],
       { minX: STORE_CENTER_X - storeWidth / 2, maxX: STORE_CENTER_X + storeWidth / 2, minZ: backWallZ, maxZ: FRONT_GLASS_Z },
+      ceilingY,
     );
     scene.floorMat.aoMap = scene.floorAOTex;
     scene.floorMat.aoMapIntensity = 0.85;
