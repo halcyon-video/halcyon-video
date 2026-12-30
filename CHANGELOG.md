@@ -5,6 +5,28 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.33.0] — 2026-12-29
+
+### CHANGELOG
+- V0.32.0
+
+### General
+- Prepare 0.33.0 release
+- Keep the flat case sleeve dark for nighttime reading
+- Remove redundant instructions from the flat entrance and search
+- Stand the flat library's cases on a shared rack
+- Unify flat search, shelf labels and the printed case insert
+- Keep flat shelves independent and move lettering off the covers
+- Use the store’s counter panel for streaming checkout
+- Keep the phone year picker steady through rotation
+- Review and change the streaming service at the register
+- Read the full story, credits and availability on the held sleeve
+- Show inspected artwork as soon as it arrives and lift shaded print on phones
+- Clear the walking view and distinguish shelves with the same name
+- Make the clerk’s catalog usable from the floor, keyboard and phone
+- Keep the view into the store clear through the entrance glass (Closes [#459](https://github.com/halcyon-video/halcyon-video/issues/459))
+- Fix dev streaming snapshot fetch, phone shopper tap occlusion, and context-loss reload guard
+
 ## [v0.32.0] — 2026-12-28
 
 ### CHANGELOG
