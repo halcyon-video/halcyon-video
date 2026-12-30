@@ -81,7 +81,7 @@ import { EndcapShelf, ENDCAP_CORE_DEPTH, ENDCAP_CORE_HEIGHT, buildEndcapFooter }
 import { getActiveTheme, themeTrimDarkHex, type StoreTheme } from '../themes';
 import { tryLoadUserAssetTexture, tryLoadUserSignArtTexture } from '../user-assets';
 import type { StoreScene } from '../three-scene';
-import { BB_BRUSH } from '../bundled-fonts';
+import { BB_BEBAS, BB_BRUSH } from '../bundled-fonts';
 import { inSeason } from '../promo-campaigns';
 import { installStandeeConstruction } from './standee-construction';
 
@@ -597,10 +597,7 @@ const CARD_TILT = (-2 * Math.PI) / 180;
 // should be visible from both sides". 'tree-front-back' is the green art run
 // through that same back-mirror pass, so the two green faces' pinked die-cuts
 // stay registered tooth-for-tooth. 'tree-back' (plain kraft) is retired for
-// the standee but the drawKraftBack pass stays: the TAG keeps the real kit's
-// asymmetry — red print to the interior, bare kraft to the walkway — because
-// the tag is a small stapled-on piece, not the sign people read from across
-// the store.
+// the standee. Only the small tag has a kraft back, toward the shelves.
 type KitFace = 'tree-front' | 'tree-front-back' | 'tag-front' | 'tag-back';
 const kitTextures = new Map<KitFace, THREE.Texture>();
 
@@ -643,17 +640,15 @@ function treeSilhouette(c: CanvasRenderingContext2D, W: number, H: number): void
   c.closePath();
 }
 
-/** The gift tag: half-round left end (the string end), clipped right corners. */
+/** Shared die for the tree tag and the larger label on the ribbon. */
 function tagSilhouette(c: CanvasRenderingContext2D, W: number, H: number): void {
-  const r = H / 2, notch = W * 0.055;
   c.beginPath();
-  c.moveTo(r, 0);
-  c.lineTo(W - notch, 0);
-  c.lineTo(W, notch * TAG_ASPECT * 0.5);
-  c.lineTo(W, H - notch * TAG_ASPECT * 0.5);
-  c.lineTo(W - notch, H);
-  c.lineTo(r, H);
-  c.arc(r, H / 2, r, Math.PI / 2, -Math.PI / 2);
+  c.moveTo(H * 0.24, 0);
+  c.lineTo(W, 0);
+  c.lineTo(W, H);
+  c.lineTo(H * 0.24, H);
+  c.lineTo(0, H * 0.77);
+  c.lineTo(0, H * 0.23);
   c.closePath();
 }
 
@@ -730,7 +725,7 @@ function drawTreeFront(c: CanvasRenderingContext2D, W: number, H: number): void 
   // Bead garland: dotted strings running up to the right, six of them, at the
   // measured vertical pitch. Drawn as discrete beads, not a dashed line — at
   // this scale the gaps are as legible as the beads.
-  const beadD = H * 0.014, beadPitch = H * 0.023;
+  const beadD = H * 0.009, beadPitch = H * 0.014;
   for (let g = 1; g <= TREE_GARLANDS; g++) {
     const yAtCentre = rowY(g);
     for (let x = -W; x < W * 2; x += beadPitch) {
@@ -744,28 +739,29 @@ function drawTreeFront(c: CanvasRenderingContext2D, W: number, H: number): void 
     }
   }
 
-  // Ball ornaments, rejection-sampled inside the die with a margin so none
-  // straddles a pinked tooth. Palette weighted the way the crops count them:
-  // reds and oranges carry the field, the pale blue/pink/cream are accents.
-  const BALLS = [
-    '#C0392B', '#C0392B', '#A8232B', '#E08A2E', '#E08A2E', '#D9752A',
-    '#9FC4DE', '#E0A9BE', '#EBD98C', '#D4718A',
-  ];
-  const r = (W * 0.061) / 2;
-  for (let i = 0, tries = 0; i < TREE_ORNAMENTS && tries < TREE_ORNAMENTS * 40; tries++) {
+  // Keep the beaded strings clear. Stagger two sizes of glass balls in
+  // the spaces between them, leaving a little green around each bauble.
+  const colors = ['#cf3137', '#f0a125', '#93c9e8', '#ea97ae', '#b92031'];
+  const balls: { x: number; y: number; r: number }[] = [];
+  for (let tries = 0; balls.length < TREE_ORNAMENTS && tries < TREE_ORNAMENTS * 40; tries++) {
+    const r = W * (balls.length % 2 ? 0.018 : 0.028);
     const y = H * (0.06 + rng() * 0.92);
-    const x = W / 2 + (rng() * 2 - 1) * (half(y) - r * 1.4);
-    if (Math.abs(x - W / 2) > half(y) - r * 1.2) continue;
-    const col = BALLS[Math.floor(rng() * BALLS.length)];
-    c.fillStyle = col;
+    const x = W / 2 + (rng() * 2 - 1) * half(y);
+    if (Math.abs(x - W / 2) + r * 1.25 > half(y)) continue;
+    const row = (y + (x - W / 2) * slope) / H * (TREE_GARLANDS + 1) - 0.15;
+    if (Math.abs(row - Math.round(row)) * H / (TREE_GARLANDS + 1) < r + beadD * 0.7) continue;
+    if (balls.some(b => Math.hypot(b.x - x, b.y - y) < b.r + r + W * 0.018)) continue;
+    balls.push({ x, y, r });
+    const color = colors[Math.floor(rng() * colors.length)];
+    const gloss = c.createRadialGradient(x - r * 0.32, y - r * 0.38, 0, x, y, r);
+    gloss.addColorStop(0, '#fff9dc');
+    gloss.addColorStop(0.34, color);
+    gloss.addColorStop(0.72, color);
+    gloss.addColorStop(1, '#542621');
+    c.fillStyle = gloss;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.30)';   // the one print highlight each ball carries
-    c.beginPath();
-    c.arc(x - r * 0.30, y - r * 0.32, r * 0.22, 0, Math.PI * 2);
-    c.fill();
-    i++;
   }
   c.restore();
 }
@@ -778,127 +774,60 @@ function drawTreeFront(c: CanvasRenderingContext2D, W: number, H: number): void 
  */
 function drawTagFront(c: CanvasRenderingContext2D, W: number, H: number): void {
   tagSilhouette(c, W, H);
-  c.fillStyle = '#CE2027';
+  c.fillStyle = '#bf1725';
   c.fill();
   c.save();
   c.clip();
+  // Keep the two hanging ornament pairs clear of the shorter headline.
+  for (const u of [0.102, 0.164, 0.881, 0.943]) {
+    const x = W * u, r = H * 0.077;
+    const y = H * (u < 0.13 || u > 0.9 ? 0.31 : 0.205);
+    c.fillStyle = '#f0ca87';
+    c.fillRect(x - r * 0.05, 0, r * 0.1, y);
+    c.fillRect(x - r * 0.25, y - r * 1.16, r * 0.5, r * 0.3);
+    const pearl = c.createRadialGradient(x - r * 0.32, y - r * 0.4, 0, x, y, r);
+    pearl.addColorStop(0, 'white');
+    pearl.addColorStop(0.65, '#fff5da');
+    pearl.addColorStop(1, '#cd9e62');
+    c.fillStyle = pearl;
+    c.beginPath();
+    c.arc(x, y, r, 0, 2 * Math.PI);
+    c.fill();
+  }
   c.textAlign = 'center';
   c.textBaseline = 'alphabetic';
-  const cx = W * 0.54;
-  // FIT, don't guess: "OF ENTERTAINMENT" set at the measured cap height (0.17
-  // of the tag height) overruns a 512 px sheet in whatever grotesque the
-  // machine actually resolves, and an overrunning line prints outside the
-  // die-cut. Both caps lines take the size the LONGER one can carry, which is
-  // also how the photo's tag is set — the two lines are optically the same
-  // width, edge to edge.
-  const maxW = W * 0.88;
-  const capsFont = (px: number) =>
-    `800 ${px}px "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif`;
-  const fit = (text: string, ceiling: number, font: (px: number) => string): number => {
-    c.font = font(ceiling);
-    const w = c.measureText(text).width;
-    return w > maxW ? Math.floor(ceiling * (maxW / w)) : ceiling;
-  };
-  const caps = Math.min(
-    fit('GIVE THE GIFT', H * 0.20, capsFont),
-    fit('OF ENTERTAINMENT', H * 0.20, capsFont)
-  );
-  c.fillStyle = '#FFFFFF';
-  c.font = capsFont(caps);
-  c.fillText('GIVE THE GIFT', cx, H * 0.42);
-  c.fillText('OF ENTERTAINMENT', cx, H * 0.64);
-  const scriptFont = (px: number) =>
-    `400 ${px}px ${BB_BRUSH}, cursive`;
-  c.fillStyle = '#E8C24A';
-  c.font = scriptFont(fit('for the holidays', H * 0.16, scriptFont));
-  c.fillText('for the holidays', cx, H * 0.85);
-  // Two small white snowflake dots, d ~0.107 of the tag width, at the measured
-  // corners (upper-left inside the round end, and centre-right).
-  const d = W * 0.107;
-  for (const [u, v] of [[0.124, 0.305], [0.827, 0.407]] as const) {
-    const x = u * W, y = v * H;
-    c.fillStyle = 'rgba(255,255,255,0.95)';
-    c.beginPath();
-    c.arc(x, y, d * 0.30, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = 'rgba(255,255,255,0.95)';
-    c.lineWidth = Math.max(1, d * 0.10);
-    for (let k = 0; k < 3; k++) {
-      const a = (k * Math.PI) / 3;
-      c.beginPath();
-      c.moveTo(x - Math.cos(a) * d * 0.5, y - Math.sin(a) * d * 0.5);
-      c.lineTo(x + Math.cos(a) * d * 0.5, y + Math.sin(a) * d * 0.5);
-      c.stroke();
-    }
-  }
+  c.fillStyle = '#fffaf0';
+  c.font = `400 ${H * 0.265}px ${BB_BEBAS}, sans-serif`;
+  c.letterSpacing = `${W * 0.004}px`;
+  c.fillText('GIVE THE GIFT', W * 0.52, H * 0.365, W * 0.62);
+  c.fillText('OF ENTERTAINMENT', W * 0.52, H * 0.60, W * 0.82);
+  c.letterSpacing = '0px';
+  c.font = `400 ${H * 0.234}px ${BB_BRUSH}, cursive`;
+  c.fillStyle = '#ffda79';
+  c.fillText('For the Holidays', W * 0.52, H * 0.815, W * 0.78);
   c.restore();
 }
 
-// ─── The footer ribbon dressing ─────────────────────────────────────────────
-// Photo 2580265323, fixture bases (crops `2150,1500,600,900` + `1750,1900,
-// 700,800`): the kit paints the plinth GREEN (holiday field, sampled and
-// balanced to #4E9153) and wraps it in the same red GIVE-THE-GIFT ribbon the
-// tree tag carries — a thin horizontal "string" band with a fat diagonal
-// banner over it, pennant point on the left, swallowtail notch on the right,
-// two white ball ornaments at the point. Band height ~5.4 in of the ~15.6 in
-// face, rising ~10 deg to the right. Same generic-slogan rule as the tag: the
-// copy is committed, the campaign's own art belongs in user-assets.
-const FOOTER_GREEN = '#4E9153';
+// The waist of the case follows the optional model's FooterBand material.
+// At both edges the print continues around the corner at the same height.
+const FOOTER_GREEN = '#39764C';
 function drawFooterRibbon(c: CanvasRenderingContext2D, W: number, H: number): void {
   c.fillStyle = FOOTER_GREEN;
   c.fillRect(0, 0, W, H);
-  // Bottom-edge shade so the plinth reads as a body, not a flat decal.
-  const shade = c.createLinearGradient(0, H * 0.8, 0, H);
-  shade.addColorStop(0, 'rgba(20,40,22,0)');
-  shade.addColorStop(1, 'rgba(20,40,22,0.25)');
-  c.fillStyle = shade;
-  c.fillRect(0, H * 0.8, W, H * 0.2);
-
-  // The "string": the thin band the ribbon rides on, running the full face.
   c.fillStyle = '#A8181F';
   c.fillRect(0, H * 0.44, W, H * 0.10);
-
-  // The banner, in the band's own rotated frame.
   c.save();
-  c.translate(W * 0.52, H * 0.47);
-  c.rotate((-10 * Math.PI) / 180);
-  const bw = W * 0.86, bh = H * 0.36;
-  c.beginPath();
-  c.moveTo(-bw / 2, -bh / 2);            // pennant point cut into the left end
-  c.lineTo(-bw / 2 + bh * 0.55, 0);
-  c.lineTo(-bw / 2, bh / 2);
-  c.lineTo(bw / 2, bh / 2);              // swallowtail notch on the right end
-  c.lineTo(bw / 2 - bh * 0.45, 0);
-  c.lineTo(bw / 2, -bh / 2);
-  c.closePath();
-  c.fillStyle = '#CE2027';
+  c.translate(W * 0.51, H * 0.46);
+  c.rotate(-Math.PI / 9);
+  const w = W * 0.60, h = w / TAG_ASPECT;
+  c.translate(-w / 2, -h / 2);
+  c.shadowColor = 'rgba(32, 10, 8, 0.48)';
+  c.shadowOffsetY = H * 0.012;
+  c.shadowBlur = H * 0.016;
+  tagSilhouette(c, w, h);
   c.fill();
-  c.textAlign = 'center';
-  c.textBaseline = 'alphabetic';
-  const capsFont = (px: number) =>
-    `800 ${px}px "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif`;
-  const fit = (text: string, ceiling: number): number => {
-    c.font = capsFont(ceiling);
-    const w = c.measureText(text).width;
-    return w > bw * 0.66 ? Math.floor(ceiling * ((bw * 0.66) / w)) : ceiling;
-  };
-  const caps = Math.min(fit('GIVE THE GIFT', bh * 0.30), fit('OF ENTERTAINMENT', bh * 0.30));
-  c.fillStyle = '#FFFFFF';
-  c.font = capsFont(caps);
-  c.fillText('GIVE THE GIFT', bh * 0.10, -bh * 0.08);
-  c.fillText('OF ENTERTAINMENT', bh * 0.10, bh * 0.24);
-  c.fillStyle = '#E8C24A';
-  c.font = `400 ${Math.round(bh * 0.20)}px ${BB_BRUSH}, cursive`;
-  c.fillText('for the holidays', bh * 0.10, bh * 0.44);
-  // Ornament pair at the pennant point.
-  for (const [dx, dy, r] of [[-bw / 2 + bh * 0.42, -bh * 0.18, bh * 0.15], [-bw / 2 + bh * 0.62, bh * 0.12, bh * 0.11]] as const) {
-    c.fillStyle = '#F4F1E8';
-    c.beginPath();
-    c.arc(dx, dy, r, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = 'rgba(35,35,46,0.35)';
-    c.fillRect(dx - r * 0.18, dy - r * 1.28, r * 0.36, r * 0.35);
-  }
+  c.shadowColor = 'transparent';
+  drawTagFront(c, w, h);
   c.restore();
 }
 
@@ -1022,7 +951,7 @@ export class CollectionEndcap extends EndcapShelf {
     // big would otherwise fight the case rows over.
     const treeMat = new THREE.MeshStandardMaterial({
       map: getKitTexture('tree-front'),
-      transparent: true, alphaTest: 0.5, roughness: 0.85, metalness: 0.0,
+      alphaTest: 0.5, roughness: 0.85, metalness: 0.0,
     });
     // GREEN on the back plane too (owner ruling 2026-07-30) — the standee is
     // read from the outer walkway as often as from the aisle, and the kraft
@@ -1030,7 +959,7 @@ export class CollectionEndcap extends EndcapShelf {
     // Slightly rougher than the front only because it is the shaded side.
     const treeBackMat = new THREE.MeshStandardMaterial({
       map: getKitTexture('tree-front-back'),
-      transparent: true, alphaTest: 0.5, roughness: 0.9, metalness: 0.0,
+      alphaTest: 0.5, roughness: 0.9, metalness: 0.0,
     });
     // Back-to-back pair sharing one geometry (the membership-oval-hanger
     // pattern): the tree is read from across the store as often as from the
@@ -1038,20 +967,11 @@ export class CollectionEndcap extends EndcapShelf {
     // everyone behind it. markSignMesh's default casts:false — an alpha-cut
     // card throws its full rectangle's silhouette in the static shadow bake.
     //
-    // The whole tree+tag sub-kit rides one group spun 180 deg — owner ruling
-    // 2026-07-30: the GREEN face (and its tag) shows to the store interior,
-    // where people browse; the kraft back shows to the outer walkway, which
-    // is where the white collection card mounts (centred, below). The kit
-    // pieces really were independent staples on cardboard, so splitting card
-    // from art across the two faces is deployment, not invention.
-    // An aisle-end base (dressingOnly) carries no collection card, and the
-    // people browsing it stand at its end face, so there the kit turns back
-    // about the core's centre: green face and tag out to the walkway, as in
-    // the owner's 1990 endcap photograph, with the rear construction behind.
-    const faceOut = this.placement.options?.dressingOnly === true;
+    // The fixture's +Z always faces the endcap walkway. Keep both the tag
+    // and the collection card there, with the easel on the shelf side (-Z).
+    // Only the mounting depth differs on a bare aisle end.
     const kit = new THREE.Group();
-    kit.position.set(0, 0, faceOut ? -treeZ : treeZ);
-    kit.rotation.y = faceOut ? 0 : Math.PI;
+    kit.position.z = this.placement.options?.dressingOnly === true ? -treeZ : treeZ;
     this.group.add(kit);
     for (const dz of [0.006, -0.006]) {
       const face = markSignMesh(new THREE.Mesh(treeGeo, dz > 0 ? treeMat : treeBackMat));
@@ -1109,15 +1029,12 @@ export class CollectionEndcap extends EndcapShelf {
     const tagH = tagW / TAG_ASPECT;
     const tagGeo = new THREE.PlaneGeometry(tagW, tagH);
     const tagGroup = new THREE.Group();
-    // Local to the spun kit group: the tag stays with the green face, on the
-    // interior side. Its lateral offset lands mirrored in world space, which
-    // is within the instance-to-instance spread the photo shows anyway.
     tagGroup.position.set(treeW * TAG_X_FRAC, coreHeight + treeH * TAG_Y_FRAC, 0.02);
     tagGroup.rotation.z = TAG_TILT;
     for (const dz of [0.005, -0.005]) {
       const mat = new THREE.MeshStandardMaterial({
         map: getKitTexture(dz > 0 ? 'tag-front' : 'tag-back'),
-        transparent: true, alphaTest: 0.5, roughness: 0.85, metalness: 0.0,
+        alphaTest: 0.5, roughness: 0.85, metalness: 0.0,
       });
       const face = markSignMesh(new THREE.Mesh(tagGeo, mat));
       face.position.z = dz;
@@ -1127,12 +1044,8 @@ export class CollectionEndcap extends EndcapShelf {
     kit.add(tagGroup);
     if (this.placement.options?.dressingOnly === true) return;
 
-    // ── The card, mounted on the OUTER (kraft) face ─────────────────────────
-    // Owner ruling 2026-07-30: the white sign reads to the outer walkway,
-    // centred on the tree axis, while the green art faces the interior. World
-    // +Z here IS the outer side; the kraft plane sits at treeZ + 0.006 after
-    // the kit spin, so this clears it by ~0.03 ft.
-    const cardZ = treeZ + 0.02 + CARD_T / 2;
+    // Leave clearance for the card in front of the tree's printed face.
+    const cardZ = kit.position.z + 0.02 + CARD_T / 2;
     const cardCenterY = coreHeight + treeH * CARD_ON_TREE_H;
 
     this.headerTex = createCollectionHeaderTexture(this.collectionName, price, style);
