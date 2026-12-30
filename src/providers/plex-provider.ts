@@ -13,6 +13,7 @@
 // createPlexPin/pollPlexPin (../plex.ts) and hands the result here. That is
 // what capabilities.directServerLogin: false is telling the caller.
 import {
+  savePlexRental,
   buildPlexDirectStreamUrl,
   buildPlexHlsStreamUrl,
   preflightPlexTranscodeDecision,
@@ -78,6 +79,7 @@ export const PLEX_CAPABILITIES: ProviderCapabilities = {
   skipMarkers: false,         // server has them, this client reads none
   scrubPreviews: false,       // BIF exists, this client reads none
   transcoding: true,          // /video/:/transcode/universal
+  rentalWatchlist: true,
   watchState: true,           // viewCount / lastViewedAt
   resumePosition: true,       // viewOffset
   // GH #123, v1 non-goal: Plex exposes no per-user key/value surface a
@@ -198,6 +200,10 @@ export class PlexProvider implements MediaSourceProvider {
 
   async validateSession(server: string, session: ProviderSession): Promise<boolean> {
     return validatePlexToken(server, session.accessToken);
+  }
+
+  saveRental(server: string, session: ProviderSession, itemId: string): Promise<void> {
+    return savePlexRental(server, session.accessToken, itemId);
   }
 
   // listSelectableAccounts is deliberately absent — capabilities.multiUserPicker

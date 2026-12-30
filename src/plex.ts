@@ -1240,3 +1240,53 @@ export async function fetchPlexItemPlaybackInfo(
     return {};
   }
 }
+
+// Use a video playlist on this server, under the same account as the shelf.
+// It accepts the local rating key even when the movie has no Discover match.
+// No cloud account token, playback event or change to Continue Watching.
+const RENTAL_LIST = 'Halcyon Watchlist';
+interface PlaylistItem {
+  ratingKey: string | number;
+  title?: string;
+  playlistType?: string;
+  smart?: boolean | number;
+}
+export async function savePlexRental(server: string, token: string, itemId: string): Promise<void> {
+  const base = normalizePlexUrl(server);
+  if (!base || !token || !/^\d+$/.test(itemId)) throw Error('A Plex movie is required.');
+  const request = async (path: string, method = 'GET') => {
+    const data = await plexJson(base + path, token, { method, timeoutMs: 8000, label: RENTAL_LIST });
+    return data?.MediaContainer;
+  };
+  // Never create a second list or insert a duplicate on the strength of
+  // a partial or malformed answer.
+  const read = async (path: string): Promise<PlaylistItem[]> => {
+    const page = await request(path);
+    const rows = toArray<PlaylistItem>(page?.Metadata);
+    if (!page || Number(page.totalSize ?? page.size) !== rows.length || Number(page.offset ?? 0) !== 0)
+      throw Error('Plex did not return the complete list.');
+    return rows;
+  };
+  const lists = (await read('/playlists?playlistType=video')).filter(p => p.title === RENTAL_LIST);
+  if (lists.length > 1 || lists.some(p => p.playlistType !== 'video' || p.smart !== false && p.smart !== 0))
+    throw Error('A regular video playlist is required.');
+  const itemsPath = (list?: PlaylistItem) => {
+    if (!list || !/^\d+$/.test(String(list.ratingKey))) throw Error('Plex did not identify the playlist.');
+    return '/playlists/' + list.ratingKey + '/items';
+  };
+  const contains = async (path: string) => (await read(path)).some(row => String(row.ratingKey) === itemId);
+  let path = lists.length ? itemsPath(lists[0]) : '';
+  if (path && await contains(path)) return;
+
+  const machine = (await request('/identity'))?.machineIdentifier;
+  if (typeof machine !== 'string' || !/^[\w-]+$/.test(machine)) throw Error('Plex did not identify the server.');
+  const uri = 'server://' + machine + '/com.plexapp.plugins.library/library/metadata/' + itemId;
+  if (path) {
+    await request(path + '?' + new URLSearchParams({ uri }), 'PUT');
+  } else {
+    const query = new URLSearchParams({ type: 'video', title: RENTAL_LIST, smart: '0', uri });
+    const created = await request('/playlists?' + query, 'POST');
+    path = itemsPath(toArray<PlaylistItem>(created?.Metadata)[0]);
+  }
+  if (!await contains(path)) throw Error('Plex did not confirm the movie on the playlist.');
+}

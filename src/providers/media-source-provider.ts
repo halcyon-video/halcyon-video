@@ -325,6 +325,8 @@ export interface ProviderCapabilities {
    *  engine's anchors come from here, so a backend with this false builds no
    *  staff-pick stickers or recommendation candidates. */
   watchState: boolean;
+  /** Save a film for another device, without affecting playback progress. */
+  rentalWatchlist?: boolean;
   /** Server reports a resume position, so playback can start where the user
    *  left off rather than at 0:00. */
   resumePosition: boolean;
@@ -465,6 +467,8 @@ export interface MediaSourceProvider {
    *  transient network failure rather than returning false: the caller tears
    *  down the session on false, and a blip is not a logout. */
   validateSession(server: string, session: ProviderSession): Promise<boolean>;
+  /** capability: rentalWatchlist */
+  saveRental?(server: string, session: ProviderSession, itemId: string): Promise<void>;
   /** capability: multiUserPicker */
   listSelectableAccounts?(server: string): Promise<AccountSummary[]>;
 
