@@ -45,7 +45,7 @@ export function buildOverviewCursorTargets(scene: StoreScene): OverviewCursorTar
       sumZ += scene.aisleZCenter(u);
     });
     targets.push({
-      label: (scene.libraries[libIdx].name || 'AISLE').toUpperCase(),
+      label: scene.libraryLabels[libIdx],
       x: sumX / units.length,
       y: CURSOR_Y,
       z: sumZ / units.length,
@@ -324,11 +324,11 @@ export function overviewEnterBrowse(scene: StoreScene, query?: string): boolean 
     // targets' left-to-right de-clutter sort was "ANIMATED MOVIES".
     idx = cursors.targets.findIndex(t =>
       t.label.toLowerCase() === q ||
-      (t.libraryIdx >= 0 && (scene.libraries[t.libraryIdx]?.name || '').toLowerCase() === q));
+      (t.libraryIdx >= 0 && (scene.libraryLabels[t.libraryIdx] ?? '').toLowerCase() === q));
     if (idx < 0) {
       idx = cursors.targets.findIndex(t =>
         t.label.toLowerCase().includes(q) ||
-        (t.libraryIdx >= 0 && (scene.libraries[t.libraryIdx]?.name || '').toLowerCase().includes(q)));
+        (t.libraryIdx >= 0 && (scene.libraryLabels[t.libraryIdx] ?? '').toLowerCase().includes(q)));
     }
     if (idx < 0) return false;
   }

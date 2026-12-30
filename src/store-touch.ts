@@ -1,7 +1,7 @@
 import { mobileCheckoutAction } from './mobile-checkout';
 // Touch controls share the host overlay callbacks. Hosted mobile browsing
 // uses direct camera manipulation; other touch installs retain arrow swipes.
-import { isStreamingChoiceActive } from './streaming-checkout';
+import { canChangeService, isStreamingChoiceActive } from './streaming-checkout';
 import { installMobileWalk } from './mobile-walk';
 import type { InputCallbacks } from './input.ts';
 import type { StoreScene } from './three-scene.ts';
@@ -53,7 +53,7 @@ export function touchMovieHUDText(
   requestable = false,
 ): string | null {
   if (!isInspecting) return mobileStoreActive() ? 'DRAG TO BROWSE  •  TAP A MOVIE' : 'SWIPE TO BROWSE  •  TAP OK TO EXAMINE';
-  if (streamingChoice) return 'TAP A SERVICE  •  TAP CONFIRM SERVICE';
+  if (streamingChoice) return 'TAP A SERVICE TO SELECT IT';
   if (streaming) return 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
   if (game) return 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
   if ((discovery || collectionGap) && !requestable) return 'SWIPE TO FLIP  •  NOT IN STOCK';
@@ -85,7 +85,7 @@ export function touchHUDText(mode: string, canHoldToCheckout: boolean, carryMode
         ? 'TAP TAKE TO COUNTER'
         : 'SWIPE TO FLIP  •  TAP TAKE TO COUNTER';
     case 'walk-around':
-      return 'THUMBSTICK TO WALK  •  DRAG TO LOOK  •  TAP A MOVIE';
+      return 'DRAG TO LOOK  •  TAP A CASE  •  TAP A MONITOR TO SEARCH';
     case 'checkout':
       return 'TAP CHECK OUT';
     case 'backroom':
@@ -117,6 +117,7 @@ export function syncTouchAction(scene: StoreScene, terminal: boolean): void {
   if (text && text.textContent !== label) text.textContent = label;
   ok.setAttribute('aria-label', label);
   ok.parentElement?.classList.toggle('has-carry', scene.canHoldToCheckout());
+  ok.parentElement?.classList.toggle('can-change-service', !terminal && canChangeService(scene));
 }
 
 const CSS = `
@@ -173,6 +174,28 @@ body #browse-hint { color: #fff; text-shadow: 0 0 2px #000, 0 0 4px #000, 0 0 8p
   border: 2px solid #f2e8c9; box-shadow: 0 3px 0 #000; z-index: 2;
 }
 #store-touch-controls.has-carry[data-mode="walk-around"] #store-touch-ok { display: flex; }
+#store-touch-change { display: none; }
+#store-touch-controls:not(.terminal)[data-mode="checkout"] #store-touch-ok {
+  right: max(12px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+}
+#store-touch-controls.can-change-service:not(.terminal)[data-mode="checkout"] :is(#store-touch-change, #store-touch-ok) {
+  display: flex;
+  min-width: 0;
+  padding-inline: 5px;
+  width: calc(50% - 18px - max(env(safe-area-inset-left), env(safe-area-inset-right)));
+  max-width: 245px;
+  min-height: 52px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+}
+#store-touch-change {
+  left: max(12px, env(safe-area-inset-left));
+  background: rgb(0 10 28 / 86%);
+  border: 1px solid #f2e8c9;
+}
+#store-touch-controls[data-mode="checkout"].can-change-service #store-touch-ok {
+  background: var(--bb-yellow); border-color: #fff4c7;
+}
+#store-touch-controls.can-change-service #store-touch-ok .st-label { color: var(--bb-navy); text-shadow: none; }
 #store-touch-walk { top: max(24px, env(safe-area-inset-top)); right: max(24px, env(safe-area-inset-right)); display: none; }
 #store-touch-controls:not(.terminal)[data-mode="overview"] #store-touch-walk,
 #store-touch-controls:not(.terminal)[data-mode="browse"] #store-touch-walk,
@@ -192,10 +215,36 @@ body .clerk-prompt .clerk-key { display: none; }
 body:has(.clerk-dialog.visible) #store-touch-controls,
 body:has(.clerk-dialog.visible) #browse-hint { visibility: hidden; }
 #walk-hud.visible, #walk-crosshair.visible { display: none; }
-body:has(#store-touch-controls[data-mode="inspect"]) #browse-locator { display: none; }
+#hud-overlay[data-mode="inspect"] #store-touch-back {
+  background: rgb(0 10 28 / 86%);
+  top: max(10px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+}
+#hud-overlay[data-mode="inspect"] #browse-hint {
+  font: 700 15px/1.3 var(--font-body);
+  max-width: calc(100% - 24px);
+  bottom: max(86px, calc(env(safe-area-inset-bottom) + 62px));
+}
+#store-touch-controls:not(.terminal)[data-mode="inspect"] #store-touch-ok {
+  left: 50%; right: auto; translate: -50% 0;
+  min-width: min(88vw, 260px);
+}
+@media (orientation: landscape) and (max-height: 550px) {
+  #store-touch-controls:not(.terminal)[data-mode="inspect"] #store-touch-ok {
+    min-width: 168px; left: auto; right: max(12px, env(safe-area-inset-right)); translate: none; bottom: 12px;
+  }
+  #hud-overlay[data-mode="inspect"] #browse-hint {
+    max-width: calc(100% - 225px); left: max(12px, env(safe-area-inset-left));
+    transform: none; bottom: 14px;
+  }
+}
 #browse-locator { top: max(86px, calc(env(safe-area-inset-top) + 72px)); max-width: calc(100vw - 48px); }
 .browse-locator-name { white-space: normal; text-align: center; font-size: 18px; letter-spacing: 1px; }
 body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 40px; left: auto; right: 16px; transform: none; max-width: calc(100vw - 180px); font: 700 15px/1.4 sans-serif; letter-spacing: .04em; }
+
+body:has(#store-touch-controls.has-carry[data-mode="walk-around"]) #browse-hint {
+  bottom: max(88px, calc(env(safe-area-inset-bottom) + 64px));
+}
 
 /* #browse-hint (styles.css) sits bottom-center, nowrap, exactly where the OK
    button now lives — lift it clear and let it wrap. Phone viewports are
@@ -212,19 +261,19 @@ body:has(#store-touch-controls[data-mode="walk-around"]) #browse-hint { bottom: 
 function bind(el: HTMLElement, fire: () => void): void {
   let pressed = false;
   const press = (e: TouchEvent) => {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     pressed = true;
     el.classList.add('st-pressed');
   };
   const cancel = (e: TouchEvent) => {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     pressed = false;
     el.classList.remove('st-pressed');
   };
   const release = (e: TouchEvent) => {
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     if (!pressed) return;
     pressed = false;
@@ -292,6 +341,14 @@ export function installStoreTouchControls(callbacks: InputCallbacks, poke: () =>
     if (scene && mobileCheckoutAction(scene, root.classList.contains('terminal') || isMobileOverlayBlocking())) return;
     void callbacks.onEnter();
   });
+
+  const change = document.createElement('button');
+  change.type = 'button';
+  change.id = 'store-touch-change';
+  change.className = 'st-btn';
+  change.innerHTML = '<span class="st-label">Change service</span>';
+  bind(change, () => { poke(); if (root.classList.contains('can-change-service')) callbacks.onDown(); });
+  root.appendChild(change);
 
   const directions = document.createElement('div');
   directions.id = 'store-touch-directions';

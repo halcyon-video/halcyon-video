@@ -114,12 +114,20 @@
           <span class="browse-locator-arrow arrow-up hidden" id="browse-locator-arrow-up" aria-hidden="true">&#8593;</span>
           <span class="browse-locator-arrow arrow-left hidden" id="browse-locator-arrow-left" aria-hidden="true">&#8249;</span>
           <span class="browse-locator-name" id="browse-locator-name">NEW RELEASES</span>
+          <span id="counter-service" hidden></span>
           <span class="browse-locator-arrow arrow-right hidden" id="browse-locator-arrow-right" aria-hidden="true">&#8250;</span>
           <span class="browse-locator-arrow arrow-down hidden" id="browse-locator-arrow-down" aria-hidden="true">&#8595;</span>
         </div>
 
         <!-- Floating low-opacity mode hint, single line, no bar -->
         <div id="browse-hint"></div>
+        <div id="walk-hud" class="walk-hud-overlay" role="group" aria-label="Walking controls">
+          <span><kbd>WASD</kbd> Walk</span>
+          <span><kbd>Mouse</kbd> Look</span>
+          <span><kbd>Click</kbd> Inspect</span>
+          <span><kbd>/</kbd> Search</span>
+          <span><kbd>F</kbd> Shelves</span>
+        </div>
       </div>
 
       <!-- Debug Console Overlay -->
@@ -513,37 +521,6 @@
               <button class="exit-btn" id="vp-exit-yes">YES, STOP</button>
               <button class="exit-btn" id="vp-exit-no">KEEP WATCHING</button>
             </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- First-Person Walk Mode HUD Overlay -->
-      <div id="walk-hud" class="walk-hud-overlay">
-        <div class="walk-hud-title">Walk Mode Active</div>
-        <div class="walk-hud-body">
-          <div class="walk-hud-row">
-            <span class="walk-hud-key">W</span>
-            <span class="walk-hud-key">A</span>
-            <span class="walk-hud-key">S</span>
-            <span class="walk-hud-key">D</span>
-            <span class="walk-hud-desc">Walk around</span>
-          </div>
-          <div class="walk-hud-row">
-            <span class="walk-hud-key">←</span>
-            <span class="walk-hud-key">↑</span>
-            <span class="walk-hud-key">↓</span>
-            <span class="walk-hud-key">→</span>
-            <span class="walk-hud-desc">Look around</span>
-          </div>
-          <div class="walk-hud-row" style="margin-top: 4px;">
-            <span class="walk-hud-desc" style="margin-left: 0; color: #aaa;">Or click canvas to Lock Mouse</span>
-          </div>
-          <div class="walk-hud-row" style="margin-top: 4px;">
-            <span class="walk-hud-desc" style="margin-left: 0; color: #aaa;">Click or press A to inspect a case</span>
-          </div>
-          <div class="walk-hud-row" style="margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">
-            <span class="walk-hud-key">F</span>
-            <span class="walk-hud-desc">Exit Walk Mode</span>
           </div>
         </div>
       </div>

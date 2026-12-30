@@ -128,8 +128,10 @@ import { installBrowserBack } from './browser-back';
 import { installContextLossRecovery, contextLossGaveUp, contextLossReloadPending, contextSurvivedBoot } from './context-loss';
 import { installStoreVoice } from './store-voice';
 import { isReturnVisit, resumeVisit } from './return-visit';
+import { catalogSearch, moveSearchSelection, SEARCH_PAGE, searchScreen, searchShowsCase } from './store-search';
+import { openTouchSearch } from './store-search-touch';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
-import { isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
+import { canChangeService, getStreamingCheckoutMovie, isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
 import { triggerHostedWelcome, isWelcomeActive, dismissWelcome, welcomeHUDText } from './store-welcome';
 import { showClerkToast } from './carried-tapes';
@@ -569,6 +571,7 @@ const ui = {
   isScreensaverActive: false,
   isVersionPickerOpen: false,
   isSearchOpen: false,
+  get isSearchingFromWalk(): boolean { return this.isSearchOpen && searchWalk !== null; },
   isCandyCheckoutOpen: false,
   isFeedbackOpen: false,
   // The clerk's terminal at the checkout counter, showing the same options as
@@ -681,12 +684,13 @@ let candyCheckoutSelected: Set<string> = new Set();
 let candyCheckoutIndex = 0;
 let candyCheckoutOnDone: (() => void) | null = null;
 
-// Search state — the terminal lives on the clerk's monitor (see entrance.ts /
-// StoreScene.setTerminalText), so the query itself is tracked here rather
-// than read out of a DOM <input>.
+// One selection drives both the counter CRT and its touch close-up.
 let searchQuery = '';
 let searchResults: Movie[] = [];
 let searchResultIndex = 0;
+let findMovies: ReturnType<typeof catalogSearch> | null = null;
+let touchSearch: ReturnType<typeof openTouchSearch> | null = null;
+let searchWalk: StoreScene['walkReturnPose'] = null;
 
 // ─── UI Helpers ───────────────────────────────────────────────────────────────
 
@@ -745,7 +749,7 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 function updateMovieHUD(movie: Movie | null) {
-  if (!movie || isWelcomeActive()) return;
+  if (!movie || (isWelcomeActive() && storeScene?.mode !== 'inspect')) return;
 
   const isInspecting = storeScene?.mode === 'inspect';
   const requestable = isRequestTitle(movie, getJellyseerrConfig() !== null);
@@ -758,6 +762,15 @@ function updateMovieHUD(movie: Movie | null) {
   // BACK only — never advertise letter keys, clicks, or hold gestures here.
   const hint = document.getElementById('browse-hint');
   if (hint) {
+    if (isInspecting && movie.streaming && !isStreamingChoiceActive(movie)) {
+      const touch = isTouchInputActive();
+      hint.textContent = storeScene?.sleeveReader
+        ? (touch ? 'TAP SIDES TO TURN PAGES' : '↑ ↓ TURN PAGES  •  BACK TO CASE  •  OK TO CHECK OUT')
+        : storeScene?.isFlipped
+          ? (touch ? 'TAP THE BACK TO READ' : '↑ ↓ READ DETAILS  •  ◀ ▶ FLIP  •  OK TO CHECK OUT')
+          : (touch ? 'SWIPE TO READ THE BACK' : '◀ ▶ FLIP  •  OK TO CHECK OUT');
+      return;
+    }
     if (isTouchInputActive()) {
       hint.textContent = touchMovieHUDText(
         !!isInspecting, !!movie.game, !!movie.discovery, !!movie.collectionGap,
@@ -768,9 +781,7 @@ function updateMovieHUD(movie: Movie | null) {
       if (movie.game) {
         hint.textContent = 'FLIP CASE  •  OK TO RENT & PLAY THIS GAME';
       } else if (movie.streaming) {
-        hint.textContent = isStreamingChoiceActive(movie)
-          ? 'ARROWS SELECT SERVICE  •  OK TO CONFIRM  •  BACK TO CANCEL'
-          : 'FLIP CASE  •  OK TO CHECK OUT';
+        hint.textContent = '↑ ↓ SELECT SERVICE  •  OK TO CONFIRM  •  BACK TO CANCEL';
       } else if ((movie.discovery || movie.collectionGap) && !requestable) {
         hint.textContent = 'FLIP CASE  •  NOT IN STOCK';
       } else if (movie.discovery) {
@@ -804,6 +815,20 @@ function updateHUDForMode(mode: string) {
   const hint = document.getElementById('browse-hint');
   if (!hint) return;
 
+  if (mode === 'checkout' && storeScene) {
+    const movie = getStreamingCheckoutMovie(storeScene);
+    const service = document.getElementById('counter-service');
+    if (service) {
+      service.hidden = !movie;
+      service.textContent = movie ? [movie.year, movie.streamingServiceName].filter(Boolean).join('  ·  ') : '';
+    }
+    if (movie) {
+      hint.textContent = isTouchInputActive() ? '' : canChangeService(storeScene)
+        ? 'OK TO CHECK OUT  •  ↓ CHANGE SERVICE  •  BACK TO CANCEL'
+        : 'OK TO CHECK OUT  •  BACK TO CANCEL';
+      return;
+    }
+  }
   if (isWelcomeActive()) {
     hint.textContent = welcomeHUDText(isTouchInputActive());
     return;
@@ -900,6 +925,7 @@ function updateBrowseHUDVisibility() {
   if (!storeScene || !locator || !hint) return;
 
   const suppressed = ui.isAnyOverlayOpen || ui.isPlaybackActive || ui.isScreensaverActive
+    || (storeScene.mode === 'checkout' && storeScene.checkoutRunning)
     || storeScene.mode === 'genre-select'
     // The sub-nav jump index (▼ at the bottom shelf row) owns the bottom of
     // the screen and the arrow keys while it's up — same treatment as any
@@ -908,7 +934,7 @@ function updateBrowseHUDVisibility() {
 
   // A terminal owns navigation but still needs the phone's controls. DOM
   // dialogs keep their own inputs and suppress these scene controls.
-  const terminal = ui.isSetupOpen || ui.isCounterTerminalOpen || ui.isSettingsDrawerOpen || ui.isSearchOpen;
+  const terminal = ui.isSetupOpen || ui.isCounterTerminalOpen || ui.isSettingsDrawerOpen;
   const terminalBlocked = ui.isLoginOpen || ui.isPowerMenuOpen || ui.isExitConfirmOpen
     || ui.isVersionPickerOpen || ui.isCandyCheckoutOpen || ui.isFeedbackOpen
     || ui.isEmblemStudioOpen || isMembershipPickerOpen() || ui.isPlaybackActive || ui.isScreensaverActive;
@@ -2104,6 +2130,7 @@ function closeCandyCheckout() {
 // ─── Text Search ──────────────────────────────────────────────────────────────
 
 async function openSearch() {
+  if (ui.isSearchOpen) return;
   if (getSetting<string>('bb_render_mode') === 'flat') {
     ui.isSearchOpen = true;
     const { openFlatSearchOverlay } = await import('./flat/flat-search');
@@ -2115,16 +2142,31 @@ async function openSearch() {
     return;
   }
 
+  const scene = storeScene;
+  if (!scene || scene.mode === 'backroom') return;
   ui.isSearchOpen = true;
+  // Walk owns the camera. Park it while the clerk shows the monitor and
+  // remember the exact standing spot for Back, including after inspection.
+  if (scene.isWalkAroundMode) {
+    searchWalk = { x: scene.currentCameraPos.x, z: scene.currentCameraPos.z,
+      yaw: scene.yaw, pitch: scene.pitch, savedMode: scene.savedModeBeforeWalk };
+    scene.toggleWalkAround();
+  }
   searchQuery = '';
   searchResults = [];
   searchResultIndex = 0;
-  storeScene?.enterSearchMode(); // camera glides in behind the counter to the monitor
+  scene.enterSearchMode();
+  if (isTouchInputActive()) {
+    touchSearch = openTouchSearch({
+      type: changeSearch, back: () => void closeSearch(), move: moveSearch,
+      pick: index => { searchResultIndex = index; void confirmSearchSelection(); },
+    });
+  }
   updateSearchTerminal();
   logToConsole('[Search] Search terminal opened.', 'system');
 }
 
-async function closeSearch() {
+async function closeSearch(inspecting = false) {
   if (getSetting<string>('bb_render_mode') === 'flat') {
     ui.isSearchOpen = false;
     const { closeFlatSearchOverlay } = await import('./flat/flat-search');
@@ -2134,7 +2176,26 @@ async function closeSearch() {
   }
 
   ui.isSearchOpen = false;
-  storeScene?.exitSearchMode(); // camera returns to where the player was, desk CRT goes idle
+  touchSearch?.close();
+  touchSearch = null;
+  findMovies = null;
+  searchResults = [];
+  const scene = storeScene;
+  if (inspecting) {
+    // The case has already set its camera target. Restoring the dock's
+    // original target here would pull the view away from the selected case.
+    scene?.releaseSearchDock();
+    scene?.setTerminalText(null);
+    if (scene) scene.walkReturnPose = searchWalk;
+  } else if (scene) {
+    scene.exitSearchMode();
+    if (searchWalk) {
+      const { x, z, yaw, pitch, savedMode } = searchWalk;
+      scene.teleportWalk(x, z, yaw * 180 / Math.PI, pitch * 180 / Math.PI);
+      scene.savedModeBeforeWalk = savedMode;
+    }
+  }
+  searchWalk = null;
   logToConsole('[Search] Search terminal closed.', 'system');
 }
 
@@ -2148,103 +2209,51 @@ async function openSearchWithQuery(initialQuery: string) {
   logToConsole('[Search] Flat search overlay opened with query: ' + initialQuery, 'system');
 }
 
-// Redraw the clerk monitor's search terminal (query line + result list) to
-// match the current searchQuery/searchResults/searchResultIndex. The cursor
-// is pinned to line 0 (the query line) so it doesn't wander into the results.
-function updateSearchTerminal() {
-  if (!storeScene) return;
-  const lines: string[] = [`SEARCH> ${searchQuery.toUpperCase()}`, ''];
-  if (searchQuery.trim() === '') {
-    lines.push('AWAITING QUERY...');
-  } else if (searchResults.length === 0) {
-    lines.push('NO MATCHES FOUND.');
-  } else {
-    lines.push(`${searchResults.length} MATCH(ES):`);
-    searchResults.slice(0, 6).forEach((m, i) => {
-      lines.push(`${i === searchResultIndex ? '>' : ' '} ${m.title.toUpperCase().slice(0, 30)} (${m.year})`);
-    });
-  }
-  storeScene.setTerminalText(lines, 0);
+function updateSearchTerminal(notice = '') {
+  const screen = searchScreen(searchQuery, searchResults, searchResultIndex, notice);
+  storeScene?.setTerminalText(screen.lines, 0, screen.selectedLine);
+  touchSearch?.render(searchResults, searchResultIndex, notice);
 }
 
-// Recompute searchResults from searchQuery against the loaded library, then
-// redraw the terminal. Mirrors the old DOM overlay's filter exactly.
-function updateSearchResults() {
-  const q = searchQuery.trim().toLowerCase();
-  if (q === '') {
-    searchResults = [];
-    searchResultIndex = 0;
-    updateSearchTerminal();
-    return;
-  }
-
-  const results: Movie[] = [];
-  storeLibraries.forEach(lib => {
-    lib.movies.forEach(m => {
-      if (m.title.toLowerCase().includes(q) || m.director.toLowerCase().includes(q) ||
-          m.genres.some(g => g.toLowerCase().includes(q))) {
-        results.push(m);
-      }
-    });
-  });
-
-  // Deduplicate by id
-  const seen = new Set<string>();
-  searchResults = results.filter(m => { if (seen.has(m.id)) return false; seen.add(m.id); return true; });
+function changeSearch(value: string) {
+  if (value === searchQuery) return;
+  searchQuery = value;
+  retailAudio.playKeyClick();
+  findMovies ??= catalogSearch(storeLibraries);
+  searchResults = findMovies(value);
   searchResultIndex = 0;
   updateSearchTerminal();
 }
 
-// While the search terminal is open, this owns every keystroke: it's
-// registered on the capture phase so it runs (and stops propagation) before
-// InputManager's own bubble-phase listener ever sees the event -- the same
-// job the old focused <input> did implicitly (InputManager already ignores
-// keydowns while an <input>/<textarea>/<select> is focused; there's no DOM
-// input anymore, so this listener is what stands in for that).
-function handleSearchKeydown(e: KeyboardEvent) {
-  if (!ui.isSearchOpen) return;
-  if (getSetting<string>('bb_render_mode') === 'flat') return;
-  // The dedicated record key still stops a take while search owns typing.
-  if (e.key === 'F9' && !e.ctrlKey && !e.metaKey) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
+function moveSearch(delta: number) {
+  if (!searchResults.length) return;
+  searchResultIndex = moveSearchSelection(searchResultIndex, delta, searchResults.length);
+  updateSearchTerminal();
+}
 
-  if (e.key === 'Escape') {
-    closeSearch();
-    return;
+// Own keys before the store's global shortcuts. Let the phone's native field
+// handle editing, paste and composition, and its buttons handle activation.
+function handleSearchKeydown(e: KeyboardEvent) {
+  if (!ui.isSearchOpen || getSetting<string>('bb_render_mode') === 'flat') return;
+  if (e.key === 'F9' && !e.ctrlKey && !e.metaKey) return;
+  e.stopImmediatePropagation();
+  if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (touchSearch && (e.key === 'Tab' || (e.target instanceof HTMLButtonElement
+      && (e.key === 'Enter' || e.key === ' ')))) return;
+  if (touchSearch && e.key !== 'Escape' && e.key !== 'Enter'
+      && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+
+  e.preventDefault();
+  switch (e.key) {
+    case 'Escape': void closeSearch(); break;
+    case 'Enter': if (!e.repeat) void confirmSearchSelection(); break;
+    case 'ArrowDown': moveSearch(1); break;
+    case 'ArrowUp': moveSearch(-1); break;
+    case 'ArrowLeft': case 'PageUp': moveSearch(-SEARCH_PAGE); break;
+    case 'ArrowRight': case 'PageDown': moveSearch(SEARCH_PAGE); break;
+    case 'Backspace': changeSearch(searchQuery.slice(0, -1)); break;
+    default: if (e.key.length === 1) changeSearch(searchQuery + e.key);
   }
-  if (e.key === 'Enter') {
-    confirmSearchSelection();
-    return;
-  }
-  if (e.key === 'ArrowDown') {
-    if (searchResults.length > 0) {
-      searchResultIndex = (searchResultIndex + 1) % searchResults.length;
-      updateSearchTerminal();
-    }
-    return;
-  }
-  if (e.key === 'ArrowUp') {
-    if (searchResults.length > 0) {
-      searchResultIndex = (searchResultIndex - 1 + searchResults.length) % searchResults.length;
-      updateSearchTerminal();
-    }
-    return;
-  }
-  if (e.key === 'Backspace') {
-    if (searchQuery.length > 0) {
-      searchQuery = searchQuery.slice(0, -1);
-      retailAudio.playKeyClick();
-      updateSearchResults();
-    }
-    return;
-  }
-  if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    searchQuery += e.key;
-    retailAudio.playKeyClick();
-    updateSearchResults();
-  }
-  // Any other key (Tab, Shift, function keys, ...) is simply swallowed.
 }
 
 function setupSearchInputCapture() {
@@ -2252,15 +2261,19 @@ function setupSearchInputCapture() {
 }
 
 async function confirmSearchSelection() {
-  if (searchResults.length === 0) return;
   const movie = searchResults[searchResultIndex];
-  closeSearch();
-  logToConsole(`[Search] Selected: "${movie.title}"`, 'system');
-  if (movie.isSeries && storeScene?.jumpToTitle(movie.id)) {
-    // Land on the series' 3D boxset in inspect mode — its episode-list side
-    // panel replaced the DOM episode picker.
+  if (!movie) return;
+  // A streaming link is a checkout handoff. Let the visitor read the sleeve
+  // and choose a service first. Local films keep their direct Play shortcut.
+  if (searchShowsCase(movie)) {
+    if (!storeScene?.jumpToTitle(movie)) {
+      updateSearchTerminal('CASE UNAVAILABLE. TRY ANOTHER TITLE.');
+      return;
+    }
+    void closeSearch(true);
     updateMovieHUD(storeScene.getSelectedMovie() || null);
   } else {
+    void closeSearch();
     await launchVideoPlayback(movie);
   }
 }
@@ -2588,7 +2601,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       } else if (movie.streaming) {
         // Checkout completes after an animation, outside the visitor's tap:
         // hand over a real link rather than a popup the browser may block.
-        if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'Your streaming service', movie.streamingUrl);
+        if (movie.streamingUrl) showStreamingHandoff(movie.title, movie.streamingServiceName || 'streaming', movie.streamingUrl, movie.year);
         scene.returnToEntrance();
       } else {
         // The episode picked on the back of a boxset, by a visitor wearing a headset.
@@ -2629,6 +2642,9 @@ async function buildStoreScene(preservePosterCache: boolean) {
 
     // Wire up state machine callbacks
     scene.onModeChange = (mode) => {
+      const hud = document.getElementById('hud-overlay');
+      if (hud) hud.dataset.mode = mode;
+      if (mode === 'inspect') dismissWelcome();
       logToConsole(`[System] Mode changed to: ${mode}`, 'system');
       // Set the generic per-mode hint first; for browse/inspect,
       // updateMovieHUD() below immediately refines it with movie-specific
@@ -2641,7 +2657,9 @@ async function buildStoreScene(preservePosterCache: boolean) {
 
     // Left at the checkout counter reaches for the clerk's terminal.
     scene.onCounterTerminal = () => openCounterTerminal();
-    scene.onOpenSearch = () => { void openSearch(); };
+    scene.onOpenSearch = () => {
+      if (!ui.isAnyOverlayOpen && !ui.isPlaybackActive && !ui.isScreensaverActive) void openSearch();
+    };
     scene.onEnterFlatMode = () => executePowerMenuAction('btn-flat-mode');
 
     // Library-select (end-cap) left/right nav arrows on the floating locator.
@@ -2782,7 +2800,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
       // You've just come in through the doors — ring the entry chime. (May stay
       // silent if the browser hasn't seen a user gesture yet; that's fine.)
       scene.playDoorChime();
-      triggerHostedWelcome({
+      if (scene.mode !== 'inspect') triggerHostedWelcome({
         isDemo: isDemoMode,
         isTouch: isTouchInputActive(),
         showToast: showClerkToast,
@@ -3775,7 +3793,7 @@ async function main() {
       if (videoPlayer?.isOpen) { videoPlayer.navigateHorizontal(-1); return; }
       if (ui.isLoginOpen) return;
       if (ui.isSetupOpen) { void setupTerminalInput('left'); return; }
-      if (ui.isSearchOpen) return;
+      if (ui.isSearchOpen) { moveSearch(-SEARCH_PAGE); return; }
       if (ui.isPowerMenuOpen) return;
       if (ui.isCounterTerminalOpen) { counterTerminalInput('left'); return; }
       // The emblem studio opens OVER the settings drawer, so it is tested first
@@ -3802,7 +3820,7 @@ async function main() {
       if (videoPlayer?.isOpen) { videoPlayer.navigateHorizontal(1); return; }
       if (ui.isLoginOpen) return;
       if (ui.isSetupOpen) { void setupTerminalInput('right'); return; }
-      if (ui.isSearchOpen) return;
+      if (ui.isSearchOpen) { moveSearch(SEARCH_PAGE); return; }
       if (ui.isPowerMenuOpen) return;
       // Right steps back out of the terminal to the counter — the mirror of
       // the Left press that reached for it (or moves field focus while the
@@ -3830,7 +3848,7 @@ async function main() {
       if (videoPlayer?.isOpen) { videoPlayer.navigateVertical(-1); return; }
       if (ui.isLoginOpen) return;
       if (ui.isSetupOpen) { void setupTerminalInput('up'); return; }
-      if (ui.isSearchOpen) return;
+      if (ui.isSearchOpen) { moveSearch(-1); return; }
       if (ui.isExitConfirmOpen) return;
 
       if (ui.isEmblemStudioOpen) {
@@ -3859,7 +3877,7 @@ async function main() {
       if (videoPlayer?.isOpen) { videoPlayer.navigateVertical(1); return; }
       if (ui.isLoginOpen) return;
       if (ui.isSetupOpen) { void setupTerminalInput('down'); return; }
-      if (ui.isSearchOpen) return;
+      if (ui.isSearchOpen) { moveSearch(1); return; }
       if (ui.isExitConfirmOpen) return;
 
       if (ui.isEmblemStudioOpen) {
@@ -3932,7 +3950,7 @@ async function main() {
         return;
       }
 
-      if (ui.isSearchOpen) return; // keyboard handles it
+      if (ui.isSearchOpen) { await confirmSearchSelection(); return; }
 
       if (ui.isPlaybackActive) return;
 
@@ -4082,7 +4100,6 @@ async function main() {
     onSearch: () => {
       // Slash must not stop a take or replace the menu being recorded.
       if (reelRecordingActive()) return;
-      if (storeScene?.isWalkAroundMode) return;
       // / while search is up closes it, from anywhere.
       if (ui.isSearchOpen) { closeSearch(); return; }
       // The power menu and the exit dialog are lightweight menus that / is

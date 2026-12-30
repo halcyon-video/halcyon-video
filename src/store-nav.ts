@@ -31,8 +31,8 @@ import {
   subNavRefresh, closeSubNav, debugSubNav, forgetSubNav,
 } from './store-subnav';
 import { talkToClerkAtCounter } from './store-checkout';
-import { caseHeldUp } from './store-inspect';
-import { stepStreamingServiceChoice } from './streaming-checkout';
+import { caseHeldUp, readSleeve } from './store-inspect';
+import { changeService, stepStreamingServiceChoice } from './streaming-checkout';
 import type { StoreScene } from './three-scene';
 
 /**
@@ -689,7 +689,7 @@ export function moveUp(scene: StoreScene) {
   } else if (scene.mode === 'inspect') {
     if (scene.moveSeriesSeasonSelection(-1)) return;
     if (scene.moveSeriesEpisodeSelection(-1)) return;
-    if (stepStreamingServiceChoice(scene, -1)) return;
+    if (stepStreamingServiceChoice(scene, -1) || readSleeve(scene, -1)) return;
     if (scene.getSelectedMovie()?.streaming) {
       if (!scene.isFlipped) scene.toggleFlip();
       return;
@@ -884,6 +884,7 @@ export function moveSeriesSeasonSelection(scene: StoreScene, dir: number): boole
 
 export function moveDown(scene: StoreScene) {
   scene.requestRender();
+  if (scene.mode === 'checkout') { changeService(scene); return; }
   if (exitPeekToSubNav(scene)) return; // ▼ drops the peek, resumes the index's Row 1
   if (subNavDown(scene)) return;       // jump index: row 1 -> row 2
   if (scene.mode === 'backroom') return; // couch view — no vertical nav
@@ -911,7 +912,7 @@ export function moveDown(scene: StoreScene) {
   } else if (scene.mode === 'inspect') {
     if (scene.moveSeriesSeasonSelection(1)) return;
     if (scene.moveSeriesEpisodeSelection(1)) return;
-    if (stepStreamingServiceChoice(scene, 1)) return;
+    if (stepStreamingServiceChoice(scene, 1) || readSleeve(scene, 1)) return;
     if (scene.getSelectedMovie()?.streaming) {
       if (!scene.isFlipped) scene.toggleFlip();
       return;

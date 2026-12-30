@@ -154,15 +154,11 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
   const rect = scene.renderer.domElement.getBoundingClientRect();
   ray.setFromCamera(point.set((e.clientX - rect.left) / rect.width * 2 - 1,
     1 - (e.clientY - rect.top) / rect.height * 2), scene.camera);
-  const hits = ray.intersectObjects(scene.scene.children, true);
-  let picked: MovieSlot | null = null;
-  let caseHit = false;
-  for (const hit of hits) {
-    if (!hit.object.visible) continue;
-    if (scene.mode === 'inspect' && (hit.object === scene.heroFrontMesh || hit.object === scene.heroBackMesh)) {
-      if (handleStreamingCaseHit(scene, hit)) {
-        return true;
-      }
+  if (scene.mode === 'inspect') {
+    const heroMeshes = [scene.heroFrontMesh, scene.heroBackMesh].filter((m): m is THREE.Mesh => !!m && m.visible);
+    const heroHit = ray.intersectObjects(heroMeshes, false)[0];
+    if (heroHit) {
+      if (handleStreamingCaseHit(scene, heroHit)) return true;
       // The held front is an action target, just like TAKE TO COUNTER.
       // Back-cover taps retain their cast and service-row hit regions.
       if (!scene.isFlipped) {
@@ -171,6 +167,18 @@ export function mobileStoreTap(scene: StoreScene, e: PointerEvent): boolean {
       }
       return false;
     }
+    if (scene.sleeveReader) return true;
+  }
+  const hits = ray.intersectObjects(scene.scene.children, true);
+  let picked: MovieSlot | null = null;
+  let caseHit = false;
+  for (const hit of hits) {
+    if (!hit.object.visible) continue;
+    // Wandering shopper billboard quads are transparent rectangles and must not
+    // occlude shelves or resolve as shelf boards via nearest-slot fallback.
+    let p: THREE.Object3D | null = hit.object;
+    while (p && p.name !== 'store-customers') p = p.parent;
+    if (p) continue;
     picked = scene.getSlotFromIntersection(hit.object, hit.instanceId!);
     if (picked && !picked.hidden) { caseHit = true; break; }
     // Shelf boards/dividers have no title ID. Resolve their physical surface

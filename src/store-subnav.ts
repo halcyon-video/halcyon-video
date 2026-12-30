@@ -250,7 +250,7 @@ function buildLibraryRow(scene: StoreScene): SubNavItem[] {
     let sumX = 0, sumZ = 0;
     units.forEach((u) => { sumX += u.xCenter; sumZ += scene.aisleZCenter(u); });
     out.push(shelfItem(
-      scene.libraries[libIdx].name || 'AISLE', 'library', libIdx, 0, 'front', 0,
+      scene.libraryLabels[libIdx], 'library', libIdx, 0, 'front', 0,
       sumX / units.length, SHELF_CURSOR_Y, sumZ / units.length));
     // Genre → shelf location comes from the store plan itself; an
     // uncategorized layout has no section labels and contributes nothing.

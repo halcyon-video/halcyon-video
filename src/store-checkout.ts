@@ -232,16 +232,7 @@ export function enterCheckout(scene: StoreScene): void {
   // side counter", and the walk-out naturally rounds the counter from here.
   const stand = scene.checkoutStand(_checkoutStand);
   scene.targetCameraPos.copy(stand);
-  const bagM = scene.entrance?.bagMouthWorld;
-  const cf = counterFrame(scene);
-  // Up-counter of the bag and a step into it — the register end. Held in the
-  // counter's frame so it follows the mom-and-pop desk onto its side wall
-  // (GH #116); on every front-facing counter +u is +X and +n is +Z, so this
-  // is the same (+3.4, +0.9) it has always been.
-  if (bagM) scene.targetLookAt.set(
-    bagM.x + cf.ux * 3.4 + cf.nx * 0.9, 3.6,
-    bagM.z + cf.uz * 3.4 + cf.nz * 0.9);
-  else scene.targetLookAt.set(cf.fx + cf.nx * 1.6, 3.6, cf.fz + cf.nz * 1.6);
+  aimAtRegister(scene);
   scene.clerk?.waitAtRegisterWhile(() => scene.mode === 'checkout' || scene.checkoutRunning);
   scene.updateSelectionArrow();
   scene.triggerLibrarySelectUpdate(false);
@@ -280,6 +271,26 @@ export function talkToClerkAtCounter(scene: StoreScene): boolean {
   scene.onConsoleLog('[System] Talking to the clerk at the counter.', 'system');
   scene.requestRender();
   return true;
+}
+
+// The wide shot includes both the bag and the till. In portrait its
+// centre can land on the balloons and cut the clerk out of the picture.
+export function aimAtRegister(scene: StoreScene) {
+  const register = scene.camera.aspect < .9 ? scene.entrance?.getClerkNav()?.register : null;
+  if (register) {
+    scene.targetLookAt.set(register.x, 4.05, register.z);
+    return;
+  }
+  const bagM = scene.entrance?.bagMouthWorld;
+  const cf = counterFrame(scene);
+  // Up-counter of the bag and a step into it — the register end. Held in the
+  // counter's frame so it follows the mom-and-pop desk onto its side wall
+  // (GH #116); on every front-facing counter +u is +X and +n is +Z, so this
+  // is the same (+3.4, +0.9) it has always been.
+  if (bagM) scene.targetLookAt.set(
+    bagM.x + cf.ux * 3.4 + cf.nx * 0.9, 3.6,
+    bagM.z + cf.uz * 3.4 + cf.nz * 0.9);
+  else scene.targetLookAt.set(cf.fx + cf.nx * 1.6, 3.6, cf.fz + cf.nz * 1.6);
 }
 
 export function checkoutStand(scene: StoreScene, out: THREE.Vector3): THREE.Vector3 {

@@ -10,7 +10,7 @@ function activateButton(button: HTMLButtonElement, action: () => void): void {
   let start: { id: number; x: number; y: number } | null = null;
   let touchActivatedAt = -Infinity;
   // Touch activation is explicit; suppress the browser's later compatibility click.
-  button.addEventListener('touchstart', event => event.preventDefault(), { passive:false });
+  button.addEventListener('touchstart', event => { if (event.cancelable) event.preventDefault(); }, { passive:false });
   button.addEventListener('pointerdown', event => {
     if (event.pointerType === 'touch' && event.isPrimary) start = { id:event.pointerId, x:event.clientX, y:event.clientY };
   });
@@ -42,10 +42,11 @@ export function beginMobileEraChoice(): void {
   let index = Math.max(0, years.findIndex(year => year.id === resolveThemeId(getSetting<string>('bb_theme'))));
   const header = document.createElement('header'); header.className = 'mobile-era-heading';
   const heading = document.createElement('h1'); heading.id = 'mobile-era-title'; heading.setAttribute('aria-label', 'Choose your store year');
-  const titleLine = document.createElement('span'); titleLine.className = 'mobile-era-fit'; titleLine.textContent = 'CHOOSE YOUR'; heading.append(titleLine);
+  const titleLine = document.createElement('span'); titleLine.className = 'mobile-era-fit'; titleLine.textContent = 'CHOOSE YOUR';
+  const storeLine = document.createElement('span'); storeLine.className = 'mobile-era-fit'; storeLine.textContent = 'STORE YEAR';
+  heading.append(titleLine, storeLine);
   header.append(heading);
   const body = document.createElement('div'); body.className = 'mobile-era-body';
-  const intro = document.createElement('p'); intro.className = 'mobile-era-intro'; const storeLine = document.createElement('span'); storeLine.className = 'mobile-era-fit'; storeLine.textContent = 'STORE YEAR'; intro.append(storeLine); intro.setAttribute('aria-hidden', 'true');
   const carousel = document.createElement('div'); carousel.className = 'mobile-era-carousel'; carousel.tabIndex = 0;
   carousel.setAttribute('role', 'group'); carousel.setAttribute('aria-roledescription', 'carousel');
   carousel.setAttribute('aria-label', 'Store year'); carousel.setAttribute('aria-describedby', 'mobile-era-hint');
@@ -90,7 +91,7 @@ export function beginMobileEraChoice(): void {
     if (Math.abs(dx) >= 35 && Math.abs(dx) > Math.abs(dy) * 1.25) move(dx < 0 ? 1 : -1);
   });
   carousel.addEventListener('pointercancel', () => { swipeStart = null; });
-  render(); body.append(intro, carousel, hint); dialog.append(header, body, enter);
+  render(); body.append(carousel, hint); dialog.append(header, body, enter);
   // Keep underlying boot-skip / store keyboard handlers out of this choice.
   for (const event of ['click','keydown','pointerdown','pointerup']) dialog.addEventListener(event, e => e.stopPropagation());
   dialog.addEventListener('cancel', e => e.preventDefault());
@@ -101,18 +102,9 @@ export function beginMobileEraChoice(): void {
   // boot-flow.ts asks for the same script; the module is only loaded once.
   if (getSetting<string>('bb_render_mode') !== 'flat') fetchRoomWhileReading(years[index].id, import('./three-scene'), pending);
   document.body.append(dialog); dialog.showModal();
-  const fitLines = () => {
-    for (const line of [titleLine, storeLine]) {
-      line.style.fontSize = '';
-      const naturalWidth = line.getBoundingClientRect().width;
-      const available = line.parentElement!.clientWidth;
-      if (naturalWidth > 0) line.style.fontSize = `${Math.min(window.innerHeight <= 520 ? 48 : 120, parseFloat(getComputedStyle(line).fontSize) * available / naturalWidth)}px`;
-    }
-  };
-  const observer = new ResizeObserver(fitLines); observer.observe(dialog);
-  void document.fonts.ready.then(() => { if (dialog.isConnected) fitLines(); });
-  enter.addEventListener('click', () => observer.disconnect(), { once:true });
-  fitLines(); carousel.focus();
+  // The title and year fit the viewport in CSS. Resizing text in an
+  // observer on this same dialog caused a layout loop on orientation changes.
+  carousel.focus({ preventScroll: true });
 }
 
 /** Consume once so later settings changes and rebuilds retain their own era. */

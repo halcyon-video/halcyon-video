@@ -14,10 +14,9 @@
 // Posters hotlink from image.tmdb.org at render time (verified keyless with
 // a plain `curl`), so the only file this module asks for is its own data.
 //
-// Imported with the `type: 'json'` attribute (not a bare `import ... from`)
-// so this keeps working under `node --experimental-strip-types --test`
-// (tests/streaming-snapshot.test.ts) as well as vite's bundler -- a bare
-// JSON import throws ERR_IMPORT_ATTRIBUTE_MISSING under plain Node.
+// Fetched as a separate JSON asset via `new URL(..., import.meta.url)` in the
+// browser (works identically in Vite dev and Vite build without MIME mismatch),
+// and read from disk under plain Node (`node --experimental-strip-types --test`).
 //
 // And imported when the stock is asked for, not with the page's own script:
 // 270 kB gzipped stood between a phone and its first page (issue #436).
@@ -57,11 +56,17 @@ interface Snapshot {
   services: SnapshotService[];
 }
 
-async function loadSnapshot(): Promise<Snapshot> {
-  const load = () => import('./data/streaming-snapshot.json', { with: { type: 'json' } });
+export async function loadSnapshot(): Promise<Snapshot> {
+  const url = new URL('./data/streaming-snapshot.json', import.meta.url);
+  const nodeFs = (globalThis as { process?: { getBuiltinModule?: (id: string) => { readFileSync(p: URL, enc: string): string } | undefined } }).process?.getBuiltinModule?.('node:fs');
+  if (nodeFs) return JSON.parse(nodeFs.readFileSync(url, 'utf8')) as Snapshot;
+  const load = async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json() as Snapshot;
+  };
   // One lost connection must not leave the shelves empty.
-  const data = await load().catch(() => new Promise((resolve) => setTimeout(resolve, 1000)).then(load));
-  return data.default as Snapshot;
+  return await load().catch(() => new Promise<Snapshot>((resolve) => setTimeout(() => resolve(load()), 1000)));
 }
 
 export async function getStreamingSnapshotMeta(): Promise<{

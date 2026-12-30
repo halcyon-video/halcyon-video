@@ -111,7 +111,7 @@ const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: 'search', control: '/', action: 'Search the catalog',
-        hint: 'Type at the clerk’s terminal; Enter jumps to the match.',
+        hint: 'Tap a counter monitor to search. ← → turn pages.',
       },
       {
         id: 'walk', control: 'F', action: 'Walk the store (WASD)',

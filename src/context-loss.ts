@@ -30,9 +30,12 @@ export function contextSurvivedBoot(): void { sessionStorage.removeItem(BOOT_KEY
  *  episodes is not taken for the end. */
 function reloadAfterPlayback(host: ContextLossHost): void {
   let quiet = 0;
+  let done = false;
   const look = setInterval(() => {
+    if (done) return;
     quiet = host.isPlaying() ? 0 : quiet + 1;
     if (quiet < 3) return;
+    done = true;
     clearInterval(look);
     host.log('[System] Applying deferred context-loss reload...');
     rememberVisit(true);

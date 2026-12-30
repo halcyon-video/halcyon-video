@@ -69,6 +69,12 @@ export function resolveWalkRaycastHit(
     // Fixture-owned interaction is shared by mouse, touch, keyboard and VR.
     let target: THREE.Object3D | null = hit.object;
     while (target) {
+      // Either the monitor or its keyboard can call up the clerk's catalog.
+      // A headset has no text terminal and keeps its register interactions.
+      if (target.userData.catalogTerminal && scene.onOpenSearch && !scene.renderer.xr.isPresenting) {
+        scene.onOpenSearch();
+        return true;
+      }
       if (typeof target.userData.walkActivate === 'function') {
         target.userData.walkActivate();
         return true;

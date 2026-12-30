@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Movie } from '../src/jellyfin.ts';
 import {
-  completeStreamingCheckout,
+  canChangeService, changeService, completeStreamingCheckout,
   getAvailableStreamingServices,
   streamingAvailabilityText,
   isStreamingChoiceActive,
@@ -753,4 +753,55 @@ test('service taps require the printed row width in a cropped back panel', () =>
   assert.equal(handleStreamingBackTap(scene, {x, y} as any), true);
   assert.equal(scene.mode, 'checkout');
   clearStreamingCheckoutMovie(scene);
+});
+
+test('changing service reopens the marked row and leaves unrelated rentals alone', () => {
+  const movie = createMockMovie({ streamingServices: [
+    { id: 'netflix', name: 'Netflix', url: 'https://www.netflix.com/title/1' },
+    { id: 'prime', name: 'Prime', url: 'https://example.com/title/2' },
+  ] });
+  const scene = createMockScene({ slotsByPosition: new Map([['slot-1', { movie }]]) });
+  const local = createMockMovie({ id: 'local', streaming: false });
+  scene.carried.take(local);
+  startStreamingServiceChoice(scene, movie);
+  stepStreamingServiceChoice(scene, 1);
+  confirmStreamingServiceChoice(scene);
+  assert.equal(canChangeService(scene), true);
+  assert.equal(changeService(scene), true);
+  assert.deepEqual(scene.carried.ids(), [local.id]);
+  assert.equal(getStreamingCheckoutMovie(scene), null);
+  assert.equal(getStreamingChoiceState(scene)?.selectedIndex, 1);
+  assert.equal(scene.isFlipped, true);
+  assert.equal(scene.mode, 'inspect');
+  assert.equal(changeService(scene), false);
+  stepStreamingServiceChoice(scene, -1);
+  assert.equal(confirmStreamingServiceChoice(scene), true);
+  assert.equal(getStreamingCheckoutMovie(scene)?.streamingServiceId, 'netflix');
+  assert.deepEqual(scene.carried.ids(), [local.id, movie.id]);
+  scene.checkoutRunning = true;
+  assert.equal(changeService(scene), false);
+  scene.checkoutRunning = false;
+  scene.slotsByPosition.clear();
+  assert.equal(changeService(scene), false);
+  assert.equal(scene.mode, 'checkout');
+  scene.backAction();
+  assert.deepEqual(scene.carried.ids(), [local.id]);
+});
+
+test('a single service has no dead change action', () => {
+  const movie = createMockMovie();
+  const scene = createMockScene({ slotsByPosition: new Map([['slot-1', { movie }]]) });
+  startStreamingServiceChoice(scene, movie);
+  confirmStreamingServiceChoice(scene);
+  assert.equal(canChangeService(scene), false);
+  assert.equal(changeService(scene), false);
+  assert.equal(getStreamingCheckoutMovie(scene), movie);
+  clearStreamingCheckoutMovie(scene);
+});
+
+test('distinct catalog ids beat a matching title and year when combining watch options', () => {
+  const target = createMockMovie({ tmdbId: 8 });
+  const other = createMockMovie({ tmdbId: 9, streamingServiceId: 'max', streamingServiceName: 'MAX' });
+  assert.deepEqual(getAvailableStreamingServices(target, [other]).map(s => s.id), ['netflix']);
+  assert.deepEqual(getAvailableStreamingServices(target, [{ ...other, tmdbId: undefined }]).map(s => s.id), ['netflix', 'max']);
 });

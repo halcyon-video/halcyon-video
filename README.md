@@ -119,7 +119,14 @@ Shelf browsing moves case by case without duplicate dead ends. Pick up a
 title to see its real cover on a correctly proportioned rental shell, then
 flip it for synopsis, cast, runtime, ratings, and a technical table generated
 from the file's media streams. TV seasons use box sets, and the clerk's CRT
-searches by title, director, or genre.
+searches by title, actor, director, or genre. Add a year to narrow the list.
+Tap a counter monitor, ask the clerk to **Search the store**, or press `/`. Use up and down to
+choose a match and left and right to change pages, or tap a result on your
+phone. Streaming titles open their cases so you can read the back and
+choose a service before checkout. Flip a streaming case and tap the printed
+label, or press up or down, for the full story, credits and availability.
+Tap either side of the print or use up and down to change pages. Back
+returns to the whole case.
 
 ![Inspecting a VHS rental case](docs/screenshots/v019/03-vhs-case.jpg)
 
@@ -131,6 +138,11 @@ searches by title, director, or genre.
 
 Flip the artwork case and its store-copy sleeve together to read the back.
 Streaming checkout chooses one provider before the counter and carry-out.
+At the register, check the film, year and service. To switch providers,
+press down or tap **Change service**. After you carry out the bag,
+the checkout menu shows the film and service you chose. The highlighted
+link opens the film page, search results or watch options in a new tab.
+Choose **Back to store** to keep browsing.
 
 ![Store-copy sleeve with monochrome metadata](docs/screenshots/presentation/04-store-copy.jpg)
 
@@ -173,6 +185,8 @@ typeface across storefronts, rental cases, aisle signs, counters and bags.
 The STARLIGHT and MOONLIGHT storefronts above show two original store names.
 Brand packs can also supply era-specific fonts, palettes, surfaces and wraps;
 private assets stay in the git-ignored `public/user-assets/` directory.
+The [interface design system](docs/interface-design.md) shows how the
+entrance, shelves and counter menus use those choices.
 
 ## What can stock the shelves?
 

@@ -12,8 +12,9 @@ export function installBrowserBack(ui: StoreUi, getScene: () => StoreScene | nul
       if (!ready() || document.getElementById('boot-overlay')?.classList.contains('visible')) return null;
       const scene = getScene();
       const flatAisle = document.querySelector('.flat-back-btn') ? 1 : 0;
-      return flatAisle + storeDepth(scene, mobileStoreActive(), ui, !!scene && !!getStreamingChoiceState(scene),
-        !!document.querySelector('dialog[open], .clerk-dialog.visible, .flat-detail-overlay, .flat-search-overlay, #demo-playback-overlay.visible'));
+      return flatAisle + storeDepth(scene, mobileStoreActive(), ui, !!scene && !!(scene.sleeveReader || getStreamingChoiceState(scene)),
+        // A touch close-up is part of the search, already counted by the UI.
+        !!document.querySelector('dialog[open]:not(#store-search), .clerk-dialog.visible, .flat-detail-overlay, .flat-search-overlay, #demo-playback-overlay.visible'));
     },
     step: () => {
       if (mobileStoreActive() && getScene()?.mode === 'overview' && !ui.isAnyOverlayOpen

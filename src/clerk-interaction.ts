@@ -201,7 +201,7 @@ export class ClerkInteraction {
     if (this.open) {
       // A modal owns store shortcuts as well as its own arrows. Do not let
       // movement, checkout or search handlers see a conversation keypress.
-      if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) return;
+      if (e.key.toLowerCase() === 'c' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return;
       e.stopImmediatePropagation();
       if (['Tab', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
@@ -297,7 +297,7 @@ export class ClerkInteraction {
     this.dialog.appendChild(this.speech(
       brandString('clerk-greeting', 'Hey there! Welcome to Halcyon. What can I help you find?')));
     const opts = this.optionList();
-    this.addSearch(opts, '1', 'Looking for something specific');
+    this.addSearch(opts, '1', 'Search the store');
     this.addOption(opts, '2', 'What do you recommend?', () => this.renderRecommendation());
     this.addOption(opts, '3', 'Help me choose a genre', () => this.renderGenres());
     this.addOption(opts, '4', 'How does this work?', () => this.renderHelp());

@@ -5,6 +5,9 @@ import { reelModeEnabled, reelSetting } from './reel-profile';
 import { updateReelFlight, reelFlightKey, reelFlightMouse } from './store-reel-flight';
 import { BAKED_ROOM_CUBE_SIZE, loadMobileRoomLighting, mobileRoomLightingExpected, settleMobileRoomLighting, updateMobileRoomLighting } from './mobile-room-lighting';
 import { refreshStockedReflections, reflectionRefreshRunning } from './stocked-reflection-refresh';
+import type { SleeveReader } from './sleeve-reader';
+import { hasHeldPoster } from './hero-front-detail';
+import { libraryLabels } from './library-labels';
 import { streamingInspectPose } from './streaming-case-pose';
 import { capturePinPng } from './feedback-image';
 import { compileProgramsInStages, yieldForPrograms } from './program-warmup';
@@ -676,6 +679,7 @@ export class StoreScene {
   
   // Library and grid tracking
   public libraries: JellyfinLibrary[] = [];
+  public readonly libraryLabels: string[];
   // Jellyseerr discovery suggestions (trending/popular, NOT in the library) --
   // see jellyseerr.ts's fetchDiscoverMovies. Shelved inline with the regular
   // stock (see the constructor's merge) and used as the clerk's suggestion
@@ -718,6 +722,7 @@ export class StoreScene {
   // rotation target so cycling 3 -> 0 keeps turning instead of unwinding.
   public heroFace = 0;
   public heroFaceRot = 0;
+  public sleeveReader: SleeveReader | null = null;
   public heroEpisodes: Episode[] | null = null; // null = loading/not fetched
   public heroEpisodesMovieId: string | null = null;
   public heroEpisodeIdx = 0;
@@ -1127,6 +1132,7 @@ export class StoreScene {
     this.onConsoleLog = onConsoleLog;
     this.libraries = partitionAboveRRoom(libraries, activeStoreFormat().id === 'mom-and-pop'
       && localStorage.getItem('bb_above_r_room') === '1');
+    this.libraryLabels = libraryLabels(this.libraries);
     this.catalogLibraries = catalog?.libraries ?? libraries;
     this.catalogGames = catalog?.games ?? gameMovies;
     // The store renders on demand, so a live brand repaint has to ask for a
@@ -1480,9 +1486,9 @@ export class StoreScene {
   // feeds its query + results through here every keystroke). Pass null to
   // fall back to the idle screen. `cursorLine` pins the blinking cursor to a
   // specific line (0 = the query line while searching).
-  public setTerminalText(lines: string[] | null, cursorLine?: number) {
+  public setTerminalText(lines: string[] | null, cursorLine?: number, highlight?: number) {
     this.requestRender();
-    this.entrance?.setTerminalText(lines, cursorLine);
+    this.entrance?.setTerminalText(lines, cursorLine, highlight);
   }
 
   // ─── Diegetic search camera dock ───────────────────────────────────────────
@@ -3460,6 +3466,7 @@ export class StoreScene {
   }
 
   public getActiveAisleName(): string {
+    if (this.mode === 'checkout') return getStreamingCheckoutMovie(this)?.title || 'Checkout counter';
     if (this.mode === 'person-endcap' && this.personEndcap) {
       return this.personEndcap.person.toUpperCase();
     }
@@ -3478,8 +3485,7 @@ export class StoreScene {
       const genreName = fixture ? (fixture.genre || (fixture.placement.options?.genre as string) || 'display').toUpperCase() : 'DISPLAY';
       return `${genreName} DISPLAY`;
     }
-    const lib = this.libraries[this.selectedLibraryIdx];
-    return lib ? lib.name.toUpperCase() : "MEDIA AISLE";
+    return this.libraryLabels[this.selectedLibraryIdx] ?? "MEDIA AISLE";
   }
 
   public getSelectedMovie(): Movie | null {
@@ -3836,7 +3842,7 @@ export class StoreScene {
   // browse -> arrow-key walk. `query` matches a movie id exactly or a title
   // case-insensitively as a substring. Mirrors jumpFromEndcapToMovie()'s state
   // handoff. Returns false when no visible aisle/fixture slot matches.
-  public jumpToTitle(query: string, opts: { flip?: boolean } = {}): boolean { return cam.jumpToTitle(this, query, opts); }
+  public jumpToTitle(query: string | Movie, opts: { flip?: boolean } = {}): boolean { return cam.jumpToTitle(this, query, opts); }
 
   // Harness hooks for --state wrapup (src/harness.ts): park the browse
   // selection on the TOP shelf row (so the next moveUp() exercises the
@@ -4120,6 +4126,7 @@ export class StoreScene {
       return true;
     }
     if (this.mode === 'inspect') {
+      if (this.sleeveReader) { inspect.closeSleeve(this); return true; }
       cancelStreamingServiceChoice(this);
       // Entered by clicking a case in walk mode: Back puts the case down and
       // returns to the exact standing pose. The pose is one-shot — any other
@@ -5393,7 +5400,8 @@ export class StoreScene {
         // Once its art has shown, the box keeps it: the hero material owns that
         // texture, so a later LRU eviction of the CPU pixels (shelves keep
         // decoding behind an open inspect) must not hide the box as it turns.
-        const artReady = posterPixelCache.has(slot.movie.id) || textureArrayManager.hasArt(slot.movie.id);
+        const artReady = posterPixelCache.has(slot.movie.id) || textureArrayManager.hasArt(slot.movie.id)
+          || hasHeldPoster(slot.movie.id, hf.material);
         if (artReady) hf.userData.heroArtFor = slot.movie.id;
         hf.visible = artReady || hf.userData.heroArtFor === slot.movie.id || bScale <= 0.0001;
         hb.visible = bScale > 0.0001;
@@ -5691,6 +5699,9 @@ export class StoreScene {
       const meshes = [this.heroFrontMesh, this.heroBackMesh].filter((m): m is THREE.Mesh => !!m && m.visible);
       const hit = this._raycaster.intersectObjects(meshes, false)[0];
       if (hit && handleStreamingCaseHit(this, hit)) return;
+      if (hit?.object === this.heroBackMesh && hit.face?.materialIndex === 5 && hit.uv
+          && inspect.readSleeve(this, hit.uv.x < 0.5 ? -1 : 1)) return;
+      if (this.sleeveReader) return;
     }
 
     if (inspect.handleBackCoverTap(this, this._raycaster)) return;
@@ -5813,6 +5824,8 @@ export class StoreScene {
     
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    if (this.mode === 'inspect' && !this.searchPreCameraPos) this.updateCameraTarget();
+    if (this.mode === 'checkout' && !this.checkoutRunning && !this.searchPreCameraPos) checkout.aimAtRegister(this);
     if (this.searchPreCameraPos) {
       const pose = this.entrance?.getSearchCameraPose();
       if (pose) {

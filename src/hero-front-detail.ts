@@ -34,6 +34,7 @@
 // CLAUDE.md hitting the ceiling means extracting, not raising it.
 import * as THREE from 'three';
 import { Movie } from './jellyfin';
+import { compactAssets } from './mobile-assets';
 import {
   COVER_WIDTH,
   COVER_HEIGHT,
@@ -197,7 +198,28 @@ let slot: HeroSlot | null = null;
 onProbesReplaced((repoint) => repoint(slot?.mat));
 // In-flight decode target. Compared against on completion so a fast browse
 // through several titles lands only the one still selected.
-let pending: string | null = null;
+interface FrontRequest {
+  movieId: string;
+  mats: THREE.Material[];
+  probeIdx?: number;
+  isAnimated: boolean;
+  skipCrop: boolean;
+  finish?: CaseFinish;
+}
+let pending: FrontRequest | null = null;
+
+/** A close-up can finish before the shelf upload. Check the actual bound
+ * material so a late decode never uncovers a different title's placeholder. */
+export function hasHeldPoster(id: string, materials: THREE.Material | THREE.Material[]): boolean {
+  return slot?.movieId === id && Array.isArray(materials) && materials[FACE_FRONT] === slot.mat;
+}
+
+/** Phone rendering omits the desktop reflection probes. Compensate on the
+ * dedicated close-up print only, preserving scene light, shadows and gloss.
+ * Apply once when constructing a material, never on rebind or on shelf art. */
+export function exposeHeldPrint(material: THREE.MeshStandardMaterial): void {
+  if (compactAssets()) material.color.multiplyScalar(1.9);
+}
 
 function variantKey(probeIdx: number | undefined, isAnimated: boolean, skipCrop: boolean, finish?: CaseFinish) {
   return `${probeIdx ?? 'none'}_${isAnimated}_${skipCrop}_${finish ?? 'default'}`;
@@ -225,6 +247,7 @@ function buildMaterial(
   const cropped = (skipCrop || isAnimated) ? null : cropFrontTextureForMedium(s.tex);
   const mat = makePlasticMaterial({ map: cropped ?? s.tex, envMap: env, finish });
   if (isAnimated) applyWhiteBorderShader(mat, skipCrop ? 0 : WHITE_CLAMSHELL_POSTER_CROP_X);
+  exposeHeldPrint(mat);
   s.cropped = cropped;
   s.mat = mat;
   s.variantKey = variantKey(probeIdx, isAnimated, skipCrop, finish);
@@ -279,11 +302,19 @@ export async function requestHeroFrontDetail(
   skipCrop: boolean = false,
   finish?: CaseFinish,
 ): Promise<boolean> {
-  if (!heroDetailArtEnabled() || !movie.posterUrl) return false;
-  // Already decoded — getHeroFrontMaterial handled it synchronously.
-  if (slot && slot.movieId === movie.id) return false;
-  if (pending === movie.id) return false;
-  pending = movie.id;
+  // Returning to a cached case must retire any other in-flight decode too.
+  if (!heroDetailArtEnabled() || !movie.posterUrl || slot?.movieId === movie.id) {
+    pending = null;
+    return false;
+  }
+  // A flip, a sharper shelf cover or a service change can rebind the front
+  // while its pixels are in flight. Deliver to the newest binding only.
+  const target = { movieId: movie.id, mats, probeIdx, isAnimated, skipCrop, finish };
+  if (pending?.movieId === movie.id) {
+    Object.assign(pending, target);
+    return false;
+  }
+  pending = target;
 
   // The exact mode the shelf decode used for this title (PosterLoadingQueue),
   // and the letterbox decision it already made — see the worker's
@@ -297,7 +328,7 @@ export async function requestHeroFrontDetail(
       HERO_COVER_SCALE,
       edgeBusyCache.get(movie.id),
     );
-    if (pending !== movie.id) return false; // selection moved on mid-decode
+    if (pending !== target) return false; // selection moved on mid-decode
     pending = null;
 
     const W = heroW(), H = heroH();
@@ -321,11 +352,11 @@ export async function requestHeroFrontDetail(
     uploadTextureNow(tex);
 
     slot = { movieId: movie.id, pixels, tex, cropped: null, variantKey: '', mat: null as unknown as THREE.MeshPhysicalMaterial };
-    buildMaterial(slot, probeIdx, isAnimated, skipCrop, finish);
-    mats[FACE_FRONT] = slot.mat;
+    buildMaterial(slot, target.probeIdx, target.isAnimated, target.skipCrop, target.finish);
+    target.mats[FACE_FRONT] = slot.mat;
     return true;
   } catch (err) {
-    if (pending === movie.id) pending = null;
+    if (pending === target) pending = null;
     console.warn('Failed to decode hero-resolution poster:', err);
     return false;
   }

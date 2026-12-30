@@ -1,4 +1,3 @@
-@import './streaming-handoff.css';
 @import './startup-menu.css';
 /* Typefaces are BUNDLED, never fetched (owner mandate 2026-08-06).
  *
@@ -70,6 +69,12 @@
   --crt-dim: #a58414;
   --crt-black: #0a0700;
   --crt-ink: #000a1c;
+
+  /* The counter can render before the chosen store year is applied. */
+  --screen-background: var(--crt-black);
+  --screen-text: var(--crt-text);
+  --screen-bar: var(--crt-gold);
+  --screen-ink: var(--crt-ink);
 
   --bg-dark: #000714;
   --panel-bg: rgba(0, 10, 26, 0.88);
@@ -296,6 +301,59 @@ html, body {
 
 #browse-hint.visible {
   opacity: 1;
+}
+
+/* A name floating over the sleeve obscures the print. Leave its ink
+   unobstructed, and keep the key hint legible even against bright shelves. */
+#hud-overlay[data-mode="inspect"] #browse-locator { display: none; }
+#hud-overlay[data-mode="inspect"] #browse-hint {
+  color: white;
+  padding: 4px 12px;
+  background: rgb(0 10 28 / 86%);
+  text-shadow: 0 1px 2px #000;
+  letter-spacing: .06em;
+  white-space: normal;
+  width: max-content;
+}
+@media (hover: hover) {
+  #hud-overlay[data-mode="inspect"] #browse-hint {
+    bottom: max(5px, 1.2vh);
+    font-size: clamp(16px, 2.5vh, 25px);
+    letter-spacing: .06em;
+  }
+}
+
+/* The counter replaces the aisle locator with what the clerk will ring up.
+   Leave the middle of the shot free for the register and the bag. */
+#hud-overlay[data-mode="checkout"] #browse-locator {
+  width: max-content;
+  max-width: min(84vw, 660px);
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 18px;
+  background: rgb(0 10 28 / 90%);
+  border-bottom: 3px solid var(--bb-yellow);
+  text-align: center;
+}
+#hud-overlay[data-mode="checkout"] .browse-locator-arrow { display: none; }
+#hud-overlay[data-mode="checkout"] .browse-locator-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 500 clamp(21px, 2vw, 32px)/1.08 var(--font-title);
+  letter-spacing: .045em;
+}
+#counter-service { color: var(--bb-yellow); font: 700 clamp(15px, 1.3vw, 21px)/1.12 var(--font-body); }
+#hud-overlay:not([data-mode="checkout"]) #counter-service { display: none; }
+#hud-overlay[data-mode="checkout"] #browse-hint:not(:empty) {
+  padding: 4px 10px;
+  width: max-content;
+  background: rgb(0 10 28 / 86%);
+  color: white;
+  letter-spacing: .06em;
+  white-space: normal;
+}
+@media (max-height: 520px) {
+  #hud-overlay[data-mode="checkout"] #browse-locator { top: 10px; max-width: 55vw; }
 }
 
 /* Dev Console Log Overlay */
@@ -718,6 +776,7 @@ html, body {
    same bars, framed as a little tube floating over the dimmed store —
    the shared curved-glass pseudo-layers above apply here too. */
 .crt-panel {
+  --panel-gutter: 28px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -735,8 +794,7 @@ html, body {
 
 /* Side gutters for panel content; the gold bars themselves run full-bleed. */
 .crt-panel > :not(.crt-panel-title):not(.crt-panel-footer) {
-  margin-left: 28px;
-  margin-right: 28px;
+  margin-inline: var(--panel-gutter);
 }
 
 .crt-panel-title {
@@ -746,7 +804,7 @@ html, body {
   background: var(--crt-gold);
   color: var(--crt-ink);
   text-shadow: none;
-  padding: 12px 28px 14px;
+  padding: 12px var(--panel-gutter) 14px;
   text-align: left;
 }
 
@@ -763,7 +821,7 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 10px 28px;
+  padding: 10px var(--panel-gutter);
   margin-top: auto;
   margin-bottom: -20px; /* cancel the panel's bottom padding: bar sits flush */
 }
@@ -2382,13 +2440,15 @@ html, body {
   width: 1.2ch;
 }
 
-.episode-item.selected {
+.episode-item.selected,
+dialog.crt-panel .episode-item:focus {
   background: var(--crt-gold);
   color: var(--crt-ink);
   text-shadow: none;
 }
 
-.episode-item.selected::before {
+.episode-item.selected::before,
+dialog.crt-panel .episode-item:focus::before {
   content: '>';
 }
 
@@ -2418,6 +2478,76 @@ html, body {
 
 .episode-item.selected .episode-duration {
   color: rgba(0, 10, 28, 0.72);
+}
+
+/* Native dialogs use the same counter panel, bars and selection rows as
+   the version picker. The counter's year supplies its screen colours. */
+dialog.crt-panel {
+  --crt-black: var(--screen-background);
+  --crt-gold: var(--screen-bar);
+  --crt-text: var(--screen-text);
+  --crt-ink: var(--screen-ink);
+  --panel-gutter: clamp(14px, 4vw, 28px);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(600px, 94vw);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--crt-text) 25%, transparent);
+  cursor: default !important;
+}
+dialog.crt-panel:not([open]) { display: none; }
+/* One set of controls at a time. The shop stays visible through the backdrop. */
+body:has(dialog.crt-panel[open]) :is(#hud-overlay, #walk-crosshair, .clerk-prompt) { display: none; }
+dialog.crt-panel::backdrop { background: rgba(0, 0, 0, 0.62); }
+dialog.crt-panel > * { flex-shrink: 0; overflow-wrap: anywhere; }
+dialog.crt-panel .crt-panel-title { gap: 4px; }
+dialog.crt-panel .episode-card-label {
+  font-size: clamp(16px, 3.4vw, 22px);
+  letter-spacing: .13em;
+  color: inherit;
+}
+dialog.crt-panel .episode-card-title {
+  white-space: normal;
+  text-wrap: balance;
+  font-size: clamp(23px, 5vw, 32px);
+  line-height: 1.12;
+  letter-spacing: .025em;
+}
+dialog.crt-panel .crt-panel-detail {
+  font-size: clamp(18px, 3.8vw, 24px);
+  text-transform: uppercase;
+}
+dialog.crt-panel .episode-list { flex: none; max-height: none; }
+dialog.crt-panel .episode-item {
+  min-height: 48px;
+  padding: 8px 10px;
+  gap: 8px;
+  font-size: clamp(18px, 3.8vw, 24px);
+  line-height: 1.2;
+  text-decoration: none;
+  text-transform: uppercase;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer !important;
+  touch-action: manipulation;
+}
+dialog.crt-panel .crt-panel-footer {
+  font-size: clamp(15px, 3.2vw, 21px);
+  white-space: normal;
+}
+@media (max-height: 420px) {
+  dialog.crt-panel { gap: 8px; }
+  dialog.crt-panel .crt-panel-title { padding-block: 6px; }
+  dialog.crt-panel .episode-card-title { font-size: 22px; }
+  dialog.crt-panel .episode-card-label,
+  dialog.crt-panel .crt-panel-footer { font-size: 16px; }
+  dialog.crt-panel .episode-item { min-height: 44px; font-size: 19px; }
 }
 
 /* ─── Version Picker Overlay (4K / 1080p) ────────────────────────────────── */
@@ -3160,109 +3290,49 @@ html, body {
 
 
 
-/* First-Person Walk Mode HUD styling */
+/* The desk and the shelves should stay clickable right through the legend.
+   Use the hint's visibility gate so a menu or a conversation can own the view. */
 .walk-hud-overlay {
   position: absolute;
-  top: 100px;
-  right: 25px;
-  z-index: 1000;
-  width: 250px;
-  background: rgba(10, 20, 50, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  padding: 16px;
-  color: #ffffff;
-  font-family: 'Inter', system-ui, sans-serif;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-10px);
-  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0s linear 0.35s;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 96%;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px clamp(12px, 2vw, 32px);
   pointer-events: none;
-}
-
-.walk-hud-overlay.visible {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
-  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0s linear 0s;
-  pointer-events: auto;
-}
-
-.walk-hud-title {
-  font-size: 0.85rem;
-  font-weight: 800;
+  visibility: hidden;
+  opacity: 0;
+  color: #fff;
+  text-shadow: 0 2px 2px #000, 0 0 6px #000, 0 0 2px #000;
+  font: 500 clamp(18px, 1.6vw, 27px)/1 var(--font-title);
   text-transform: uppercase;
-  color: #ffa903;
-  margin-bottom: 12px;
-  letter-spacing: 1.5px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-  padding-bottom: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  letter-spacing: .06em;
 }
-
-.walk-hud-title::before {
-  content: '';
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  background-color: #00ff66;
-  border-radius: 50%;
-  box-shadow: 0 0 8px #00ff66;
-  animation: walkHudPulse 1.5s infinite alternate;
-}
-
-/* .walk-hud-overlay hides via opacity: 0 (visibility: hidden alone doesn't
-   stop a running CSS animation), so kill it while not visible. */
-.walk-hud-overlay:not(.visible) .walk-hud-title::before {
-  animation: none;
-}
-
-.walk-hud-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.walk-hud-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.walk-hud-key {
-  background: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+#browse-hint.visible + .walk-hud-overlay.visible { visibility: visible; opacity: 1; }
+.walk-hud-overlay span { display: inline-flex; align-items: center; gap: 7px; }
+.walk-hud-overlay kbd {
+  min-width: 1.6em;
+  padding: .22em .4em;
   border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: bold;
-  min-width: 16px;
+  border: 1px solid var(--bb-navy);
+  box-shadow: inset 0 1px #fff, 0 2px 0 var(--bb-blue), 0 3px 4px #0009;
+  background: linear-gradient(#fff3a0, var(--bb-yellow) 52%, #e5a100 53%, var(--bb-yellow));
+  color: var(--bb-navy);
+  text-shadow: 0 1px #fff7;
+  font: 800 .78em/1.05 var(--font-body);
   text-align: center;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
-  color: #ffffff;
+  letter-spacing: .025em;
 }
+/* On foot there is no selected shelf. Keep touch feedback in its own corner. */
+#hud-overlay:has(#walk-hud.visible) #browse-locator,
+#hud-overlay:not(:has(#store-touch-controls)):has(#walk-hud.visible) #browse-hint,
+body:has(.clerk-dialog.visible) #walk-hud { display: none; }
 
-.walk-hud-desc {
-  font-size: 11px;
-  color: #cccccc;
-  margin-left: auto;
-}
-
-@keyframes walkHudPulse {
-  from { opacity: 0.4; }
-  to { opacity: 1; }
-}
-
-/* Standalone VR entry (#walk-vr-enter in index.html): outside the walk HUD
-   because headset browsers have no F key to reach walk mode — the button is
-   the only VR entry and must be reachable from any flat view. Sits above
-   walk-hud's top edge (top: 100px); the hidden <button> collapses the box,
-   so a non-XR browser renders nothing here. */
+/* Headsets can enter VR from any view, regardless of walking mode. */
 .vr-entry-overlay {
   position: absolute;
   top: 60px;

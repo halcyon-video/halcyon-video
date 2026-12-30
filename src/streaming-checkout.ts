@@ -34,7 +34,7 @@ export function getLoadedStreamingMovies(): Movie[] {
 
 const activeChoices = new WeakMap<StoreScene, StreamingServiceChoiceState>();
 const movieChoices = new Map<string, StreamingServiceChoiceState>();
-const checkoutMovies = new WeakMap<StoreScene, Movie>();
+const atCounter = new WeakMap<StoreScene, StreamingServiceChoiceState>();
 
 /** Row layout bounds for click/tap hit testing on the back texture */
 interface RowRegion {
@@ -80,7 +80,8 @@ export function getAvailableStreamingServices(movie: Movie, additionalStock?: Mo
   const allStreaming = additionalStock ?? getLoadedStreamingMovies();
   for (const m of allStreaming) {
     const matches = (typeof movie.tmdbId === 'number' && m.tmdbId === movie.tmdbId)
-      || (m.title.toLowerCase() === movie.title.toLowerCase() && m.year === movie.year);
+      || ((m.tmdbId == null || movie.tmdbId == null)
+        && m.title.toLowerCase() === movie.title.toLowerCase() && m.year === movie.year);
     if (matches) {
       if (Array.isArray(m.streamingServices)) {
         for (const s of m.streamingServices) {
@@ -134,9 +135,18 @@ export function startStreamingServiceChoice(scene: StoreScene, movie: Movie): bo
     services,
     selectedIndex: 0,
   };
+  return showServiceList(scene, state);
+}
+
+function showServiceList(scene: StoreScene, state: StreamingServiceChoiceState): boolean {
+  const { movie } = state;
   activeChoices.set(scene, state);
   movieChoices.set(movie.id, state);
 
+  if (scene.sleeveReader) {
+    scene.sleeveReader = null;
+    scene.updateCameraTarget();
+  }
   // Turn to back of Halcyon case to reveal service list
   scene.isFlipped = true;
   scene.heroFace = 2;
@@ -196,14 +206,14 @@ export function carryChosenService(scene: StoreScene, slotKey: string | null, fr
   serviceRowRegions.delete(movie.id);
 
   rememberPlaybackPosition(scene);
-  checkoutMovies.set(scene, movie);
+  atCounter.set(scene, state);
   return true;
 }
 
 /** Take the title and fly to the front counter with it. */
 export function confirmStreamingServiceChoice(scene: StoreScene): boolean {
   if (!carryChosenService(scene, scene.getActiveSlotKey())) return false;
-  const movie = checkoutMovies.get(scene)!;
+  const movie = atCounter.get(scene)!.movie;
   if (quickPlayback() && !scene.reelMode) return completeStreamingCheckout(scene);
 
   try { retailAudio.playBoxPickup(); } catch {}
@@ -230,11 +240,31 @@ export function cancelStreamingServiceChoice(scene: StoreScene): boolean {
 }
 
 export function getStreamingCheckoutMovie(scene: StoreScene): Movie | null {
-  return checkoutMovies.get(scene) ?? null;
+  return atCounter.get(scene)?.movie ?? null;
+}
+
+// The register keeps the service list and the marked row from the sleeve.
+// Only reopen that same slot. A headset pickup can have a different focus.
+export function canChangeService(scene: StoreScene): boolean {
+  if (scene.mode !== 'checkout' || scene.checkoutRunning || scene.renderer?.xr?.isPresenting) return false;
+  const selection = atCounter.get(scene);
+  if (!selection || selection.services.length < 2) return false;
+  const slot = scene.slotsByPosition.get(scene.getActiveSlotKey());
+  return !!slot && !slot.hidden && slot.movie === selection.movie;
+}
+
+export function changeService(scene: StoreScene): boolean {
+  const selection = atCounter.get(scene);
+  if (!selection || !canChangeService(scene)) return false;
+  clearStreamingCheckoutMovie(scene); // return only this sleeve, keep physical rentals
+  scene.clerk?.releaseFromRegister();
+  scene.mode = 'inspect';
+  scene.updateCameraTarget();
+  return showServiceList(scene, selection);
 }
 
 export function clearStreamingCheckoutMovie(scene: StoreScene): void {
-  const movie = checkoutMovies.get(scene);
+  const movie = getStreamingCheckoutMovie(scene);
   if (movie && scene.carried) {
     if (typeof scene.carried.drop === 'function') {
       scene.carried.drop(movie.id);
@@ -242,12 +272,12 @@ export function clearStreamingCheckoutMovie(scene: StoreScene): void {
       scene.carried.clearAll(true);
     }
   }
-  checkoutMovies.delete(scene);
+  atCounter.delete(scene);
 }
 
 /** Called only when the counter's shared walk-out animation reaches the door. */
 export function completeStreamingCheckout(scene: StoreScene): boolean {
-  const movie = checkoutMovies.get(scene);
+  const movie = getStreamingCheckoutMovie(scene);
   if (!movie?.streamingUrl) return false;
   const url = movie.streamingUrl;
   clearStreamingCheckoutMovie(scene);
@@ -262,7 +292,7 @@ export function completeStreamingCheckout(scene: StoreScene): boolean {
   // The filmed exit keeps the recorder running; visitors get a user-activated
   // external link so delayed checkout never replaces their store or hits a popup blocker.
   if (scene.reelMode) return true;
-  showStreamingHandoff(movie.title, movie.streamingServiceName || 'Your streaming service', url);
+  showStreamingHandoff(movie.title, movie.streamingServiceName || 'streaming', url, movie.year);
   return true;
 }
 
