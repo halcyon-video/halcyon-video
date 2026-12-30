@@ -5,6 +5,16 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.34.1] — 2026-12-30
+
+### CHANGELOG
+- V0.34.0
+
+### General
+- Prepare 0.34.1 release
+- Face holiday trees toward the endcap and wrap the plinth in a matching gift ribbon
+- Give the clerk outlined speech bubbles on screen and in VR
+
 ## [v0.34.0] — 2026-12-29
 
 ### CHANGELOG
