@@ -61,6 +61,7 @@ import { tickShelfVisibility } from './shelf-visibility';
 import { markUserActivity } from './user-activity';
 import { fileDecodedCovers } from './poster-textures';
 import { PhoneFrames } from './phone-frames';
+import { clearHeadsetCheckout, ringUpInHeadset } from './store-checkout';
 import { VRLoading } from './vr-loading';
 import { compileProgramsInStages } from './program-warmup';
 import { heldCaseProbes } from './store-program-warmup';
@@ -155,7 +156,8 @@ function getOrCreateState(scene: StoreScene): VRState {
   rig.add(...controllers);
   const state: VRState = {
     rig, stand: null, heading: 0, walking: false, covers: new PhoneFrames(scene), order: new ProgramOrder(scene.renderer), loading: null, reflections: [],
-    hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); }), probes: null,
+    hands: new VRHands(scene, controllers, () => { scene.toggleWalkAround(); requestExitVR(scene); },
+      () => confirmCheckoutInVR(scene, state)), probes: null,
     raycaster: new THREE.Raycaster(), session: null, pending: false, snapReady: true, chooseReady: true, lastTime: 0, onExited: null,
   };
   vrStates.set(scene, state);
@@ -341,26 +343,21 @@ function nearCheckoutCounter(scene: StoreScene): boolean {
   return dx * dx + dz * dz <= VR_CHECKOUT_RANGE_FT * VR_CHECKOUT_RANGE_FT;
 }
 
-// The counter half of issue #97: confirming checkout in VR must not fly the
-// camera through the flat flourish (confirmCheckout's wrap/slide/walk-out
-// ritual is timed off the flat animate() loop, which doesn't run during a
-// WebXR session — see store-checkout.ts's confirmCheckoutVR header). Instead
-// this ends the session through the exact same path grip/Back already uses
-// (requestExitVR, the single cleanupAfterSession teardown), and only once
-// that teardown has actually finished — camera restored, flat rendering
-// resumed — does the stashed hand-off fire confirmCheckoutVR(), which is what
-// starts playback. A deny (nothing carried, over the rental cap) is checked
-// FIRST with no side effects (canConfirmCheckout), so a bad-timed trigger
-// pull never tears down the headset view for nothing — confirmCheckoutVR()
-// still runs to voice the same deny buzz/toast confirmCheckout() would, but
-// entirely in-session.
+// Only a finished sale arms the one-shot playback handoff. Removing the
+// headset while a case is still in flight simply puts it back in hand.
 function confirmCheckoutInVR(scene: StoreScene, state: VRState): void {
-  if (!scene.canConfirmCheckout()) {
-    scene.confirmCheckoutVR();
-    return;
-  }
-  state.onExited = () => scene.confirmCheckoutVR();
-  requestExitVR(scene);
+  if (!state.session || state.onExited || !nearCheckoutCounter(scene)) return;
+  ringUpInHeadset(scene, () => {
+    const session = state.session;
+    if (!session || state.onExited) return;
+    state.onExited = () => scene.confirmCheckoutVR();
+    void session.end().catch(() => {
+      if (state.session !== session) return;
+      state.onExited = null;
+      clearHeadsetCheckout(scene);
+      state.hands.say('Checkout interrupted. Your case is still in hand.');
+    });
+  });
 }
 
 function onSelectStart(scene: StoreScene, state: VRState, controller: THREE.Object3D): void {
@@ -535,6 +532,7 @@ function cleanupAfterSession(scene: StoreScene, state: VRState): void {
   scene.renderer.xr.enabled = false;
   state.covers.rest();
   stopLoading(state);
+  clearHeadsetCheckout(scene);
   state.hands.end();
   scene.renderer.setOpaqueSort(null!); // three's own order again; its types leave the null out
   for (const pane of state.reflections.splice(0)) pane.visible = true;
@@ -582,6 +580,8 @@ export function disposeVR(scene: StoreScene): void {
       state.covers.rest();
       stopLoading(state);
     }
+    state.onExited = null;
+    clearHeadsetCheckout(scene);
     state.hands.dispose();
     state.probes?.dispose();
     vrStates.delete(scene);

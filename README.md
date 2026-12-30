@@ -405,6 +405,13 @@ Stand close to the clerk and point at her to talk. The stick picks an answer
 and the trigger, A or X gives it. Choose **Show me that one** to follow her
 to the shelf. She waits if you fall behind. B or Y cancels the walk.
 
+At the register, watch the cases land on the counter and go into the bag.
+**Quick playback** skips this step. To watch a Plex film on another device,
+move the right stick down to **Save to Plex playlist** and confirm with A
+or the trigger. The film goes back on the shelf without starting playback.
+Open **Playlists → Halcyon Watchlist** on the same Plex server and profile.
+This is a personal video playlist, separate from Plex’s Universal Watchlist.
+
 **Remote Play** streams the live canvas and audio over WebRTC while control
 returns through the same connection. A shared mirror follows the living-room
 store; private instances give remote visitors their own browser-rendered store.

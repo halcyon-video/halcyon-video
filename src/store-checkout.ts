@@ -447,19 +447,46 @@ export function canConfirmCheckout(scene: StoreScene): boolean {
   return true;
 }
 
-// VR counter confirm (issue #97): carrying a case to the counter and
-// confirming there must never fly the camera through the flat wrap/slide/
-// walk-out choreography confirmCheckout()'s flourish drives — that ritual is
-// timed off the ACTIVE-tier flat animate() loop, which never runs while a
-// WebXR session owns the frame loop (see store-vr.ts's onXRFrame), and a
-// scripted camera flight is exactly the "no fly-to-checkout shortcut" the
-// issue rules out anyway. This mirrors confirmCheckout's guard clauses but
-// then completes the sale immediately: no bag, no exit walk, just the same
-// finishCheckout() every other checkout path ends at (which is what starts
-// playback). store-vr.ts calls this only after ending the session, so the
-// hand-off from "still in the headset" to "watching the movie" has no flat
-// warp in between it either.
+/** Play just the counter and bag beats in world space. The headset owns
+ * the camera and the clock. Playback still belongs to the session-end path. */
+export function ringUpInHeadset(scene: StoreScene, done: () => void): void {
+  const { carried, entrance } = scene;
+  if (scene.checkoutRunning || carried?.checkoutActive) return;
+  if (!canConfirmCheckout(scene)) { confirmCheckoutVR(scene); return; }
+  if (!carried || !entrance?.bagMouthWorld || quickPlayback()) { done(); return; }
+  const streaming = getStreamingCheckoutMovie(scene);
+  // Showing the bag raises its mouth clear of the terminal. Read the
+  // landing point only after the fixture has moved it into view.
+  entrance.showBag();
+  const started = carried.beginCheckout(performance.now(), scene.checkoutCounterSpots(), entrance.bagMouthWorld, {
+    onCounter: () => retailAudio.playBoxPickup(),
+    onBagged: (_movie, mesh) => {
+      // The in-hand case already wears its artwork. Share its cached materials.
+      const copy = new THREE.Mesh(mesh.geometry, mesh.material);
+      copy.rotation.order = mesh.rotation.order;
+      entrance.dropIntoBag(copy);
+    },
+    onComplete: done,
+  }, streaming ?? undefined);
+  if (!started) { entrance.hideBag(); return; }
+  scene.checkoutRunning = true;
+  scene.clerk?.waitAtRegisterWhile(() => scene.checkoutRunning);
+}
+
+/** B, a lost session, or the handoff to the screen. Restore first so a
+ * streaming handoff can remove only its sleeve and keep physical rentals. */
+export function clearHeadsetCheckout(scene: StoreScene): void {
+  if (!scene.carried?.checkoutActive) return;
+  scene.carried.restoreCheckout();
+  scene.checkoutRunning = false;
+  scene.entrance?.hideBag();
+  scene.clerk?.releaseFromRegister();
+}
+
+// Revalidate after leaving the headset. During the visit only refusals
+// take this path, so they keep the visitor in the store.
 export function confirmCheckoutVR(scene: StoreScene): boolean {
+  if (getStreamingCheckoutMovie(scene)) return completeStreamingCheckout(scene);
   const carried = scene.carried;
   if (!carried || carried.count === 0) {
     retailAudio.playDenyBuzz();
