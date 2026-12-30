@@ -130,6 +130,7 @@ import { installStoreVoice } from './store-voice';
 import { isReturnVisit, resumeVisit } from './return-visit';
 import { catalogSearch, moveSearchSelection, SEARCH_PAGE, searchScreen, searchShowsCase } from './store-search';
 import { openTouchSearch } from './store-search-touch';
+import { installDesktopControls } from './desktop-controls';
 import { syncTouchAction, installStoreTouchControls, isTouchInputActive, touchHUDText, touchMovieHUDText } from './store-touch';
 import { canChangeService, getStreamingCheckoutMovie, isStreamingChoiceActive, cancelStreamingServiceChoice, setStreamingStockResolver } from './streaming-checkout';
 setStreamingStockResolver(getStreamingMovies);
@@ -912,6 +913,7 @@ function updateHUDForMode(mode: string) {
 // tick must cost ~nothing when nothing changed — no element lookups, and no
 // classList/textContent writes that dirty style/layout with the same values.
 // The elements are static in index.html and never rebuilt, so caching is safe.
+let syncDesktopControls: (() => void) | undefined;
 let browseHudVisible: boolean | null = null;
 let browseHudName: string | null = null;
 
@@ -943,6 +945,7 @@ function updateBrowseHUDVisibility() {
   syncTouchAction(storeScene, terminal);
   touchControls?.classList.toggle('visible', terminal ? !terminalBlocked : !suppressed);
 
+  syncDesktopControls?.();
   if (suppressed) {
     if (browseHudVisible !== false) {
       browseHudVisible = false;
@@ -2529,6 +2532,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
     // Wire up selection change callback
     scene.onSelectionChange = (movie) => {
       updateMovieHUD(movie);
+      syncDesktopControls?.();
     };
 
     // Episode list for the series-boxset side panel — fetched lazily, only
@@ -2644,6 +2648,7 @@ async function buildStoreScene(preservePosterCache: boolean) {
     scene.onModeChange = (mode) => {
       const hud = document.getElementById('hud-overlay');
       if (hud) hud.dataset.mode = mode;
+      syncDesktopControls?.();
       if (mode === 'inspect') dismissWelcome();
       logToConsole(`[System] Mode changed to: ${mode}`, 'system');
       // Set the generic per-mode hint first; for browse/inspect,
@@ -4263,6 +4268,12 @@ async function main() {
   // Touch layer for the 3D store (issue #126) — a no-op DOM-wise on anything
   // but a touch-primary device. See src/store-touch.ts for why this calls
   // `inputCallbacks` directly rather than synthesizing key events.
+  if (!isTouchInputActive() && !isRemoteInstance()) {
+    syncDesktopControls = installDesktopControls(inputCallbacks, () =>
+      !storeScene || ui.isAnyOverlayOpen || ui.isPlaybackActive || ui.isScreensaverActive
+        || isExternalGameActive() || isRemotelyDriven() || storeScene.checkoutRunning
+        || storeScene.isSubNavOpen() || isAttractActive() || flatInputTarget() ? null : storeScene);
+  }
   installStoreTouchControls(inputCallbacks, () => inputManager.poke(), () => storeScene);
   if (!isTauri && !isRemoteInstance()) installBrowserBack(ui, () => storeScene, () => inputCallbacks.onToggleWalkAround?.());
   installStoreVoice(() => storeScene);

@@ -457,7 +457,12 @@ export function updateCameraTarget(scene: StoreScene) {
     const distH = (totalHeight * margin) / (2 * Math.tan(vFov / 2));
     const distW = (totalWidth * margin) / (2 * Math.tan(vFov / 2) * aspect);
     
-    const INSPECT_DISTANCE = Math.max(distH, distW);
+    // A streaming pair turns as one. Fit the nearest possible face, not
+    // the pivot between the boxes, so turning the thicker sleeve forward
+    // cannot crop its top edge or put the label behind the desktop keys.
+    const faceOffset = streamingPair && !mobileStoreActive() && !scene.renderer.xr.isPresenting
+      ? pairHalfDepth(activeSlot.depth, rentalBoxDepth()) + rentalBoxDepth() / 2 : 0;
+    const INSPECT_DISTANCE = Math.max(distH, distW) + faceOffset;
  
     // Unified inspection target computation based on the actual target position of the front cover Mesh (hf)
     // getActiveSlotKey() (NOT a hand-built lib_unit_... key): fixture slots are

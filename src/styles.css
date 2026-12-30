@@ -3314,7 +3314,7 @@ dialog.crt-panel .crt-panel-footer {
 }
 #browse-hint.visible + .walk-hud-overlay.visible { visibility: visible; opacity: 1; }
 .walk-hud-overlay span { display: inline-flex; align-items: center; gap: 7px; }
-.walk-hud-overlay kbd {
+.walk-hud-overlay kbd, #desktop-actions kbd {
   min-width: 1.6em;
   padding: .22em .4em;
   border-radius: 4px;
@@ -3327,6 +3327,87 @@ dialog.crt-panel .crt-panel-footer {
   text-align: center;
   letter-spacing: .025em;
 }
+
+/* These keys replace the remote hint only in the desktop 3D room. Keep the
+   same gold key faces as walking mode and leave the case artwork uncovered. */
+#desktop-actions, #desktop-title:empty { display: none; }
+#hud-overlay[data-desktop] #browse-hint,
+#hud-overlay:is([data-desktop="sections"], [data-desktop="displays"], [data-desktop="tv"], [data-desktop="staticTv"]) #browse-locator,
+body:has(.clerk-dialog.visible) #hud-overlay[data-desktop] #browse-hint.visible ~ #desktop-actions { display: none; }
+#hud-overlay[data-desktop] #browse-hint.visible ~ #desktop-actions {
+  position: absolute;
+  bottom: clamp(6px, 1.8vh, 24px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 98%;
+  display: flex;
+  pointer-events: auto;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 clamp(6px, 1.25vw, 26px);
+  padding: 2px clamp(6px, 1vw, 18px) 4px;
+  background: rgb(0 10 28 / 90%);
+  box-shadow: 0 2px 8px #0006;
+  color: white;
+  font: 500 clamp(17px, min(1.55vw, 2.75vh), 26px)/1 var(--font-title);
+  letter-spacing: .055em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#desktop-actions span, #desktop-actions button {
+  display: inline-flex;
+  align-items: center;
+}
+#desktop-actions button {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  gap: .36em;
+  min-height: 1.9em;
+  padding: .16em .2em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#desktop-actions span button { padding-inline: .09em; }
+#desktop-actions button:hover, #desktop-actions span:has(button:hover) { color: var(--bb-yellow); }
+#desktop-actions button:focus-visible { outline: 2px solid white; outline-offset: -1px; }
+#desktop-actions button:is(:focus-visible, :hover) kbd { background: white; }
+#desktop-actions button:active kbd { transform: translateY(2px); box-shadow: none; }
+
+#hud-overlay[data-desktop] #browse-locator:has(#desktop-title:not(:empty)) {
+  top: clamp(10px, 2.3vh, 30px);
+  max-width: 90vw;
+  width: max-content;
+  padding: .38em .72em;
+  gap: .65em;
+  font: 500 clamp(21px, 1.9vw, 32px)/1.05 var(--font-title);
+  background: rgb(0 10 28 / 90%);
+  box-shadow: 0 2px 8px #0006;
+}
+#browse-locator:has(#desktop-title:not(:empty)) .browse-locator-name {
+  font: inherit;
+  font-size: .78em;
+  letter-spacing: .09em;
+  color: var(--bb-yellow);
+  max-width: 28vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#desktop-title {
+  border-left: 1px solid #ffffff69;
+  padding-left: .65em;
+  color: #fff;
+  letter-spacing: .045em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* On foot there is no selected shelf. Keep touch feedback in its own corner. */
 #hud-overlay:has(#walk-hud.visible) #browse-locator,
 #hud-overlay:not(:has(#store-touch-controls)):has(#walk-hud.visible) #browse-hint,

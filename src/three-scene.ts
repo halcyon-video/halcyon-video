@@ -25,7 +25,7 @@ import { fitSteppedCornerDepth } from './stepped-corner-clearance';
 import { placementBudget, prioritizeInitialPlacements } from './progressive-placement';
 import { tickShelfVisibility, disposeShelfVisibility } from './shelf-visibility';
 import { mobileWalkInput } from './mobile-walk';
-import { mobileStoreActive, mobileStoreTap } from './mobile-store';
+import { mobileStoreActive, mobileStoreTap, isMobileOverlayBlocking, desktopShelfClick } from './mobile-store';
 import * as THREE from 'three';
 import { notifyWalkBlocked } from './walk-bump';
 import { paintStoreLoading } from './store-loading';
@@ -3476,7 +3476,10 @@ export class StoreScene {
       return this.debugNavOverlay().subnav.selected
         || this.overviewCursors?.focusedLabel || 'STORE OVERVIEW';
     }
-    if (this.selectedLibraryIdx === this.libraries.length) {
+    // The wall files its cases under library zero, regardless of which
+    // section the desktop visitor came from.
+    if (this.selectedLibraryIdx === this.libraries.length ||
+        (this.mode === 'browse' && !mobileStoreActive() && this.selectedUnitIdx === BACK_WALL_UNIT_IDX)) {
       return "NEW RELEASES";
     }
     if (this.selectedLibraryIdx > this.libraries.length) {
@@ -5649,8 +5652,8 @@ export class StoreScene {
     const dy = e.clientY - this.pointerStartY;
     const dist = Math.sqrt(dx * dx + dy * dy);
 
-    // Only handle quick taps/clicks without large movements (dragging/swiping)
-    if ((mobileStoreActive() || elapsed < 300) && dist < 10) {
+    // A steady primary mouse press may be deliberate. Keep the touch/pen drag guard.
+    if (e.button === 0 && (e.pointerType === 'mouse' || mobileStoreActive() || elapsed < 300) && dist < 10) {
       this.handlePointerClick(e);
     }
   };
@@ -5683,10 +5686,11 @@ export class StoreScene {
 
   private handlePointerClick(e: PointerEvent) {
     if (mobileStoreTap(this, e)) return;
-    // T21: at the entrance overview a tap/click acts like Enter on the focused
-    // cursor (input is arrows/enter-first; the pointer is just a convenience).
+    const mouse = e.pointerType === 'mouse' && !mobileStoreActive() && !this.renderer.xr.isPresenting;
+    if (mouse && (isMobileOverlayBlocking() || this.isSubNavOpen())) return;
     if (this.mode === 'overview') {
-      this.selectAction();
+      if (mouse && !this.tvPeek && this.subNav?.root) desktopShelfClick(this, e);
+      else this.selectAction();
       return;
     }
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -5695,16 +5699,21 @@ export class StoreScene {
 
     this._raycaster.setFromCamera(this._mouse.set(x, y), this.camera);
 
-    if (this.mode === 'inspect' && this.isFlipped) {
+    if (this.mode === 'inspect' && (this.isFlipped || mouse)) {
       const meshes = [this.heroFrontMesh, this.heroBackMesh].filter((m): m is THREE.Mesh => !!m && m.visible);
       const hit = this._raycaster.intersectObjects(meshes, false)[0];
+      if (mouse && !this.isFlipped) {
+        if (hit) this.toggleFlip();
+        return;
+      }
       if (hit && handleStreamingCaseHit(this, hit)) return;
       if (hit?.object === this.heroBackMesh && hit.face?.materialIndex === 5 && hit.uv
           && inspect.readSleeve(this, hit.uv.x < 0.5 ? -1 : 1)) return;
-      if (this.sleeveReader) return;
+      if (this.sleeveReader || inspect.handleBackCoverTap(this, this._raycaster)) return;
+      // Neither a blank sleeve margin nor a click beside the case reaches
+      // through to an unrelated recommendation clasp on the shelf.
+      if (mouse) return;
     }
-
-    if (inspect.handleBackCoverTap(this, this._raycaster)) return;
 
     // 0a2. Recommendation clasps: a plain (non-instanced) Mesh, so the generic
     // fallthrough below can't see it — that loop only understands instanced
@@ -5719,6 +5728,11 @@ export class StoreScene {
           return;
         }
       }
+    }
+
+    if (mouse && this.mode === 'browse') {
+      desktopShelfClick(this, e);
+      return;
     }
 
     // 0b. Endcap case taps: select, or confirm when already selected.

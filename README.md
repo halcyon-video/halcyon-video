@@ -81,8 +81,11 @@ storefronts without changing the library underneath.
 ![The later-era store and its revised counter layout](docs/screenshots/v019/12-2010-sales-floor.jpg)
 
 Halcyon is meant to be used from the couch. A keyboard, gamepad, TV remote,
-or phone can drive the same remote-first interface. First-person walk mode
-adds mouse look, and a [WebXR headset](#in-a-headset) puts the cases in your hands.
+or phone can drive the same remote-first interface. On a computer, click a
+shelf to go there, click a case to pick it up, then click the front to turn
+it over. The keys along the bottom are clickable too. Press Esc to step back
+or F to walk with the mouse. A [WebXR headset](#in-a-headset) puts the cases
+in your hands.
 
 ## A store worth spending time in
 
