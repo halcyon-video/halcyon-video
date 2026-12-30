@@ -5,6 +5,20 @@ All notable changes to Halcyon Video, generated from commit history by
 it on every version tag push. Deterministic and offline: no entry here was
 written by a model.
 
+## [v0.34.0] — 2026-12-29
+
+### CHANGELOG
+- V0.33.0
+
+### General
+- Prepare 0.34.0 release
+- Ring up headset rentals in view and offer a watch-later choice at the Plex counter
+- Save owned films to a verified Plex video playlist without changing playback history
+- Choose library additions or release dates for the New Releases wall and flat shelf
+- Fall back to the original cover when an intermediate poster mip is empty
+- Let headset visitors confirm with A and follow the clerk to a recommendation
+- Make desktop store browsing work from the shelf to the counter
+
 ## [v0.33.0] — 2026-12-29
 
 ### CHANGELOG
