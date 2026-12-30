@@ -1,0 +1,1 @@
+The shelf can now use the original cover if a smaller image is missing at this distance.
