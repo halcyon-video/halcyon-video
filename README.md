@@ -46,6 +46,11 @@ libraries and release dates; Browsing & Rentals for camera and checkout behavior
 and Overhead TVs for programs and feeds. Store Look, Store Brand, Playback,
 Video Games, Performance and Connection keep their own controls.
 
+In **Catalog → New Releases**, choose **Date added** (the default) for recent
+library additions or **Release date** for the newest films. This sets which
+titles stock the wall and the flat shelf. A pinned catalog date still follows
+the release calendar.
+
 ![Shield emblem, sage walls, warm carpet and customers in the 1993 store](docs/screenshots/presentation/01-shield-interior.jpg)
 
 ![Dimensional shield sign and the daylight brick storefront](docs/screenshots/presentation/02-shield-exterior.jpg)

@@ -1,5 +1,6 @@
 import { JellyfinLibrary, Movie } from '../jellyfin';
 import { activeMediaCutoff } from '../media-release-date';
+import { getSetting } from '../settings';
 import { selectNewReleases } from '../store-new-releases';
 import { createCase } from './flat-case';
 import { flatSignal } from './flat-lifecycle';
@@ -14,7 +15,7 @@ export function buildLibraryRows(
   container.className = 'flat-rows-container';
 
   // 1. New Releases Row
-  const newReleasesList = selectNewReleases(library.movies, activeMediaCutoff());
+  const newReleasesList = selectNewReleases(library.movies, activeMediaCutoff(), getSetting('bb_new_releases'));
 
   if (newReleasesList.length > 0) {
     const newReleasesRow = createRowElement('New Releases', newReleasesList);

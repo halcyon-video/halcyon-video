@@ -1588,7 +1588,7 @@ function updateSettingsStatus() {
   if (settingsPendingReload) {
     status.textContent = 'Changes saved — the app will restart when you close this menu.';
   } else if (settingsPendingRebuild) {
-    status.textContent = 'Store look will update when you close this menu.';
+    status.textContent = 'The store will update when you close this menu.';
   } else {
     status.textContent = 'Changes apply as you make them.';
   }

@@ -948,6 +948,19 @@ html, body {
 }
 .compact-settings .crt-body { width: calc(100% - 48px); }
 
+/* Give the paper receipt room for both a catalog label and its value. */
+@media (max-width: 600px) {
+  .compact-settings .settings-card { width: calc(100vw - 16px); }
+  .compact-settings .crt-titlebar, .compact-settings .crt-footer { padding: 12px 16px; gap: 8px; }
+  .compact-settings .crt-titlebar h2, .compact-settings .settings-close-btn { font-size: 20px; }
+  .compact-settings .crt-titlebar-right { display: none; }
+  .compact-settings .crt-body { width: calc(100% - 16px); padding: 10px 0 6px; }
+  .compact-settings .crt-footer, .compact-settings .crt-status { font-size: 15px; letter-spacing: .03em; }
+  .compact-settings .crt-footer-hint { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .compact-settings .settings-row { min-height: 44px; padding: 6px; font-size: clamp(15px, 4.4vw, 20px); }
+  .compact-settings .settings-row-leader { min-width: 8px; margin: 0 6px; }
+}
+
 .visual-settings .crt-body {
   display: grid;
   grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.7fr);

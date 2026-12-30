@@ -142,6 +142,7 @@ import {
   CLERK_SLEEP_INPUT_MS,
 } from './scene-shared';
 import { nrBaysForRuns } from './store-nr-bays';
+import { getSetting } from './settings';
 import { selectNewReleases, stockNewReleaseBays } from './store-new-releases';
 import * as shell from './store-shell';
 import * as stock from './store-stock';
@@ -1316,7 +1317,7 @@ export class StoreScene {
 
     const bays = nrBaysForRuns(this.nrRuns.map(run => run.cols));
     const wallStock = this.libraries.filter(lib => lib.id !== ABOVE_R_LIBRARY_ID).flatMap(lib => lib.movies);
-    const ranked = selectNewReleases(wallStock, activeMediaCutoff());
+    const ranked = selectNewReleases(wallStock, activeMediaCutoff(), getSetting('bb_new_releases'));
     const wall = stockNewReleaseBays(bays, ranked, wallAllowsFeatureSections());
     this.nrSections = wall.sections;
     this.recentlyAddedMovies = wall.movies;

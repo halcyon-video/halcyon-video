@@ -15,18 +15,25 @@ function releaseTime(movie: Movie): number {
 
 /** Rank eligible titles before allocating displays. A personal movie library never
  * competes with streaming suggestions, TV series or games for its recent row. */
-export function selectNewReleases(movies: Movie[], cutoff: Date | null): Movie[] {
+export function selectNewReleases(
+  movies: Movie[],
+  cutoff: Date | null,
+  sort: 'added' | 'release' = 'added',
+): Movie[] {
   const stock = movies.filter(movie => !movie.discovery && !movie.collectionGap && !movie.comingSoon
     && (!cutoff || titleReleasedBy(movie, cutoff)));
   const owned = stock.filter(movie => !movie.streaming && !movie.game);
   const films = owned.filter(movie => !movie.isSeries);
   const catalog = films.length ? films : owned.length ? owned : stock;
 
-  // An explicitly historical store follows its premiere timeline. Streaming-only
-  // and game stores have release metadata but generally have no library add dates.
+  // An explicitly historical store follows its premiere timeline, and the New
+  // Releases preference can switch unpinned stores to release dates too.
+  // Streaming-only and game stores have release metadata but generally have no
+  // library add dates.
+  const byRelease = Boolean(cutoff) || sort === 'release';
   const ranked: { movie: Movie; time: number }[] = [];
   for (const movie of catalog) {
-    let time = cutoff ? releaseTime(movie) : movieAddedTime(movie, NaN);
+    let time = byRelease ? releaseTime(movie) : movieAddedTime(movie, NaN);
     if (!Number.isFinite(time)) {
       if (owned.length || cutoff) continue;
       // Keep even undated stock browsable in an external-only store, after
