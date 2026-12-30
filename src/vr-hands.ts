@@ -8,7 +8,7 @@
 //   Right stick    up and down: another episode or service, printed on the back
 //
 // The same buttons talk to the clerk: point at her when she is close, answer with the
-// trigger, choose with the stick, and B says goodbye.
+// trigger or A/X, choose with the stick, and B says goodbye.
 //
 // The case held up is the pair of the screen's inspect view (store-inspect.ts), so it
 // wears the same cover and the same printed back. What is kept moves to the other hand
@@ -149,6 +149,8 @@ export class VRHands {
   private frame = 0;
   private noticeUntil = 0;
   private paying = false; // at the counter with a film: the trigger is for that
+  private guide: MovieSlot | null = null;
+  private guideUntil = 0;
   private shown: MovieSlot | null = null; // the visitor has just been led to it
   private shownUntil = 0;
   private hung = false;
@@ -191,6 +193,7 @@ export class VRHands {
     this.homing = [];
     this.reachFor(null);
     for (const hand of this.hands) { hand.aimed = null; hand.clerk = hand.beam.visible = false; }
+    this.stopGuide();
     scene.clerk?.talk?.leave();
     this.shown = null;
     this.hint.mesh.visible = this.notice.mesh.visible = false;
@@ -227,10 +230,44 @@ export class VRHands {
     return true;
   }
 
-  /** The visitor stands before this case: it steps forward to be seen. */
-  showCase(slot: MovieSlot): void {
+  /** Stand beside the cover, leaving the visitor a clear line to reach it. */
+  guideTo(slot: MovieSlot): boolean {
+    const { clerk } = this.scene;
+    if (!clerk || slot.taken || slot.hidden) return false;
+    const { restingX: x, restingZ: z, restingRotY: yaw } = slot;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    for (const offset of [1.65, -1.65]) {
+      const dx = sin * 2.2 + cos * offset, dz = cos * 2.2 - sin * offset;
+      if (!clerk.goTo(x + dx, z + dz, Math.atan2(-dx, -dz), true)) continue;
+      this.guide = slot;
+      this.guideUntil = performance.now() + 90000;
+      this.shown = null;
+      this.say('Right this way.', 3200, 'CLERK');
+      return true;
+    }
+    return false;
+  }
+
+  private stopGuide(): void {
+    if (!this.guide) return;
+    this.guide = null;
+    this.noticeUntil = 0;
+    this.scene.clerk?.releaseFromRegister();
+  }
+
+  private guideVisitor(now: number, slot: MovieSlot): void {
+    const { clerk, camera, slotsByPosition } = this.scene;
+    if (!clerk || slot.hidden || slot.taken || slotsByPosition.get(slot.key) !== slot || now >= this.guideUntil) {
+      this.stopGuide();
+      return;
+    }
+    if (!clerk.hasArrived()) return;
+    const dx = camera.position.x - slot.restingX, dz = camera.position.z - slot.restingZ;
+    if (dx * dx + dz * dz > 64) return;
+    this.stopGuide();
     this.shown = slot;
-    this.shownUntil = performance.now() + SHOWN_MS;
+    this.shownUntil = now + SHOWN_MS;
+    this.say(slot.movie.title, 3500, 'CLERK');
   }
 
   /** The trigger, for an empty hand: what it points at, else what its ray met. */
@@ -245,6 +282,7 @@ export class VRHands {
   private take(hand: Hand, slot: MovieSlot, squeezed: boolean): void {
     const { scene } = this, { movie } = slot;
     if (slot.taken) { this.refuse(`You already have "${movie.title}" in your hands, hon.`); return; }
+    this.stopGuide();
     if (this.holding) this.putBack(); // from the other hand
     if (this.held) this.land();
     if (!scene.heroFrontMesh) scene.ensureHeroCases(movie);
@@ -278,7 +316,11 @@ export class VRHands {
     const hand = this.hands.find(h => h.source === source), buttons = source.gamepad?.buttons;
     if (!hand || !buttons) return;
     const turn = !!buttons[4]?.pressed, back = !!buttons[5]?.pressed;
-    if (turn && !hand.turnDown) this.turnOver();
+    if (turn && !hand.turnDown) {
+      const talk = this.scene.clerk?.talk;
+      if (!this.holding && talk?.isChatting()) talk.answer();
+      else this.turnOver();
+    }
     if (back && !hand.backDown) this.back();
     hand.turnDown = turn;
     hand.backDown = back;
@@ -292,6 +334,7 @@ export class VRHands {
     const [one, two] = this.hands, busy = this.held?.hand ?? this.last ?? one, other = busy === one ? two : one;
     this.point(one, this.frame % 4 === 0); // twenty times a second is plenty, one hand at a time
     this.point(two, this.frame % 4 === 2);
+    if (this.guide) this.guideVisitor(now, this.guide);
     if (this.shown && (now > this.shownUntil || this.held)) this.shown = null;
     this.reachFor(this.shown ?? one.aimed ?? two.aimed);
     this.holdUp(now, dt);
@@ -337,7 +380,7 @@ export class VRHands {
   private meetClerk(hand: Hand): void {
     const { clerk } = this.scene;
     hand.clerk = false;
-    if (this.paying || !clerk?.talk?.canStart()) return;
+    if (this.paying || this.guide || !clerk?.talk?.canStart()) return;
     const flat = Math.hypot(_way.x, _way.z), dx = clerk.spot.x - _origin.x, dz = clerk.spot.z - _origin.z;
     const along = (dx * _way.x + dz * _way.z) / Math.max(flat, 1e-3), aside = Math.abs(dx * _way.z - dz * _way.x) / Math.max(flat, 1e-3);
     const height = _origin.y + _way.y * along / Math.max(flat, 1e-3), far = along / Math.max(flat, 1e-3);
@@ -368,6 +411,7 @@ export class VRHands {
     const now = performance.now(), talk = this.scene.clerk?.talk;
     if (this.holding) this.putBack();
     else if (talk?.isChatting()) talk.leave();
+    else if (this.guide) this.stopGuide();
     else if (this.scene.carried?.count) this.returnCarried(true);
     else if (now - this.putBackAt > 900) this.leave(); // not the second half of a double press
     this.putBackAt = now;

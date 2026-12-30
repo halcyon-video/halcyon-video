@@ -83,8 +83,6 @@ const VR_PITCH_PAD = 0.05;             // matches the flat loop's pitch clamp po
 // the camera to — before an empty trigger pull (raycast hit nothing) counts
 // as a checkout confirm instead of just... nothing. The hands say so from here on.
 const VR_CHECKOUT_RANGE_FT = 6.0;
-/** From where a visitor led to a shelf can read its covers and reach them. */
-const VR_BEFORE_SHELF_FT = 3.5;
 /** Preparing the store that says nothing for this long has stopped; open it as it is. */
 const VR_PREPARE_SILENCE_MS = 10_000;
 
@@ -315,16 +313,16 @@ function stopLoading(state: VRState): void {
   state.loading = null;
 }
 
-/** Take the visitor to a title's shelf, facing it. False when it stands on none. */
-export function standBefore(scene: StoreScene, movie: Movie): boolean {
+/** Let the clerk lead the way. Only the visitor may move the headset. */
+export function leadTo(scene: StoreScene, movie: Movie): boolean {
   const state = vrStates.get(scene);
-  let place = scene.slotsByPosition.get(scene.findSlotKeyForMovie(movie.id) ?? '');
-  if (!place) for (const slot of scene.slotsByPosition.values()) if (slot.movie.id === movie.id && !slot.hidden) { place = slot; break; }
-  if (!state?.session || !place) return false;
-  const yaw = place.restingRotY;
-  state.stand = { x: place.restingX + Math.sin(yaw) * VR_BEFORE_SHELF_FT, z: place.restingZ + Math.cos(yaw) * VR_BEFORE_SHELF_FT, yaw };
-  state.hands.showCase(place);
-  return true;
+  if (!state?.session) return false;
+  const preferred = scene.slotsByPosition.get(scene.findSlotKeyForMovie(movie.id) ?? '');
+  if (preferred && state.hands.guideTo(preferred)) return true;
+  for (const slot of scene.slotsByPosition.values()) {
+    if (slot !== preferred && slot.movie.id === movie.id && state.hands.guideTo(slot)) return true;
+  }
+  return false;
 }
 
 function requestExitVR(scene: StoreScene): void {

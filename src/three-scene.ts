@@ -2452,7 +2452,7 @@ export class StoreScene {
    * headset. Asked for once the store is open; everything else is in store-vr.ts. */
   public offerVR(): void { vr.setupVRAffordance(this); }
   /** Show somebody a title: its case held up to a screen, or its shelf to a visitor wearing a headset. */
-  public leadTo(movie: Movie): boolean { return this.renderer.xr.isPresenting ? vr.standBefore(this, movie) : this.jumpToTitle(movie.id); }
+  public leadTo(movie: Movie): boolean { return this.renderer.xr.isPresenting ? vr.leadTo(this, movie) : this.jumpToTitle(movie.id); }
 
   // Single code path for sizing the renderer/composer/passes, driven by the
   // CSS/client size and the current dynamic resolution scale (issue #27).

@@ -392,12 +392,13 @@ offer it on a secure address: `https`, or `localhost`.
 | Left stick, right stick | Walk, and turn |
 | Trigger | Pick up the case you point at; pull again to keep it. At the counter it checks out what you carry |
 | Grip | Hold a case for as long as you squeeze |
-| A or X | Turn the case over to read the back |
+| A or X | Turn a case over, or confirm a menu choice |
 | B or Y | Put it back. With empty hands, leave the headset view |
 | Right stick up and down | Another episode or streaming service on the back of the case |
 
 Stand close to the clerk and point at her to talk. The stick picks an answer
-and the trigger gives it.
+and the trigger, A or X gives it. Choose **Show me that one** to follow her
+to the shelf. She waits if you fall behind. B or Y cancels the walk.
 
 **Remote Play** streams the live canvas and audio over WebRTC while control
 returns through the same connection. A shared mirror follows the living-room

@@ -134,11 +134,36 @@ test('the clerk answers a visitor in a headset, and sends nobody to a terminal t
   assert.ok(on.hands.trigger(right));
   assert.match(talk.card()!.speech, /help you find/);
   assert.ok(!talk.card()!.answers.some((answer: string) => /search|specific/i.test(answer)), talk.card()!.answers.join(', '));
-  on.hands.trigger(right); // What do you recommend?
+  button(on, right, 4); // A confirms "What do you recommend?" without flipping a case
   assert.match(talk.card()!.speech, /Film 7/);
   on.hands.trigger(right); // Show me that one
   assert.deepEqual(led, [pick]);
   assert.equal(talk.card(), null);
   talk.setNear(false); talk.setNear(true); on.after(300); on.hands.trigger(right); button(on, right, 5);
   assert.equal(talk.isChatting(), false, 'B says goodbye'); assert.equal(on.left(), 0);
+});
+
+test('a guide waits for both arrivals, highlights the right case, and lets B cancel the walk', () => {
+  const place = slot('pick', film('7'), 0, 4, -20), on = store(place), [right] = on.rays;
+  let arrived = false, released = 0;
+  on.scene.clerk = {
+    goTo(x: number, z: number, yaw: number, lead: boolean) {
+      assert.ok(lead && x !== 0 && z > -20 && Number.isFinite(yaw)); return true;
+    },
+    hasArrived: () => arrived,
+    releaseFromRegister: () => released++,
+  };
+  assert.ok(on.hands.guideTo(place));
+  on.after(100);
+  assert.deepEqual(on.scene.camera.position.toArray(), [0, 0, 0]);
+  arrived = true; on.after(100);
+  assert.equal(on.scene.reachedSlotKey, null);
+  on.scene.camera.position.z = -16; on.after(100);
+  assert.equal(on.scene.reachedSlotKey, 'pick');
+  assert.equal(released, 1);
+  arrived = false; on.hands.guideTo(place); button(on, right, 5);
+  assert.equal(released, 2);
+  assert.equal(on.left(), 0);
+  place.taken = true;
+  assert.equal(on.hands.guideTo(place), false);
 });
