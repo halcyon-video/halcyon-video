@@ -81,7 +81,10 @@ export function desktopLayout(scene: StoreScene): keyof typeof layouts | '' {
   }
 }
 
-export function installDesktopControls(callbacks: InputCallbacks, getScene: () => StoreScene | null) {
+export function installDesktopControls(
+  callbacks: InputCallbacks, getScene: () => StoreScene | null,
+  enabled: (key: 'bb_bottom_controls' | 'bb_browse_title') => boolean,
+) {
   const desktop = matchMedia('(hover: hover) and (pointer: fine)');
   // Embedded browsers may report no primary pointer even with a working
   // mouse. Never infer a mouse merely because a TV has no touch screen.
@@ -120,20 +123,27 @@ export function installDesktopControls(callbacks: InputCallbacks, getScene: () =
   }
 
   let current = '';
+  let showingKeys = false;
   let lastMovie: ReturnType<StoreScene['getSelectedMovie']> = null;
   const sync = () => {
     const scene = mouse ? getScene() : null;
     const layout = scene ? desktopLayout(scene) : '';
-    const movie = scene?.mode === 'browse' && layout && layout !== 'clasp' ? scene.getSelectedMovie() : null;
+    const movie = scene?.mode === 'browse' && layout && layout !== 'clasp' && enabled('bb_browse_title')
+      ? scene.getSelectedMovie() : null;
     if (movie !== lastMovie) {
       lastMovie = movie;
       title.textContent = movie ? [movie.title, movie.year].filter(Boolean).join('  ·  ') : '';
     }
-    if (current === layout) return;
+    // Keep desktop layout active with the bar off so the remote hint
+    // doesn't take its place. Never leave invisible buttons in the tab order.
+    const showKeys = !!layout && enabled('bb_bottom_controls');
+    if (current === layout && showingKeys === showKeys) return;
+    showingKeys = showKeys;
     current = layout;
     bar.replaceChildren();
     if (!layout) { delete hud.dataset.desktop; return; }
     hud.dataset.desktop = layout;
+    if (!showKeys) return;
     for (const [label, first, second] of layouts[layout]) {
       if (layout === 'sections' && first === 'onUp' && !scene?.ambientTvs?.getScreenPoses().length) continue;
       if (layout === 'sections' && first === 'onDown' && !scene?.subNav?.rows[1]?.length) continue;

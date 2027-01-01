@@ -47,6 +47,7 @@ import { buildEmblemEditorRow } from './emblem-editor';
 import { emblemDocActive } from './emblem-doc';
 import { loadEmblemDoc, saveEmblemDoc, applyEmblemToSpec } from './emblem-render';
 import { brandFontOptions } from './brand-fonts';
+import { mobileStoreActive } from './mobile-store';
 import { buildControlsHelpPanel } from './controls-help';
 import { registerStoreFormatSetting } from './store-format-setting';
 import { STORE_FORMATS, STORE_FORMAT_KEY } from './store-format';
@@ -494,6 +495,18 @@ export function registerCoreSettings(): void {
     values: [{ id: 'steady', label: 'Steady' }, { id: 'floaty', label: 'Walking Glide' }],
     default: 'steady', applyMode: 'rebuild-scene',
     hint: 'Gently angle along the aisle in your direction of travel. Shelf height stays the same.',
+  });
+
+  const desktopBrowsing = () => !mobileStoreActive() && localStorage.getItem('bb_render_mode') !== 'flat';
+  registerSetting({
+    key: 'bb_bottom_controls', label: 'Bottom Controls', kind: 'toggle', group: 'Browsing & Rentals',
+    default: false, applyMode: 'live', visibleWhen: desktopBrowsing,
+    hint: 'Show clickable keyboard shortcuts along the bottom.',
+  });
+  registerSetting({
+    key: 'bb_browse_title', label: 'Movie Title', kind: 'toggle', group: 'Browsing & Rentals',
+    default: false, applyMode: 'live', visibleWhen: desktopBrowsing,
+    hint: 'Show the selected title and year beside the aisle name.',
   });
 
   registerSetting({

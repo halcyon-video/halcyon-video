@@ -4272,7 +4272,8 @@ async function main() {
     syncDesktopControls = installDesktopControls(inputCallbacks, () =>
       !storeScene || ui.isAnyOverlayOpen || ui.isPlaybackActive || ui.isScreensaverActive
         || isExternalGameActive() || isRemotelyDriven() || storeScene.checkoutRunning
-        || storeScene.isSubNavOpen() || isAttractActive() || flatInputTarget() ? null : storeScene);
+        || storeScene.isSubNavOpen() || isAttractActive() || flatInputTarget() ? null : storeScene,
+    key => getSetting<boolean>(key));
   }
   installStoreTouchControls(inputCallbacks, () => inputManager.poke(), () => storeScene);
   if (!isTauri && !isRemoteInstance()) installBrowserBack(ui, () => storeScene, () => inputCallbacks.onToggleWalkAround?.());

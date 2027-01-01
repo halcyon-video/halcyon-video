@@ -88,8 +88,9 @@ storefronts without changing the library underneath.
 Halcyon is meant to be used from the couch. A keyboard, gamepad, TV remote,
 or phone can drive the same remote-first interface. On a computer, click a
 shelf to go there, click a case to pick it up, then click the front to turn
-it over. The keys along the bottom are clickable too. Press Esc to step back
-or F to walk with the mouse. A [WebXR headset](#in-a-headset) puts the cases
+it over. Press Esc to step back or F to walk with the mouse. In **Browsing
+& Rentals**, turn on **Bottom Controls** for clickable shortcuts or **Movie
+Title** for the title and year beside the aisle name. Both start off. A [WebXR headset](#in-a-headset) puts the cases
 in your hands.
 
 ## A store worth spending time in

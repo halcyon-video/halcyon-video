@@ -3347,7 +3347,7 @@ dialog.crt-panel .crt-panel-footer {
 #hud-overlay[data-desktop] #browse-hint,
 #hud-overlay:is([data-desktop="sections"], [data-desktop="displays"], [data-desktop="tv"], [data-desktop="staticTv"]) #browse-locator,
 body:has(.clerk-dialog.visible) #hud-overlay[data-desktop] #browse-hint.visible ~ #desktop-actions { display: none; }
-#hud-overlay[data-desktop] #browse-hint.visible ~ #desktop-actions {
+#hud-overlay[data-desktop] #browse-hint.visible ~ #desktop-actions:where(:not(:empty)) {
   position: absolute;
   bottom: clamp(6px, 1.8vh, 24px);
   left: 50%;

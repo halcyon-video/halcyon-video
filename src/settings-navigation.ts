@@ -4,7 +4,7 @@ export const GROUP_HINTS: Record<SettingGroup, string> = {
   'Catalog': 'Choose streaming apps, carried libraries, and the catalog date.',
   'Store Look': 'Store era, time of day, shelves, cases, and building.',
   'Store Brand': 'Design your store logo and signage.',
-  'Browsing & Rentals': 'Camera, checkout, quick playback, and rental limits.',
+  'Browsing & Rentals': 'Shelf camera, on-screen controls, titles, and rentals.',
   'Playback': 'Movie audio, captions, and playback device.',
   'Overhead TVs': 'Choose programs, library feeds, and fallback behavior.',
   'Video Games': 'Game catalog and console platforms.',
