@@ -117,7 +117,7 @@ import {
 import { refreshStoreDateStamp, destroyStoreDateStamp } from './media-date-badge';
 import { retailAudio } from './audio';
 import { BB_ARCHIVO_BLACK, bundledFontsReady } from './bundled-fonts';
-import { brandString, loadBrandPack } from './brand-pack';
+import { brandString, getBrandPack, loadBrandPack } from './brand-pack';
 import { loadWallBankProfile } from './wall-bank-profile';
 import { loadFloorDisplayProfiles } from './fixtures/load-floor-display-profiles';
 import type { StoreScene } from './three-scene';
@@ -147,7 +147,7 @@ import { enableFpsMeter, FPS_METER_KEY } from './fps-meter';
 import { VideoPlayer } from './video-player';
 // initCaseMedium and refreshPosterCrop are dynamically imported to avoid loading Three.js on boot in 2.5D mode.
 import {
-  registerCoreSettings,
+  registerCoreSettings, registerCoverVariantSettings,
   allSettings,
   settingsInGroup,
   settingsInSubpage,
@@ -2898,6 +2898,14 @@ async function waitForFontsAndInit() {
   // download on the phone connection, which is why the faces ship as WOFF2.
   await paintStoreLoading(23, 'Preparing the lettering');
   await bundledFontsReady();
+  // Settings and the scene preloader can import the case module before the
+  // installed typeface and wraps are known. Resolve both before first paint.
+  if (getBrandPack()) {
+    applyThemeCssVars(getActiveTheme());
+    const { initCaseMedium } = await import('./video-case');
+    initCaseMedium();
+    registerCoverVariantSettings();
+  }
   await paintStoreLoading(24, 'Preparing the catalog');
   await initializeStoreScene();
 }

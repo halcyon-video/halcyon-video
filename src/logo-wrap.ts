@@ -27,7 +27,7 @@ import type { CaseMedium } from './video-case';
 import type { LogoSpec } from './logo-spec';
 import { HALCYON_BLUE, HALCYON_INK, logoSpecCacheKey } from './logo-spec';
 import { drawLogo, getLogoFontString } from './logo-renderer';
-import { brandString } from './brand-pack';
+import { brandString, getBrandPack } from './brand-pack';
 import { bundledFontsReady } from './bundled-fonts';
 
 // ─── Print constants (mirror the scans / the overlay typists) ────────────────
@@ -69,7 +69,12 @@ const LIGHT_PANEL = 0.45;
  * the house ink is too close to the panel to read.
  */
 function knockoutInk(panel: string, letter: string, medium: CaseMedium): string {
-  if (panelLuma(panel) <= LIGHT_PANEL) return STOCK[medium];
+  if (panelLuma(panel) <= LIGHT_PANEL) {
+    // Packs can use a second ink on the front. Keep the paper knockout
+    // for a single-colour print or when the ink would vanish on the panel.
+    return getBrandPack()?.caseLettering && panelLuma(letter) - panelLuma(panel) >= 0.22
+      ? letter : STOCK[medium];
+  }
   return Math.abs(panelLuma(panel) - panelLuma(letter)) >= 0.22 ? letter : INK[medium];
 }
 

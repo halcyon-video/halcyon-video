@@ -328,7 +328,8 @@
   font: 400 calc(var(--thickness) * .75)/var(--thickness) var(--heading);
   letter-spacing: .04em;
   padding-inline: 9px;
-  color: #e4e5e9;
+  font-family: var(--case-lettering, var(--heading));
+  color: var(--case-ink, #e4e5e9);
   background:
     linear-gradient(0deg, #090c11 3%, #bcc4d0 3% 5%, transparent 5% 95%, #bcc4d0 95% 97%, #090c11 97%),
     linear-gradient(90deg, #191f27, #343c48 25%, #16191f 79%, #646976);
@@ -476,8 +477,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   background: linear-gradient(135deg, var(--bb-primary), var(--aisle));
-  color: var(--rail);
-  font: 400 clamp(1.35rem, 2vw, 2rem)/1.1 var(--heading);
+  color: var(--case-ink, var(--rail));
+  font: 400 clamp(1.35rem, 2vw, 2rem)/1.1 var(--case-lettering, var(--heading));
 }
 .case__title {
   display: -webkit-box;
@@ -486,7 +487,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   margin-top: 13px;
-  font: 600 clamp(.93rem, 1.18vw, 1.45rem)/1.18 var(--copy);
+  color: var(--case-ink, inherit);
+  font: 600 clamp(.93rem, 1.18vw, 1.45rem)/1.18 var(--case-lettering, var(--copy));
 }
 .case__meta {
   display: block;
@@ -500,7 +502,7 @@
   transform: translateY(-3px);
   box-shadow: 0 0 0 3px var(--focus), 0 5px 16px #000a;
 }
-.case.is-focused .case__title { color: var(--focus); }
+.case.is-focused .case__title { color: var(--case-ink, var(--focus)); }
 
 @media (hover: hover) {
   .flat-header :is(.flat-menu-btn,.flat-back-btn):hover, .flat-row-heading .flat-row-turn:enabled:hover {
@@ -704,7 +706,7 @@
 }
 .flat-sleeve-summary, .flat-sleeve-copy { grid-column: 2; min-width: 0; }
 .flat-sleeve-summary:first-child, .flat-sleeve-summary:first-child + .flat-sleeve-copy { grid-column: 1 / -1; }
-.flat-detail-title { color: var(--sleeve-cream); font: 400 clamp(2.45rem, 4.8vw, 4.4rem)/.98 var(--heading); }
+.flat-detail-title { color: var(--case-ink, var(--sleeve-cream)); font: 400 clamp(2.45rem, 4.8vw, 4.4rem)/.98 var(--case-lettering, var(--heading)); }
 .flat-detail-meta, .flat-detail-ratings {
   font: 600 clamp(1rem, 1.55vw, 1.2rem)/1.3 var(--copy);
 }

@@ -2,6 +2,7 @@ import { counterCrtPalette } from './crt-theme';
 import type { LogoSpec } from './logo-spec';
 import { getUserLogoEdits } from './logo-spec';
 import { getBrandPack, brandAssetUrl } from './brand-pack';
+import { brandFontFamilyCss } from './brand-fonts';
 import {
   DEFAULT_LOGO_SPECS, getActiveLogoSpec,
   HALCYON_BLUE, HALCYON_TRIM, HALCYON_ACCENT, HALCYON_BLUE_LIT,
@@ -422,7 +423,15 @@ export function applyThemeCssVars(theme: StoreTheme): void {
   // painters read LogoSpec.textColor directly. --bb-sign is the older alias for
   // the same idea (no consumers today) and now points at the same value rather
   // than drifting to accent.
-  const knockout = getActiveLogoSpec(theme).textColor;
+  const logo = getActiveLogoSpec(theme);
+  const knockout = logo.textColor;
+  if (getBrandPack()?.caseLettering) {
+    style.setProperty('--case-lettering', brandFontFamilyCss(logo.fontFamily));
+    style.setProperty('--case-ink', knockout);
+  } else {
+    style.removeProperty('--case-lettering');
+    style.removeProperty('--case-ink');
+  }
   style.setProperty('--bb-knockout', knockout);
   style.setProperty('--bb-sign', knockout);
 

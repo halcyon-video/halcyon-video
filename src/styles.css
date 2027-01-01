@@ -192,11 +192,11 @@ html, body {
 }
 
 .browse-locator-name {
-  font-family: var(--font-title);
+  font-family: var(--case-lettering, var(--font-title));
   font-weight: 700;
   font-size: 1.35rem;
   letter-spacing: 3px;
-  color: #fff;
+  color: var(--case-ink, #fff);
   text-transform: uppercase;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9), 0 0 18px rgba(0, 0, 0, 0.6);
   white-space: nowrap;
@@ -3414,7 +3414,8 @@ body:has(.clerk-dialog.visible) #hud-overlay[data-desktop] #browse-hint.visible 
 #desktop-title {
   border-left: 1px solid #ffffff69;
   padding-left: .65em;
-  color: #fff;
+  font-family: var(--case-lettering, inherit);
+  color: var(--case-ink, #fff);
   letter-spacing: .045em;
   white-space: nowrap;
   overflow: hidden;

@@ -66,6 +66,8 @@ export interface BrandPackManifest {
   /** Theme ids this identity is for. Absent/empty = every theme. */
   appliesTo?: string[];
   fonts?: BrandPackFontSpec[];
+  /** Use this pack's display lettering on case labels and its ink on dark wraps. */
+  caseLettering?: boolean;
   /** LogoSpec partial, merged UNDER the user's own bb_logo edits. */
   logo?: Partial<LogoSpec>;
   palette?: Partial<StoreTheme['palette']>;
@@ -246,6 +248,9 @@ export function validateBrandManifest(raw: unknown): string[] {
     if (m[k] !== undefined && typeof m[k] !== 'string') problems.push(`${k}: must be a string`);
   };
   str('name'); str('displayName'); str('signageSet');
+  if (m.caseLettering !== undefined && typeof m.caseLettering !== 'boolean') {
+    problems.push('caseLettering: must be a boolean');
+  }
   if (m.appliesTo !== undefined && (!Array.isArray(m.appliesTo) || m.appliesTo.some((t) => typeof t !== 'string'))) {
     problems.push('appliesTo: must be an array of theme ids');
   }
