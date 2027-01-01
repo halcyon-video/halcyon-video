@@ -1773,6 +1773,11 @@ export class EntranceCheckout implements StoreFixture {
         if (camPos.distanceToSquared(st) < 144) return true; // a repaint is due
       }
     }
+    return this.hasMovingGeometry();
+  }
+
+  /** The blinking terminal changes pixels, but only these props change depth. */
+  hasMovingGeometry(): boolean {
     if (this.bag?.isShown) return true; // soft-body solver may still be stepping
     // Doors: their lerp is geometric and never exactly lands, so the threshold
     // is perceptual, not numerical. DOOR_SETTLED rad of swing left to go moves

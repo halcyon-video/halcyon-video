@@ -106,7 +106,7 @@ export function isCursorTap(scene: StoreScene, clientX: number, clientY: number,
   // 2. Projected 2D screen bounding check with forgiving hit radius (>= 44px)
   arrowPosBottom.copy(scene.selectionArrow.position).project(scene.camera);
   arrowPosTop.copy(scene.selectionArrow.position);
-  arrowPosTop.y += 2.8;
+  arrowPosTop.y += 2.8 * scene.selectionArrow.scale.y;
   arrowPosTop.project(scene.camera);
 
   // If both are behind camera, ignore

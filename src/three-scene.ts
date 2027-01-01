@@ -265,6 +265,7 @@ export class StoreScene {
   // Only legacy GTAO replays geometry and needs the walk gate. N8AO resets
   // its temporal history on camera changes and stays enabled during motion.
   private aoFadeT = 1; // 0→1 blend fade after walk motion stops
+  private hadMovingDepth = false;
   private aoNeedsRefresh = true; // buffers resized/cleared or scene geometry moved — recompute the AO term
   private lastWalkLookTime = -Infinity; // last walk-mode mouse-look event; looking is motion too
   private readonly aoCachedCamWorld = new THREE.Matrix4().makeScale(0, 0, 0); // never matches a real camera pose
@@ -2031,7 +2032,11 @@ export class StoreScene {
       n8aoPass.render = (renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime?: number, maskActive?: boolean) => {
         perfTrace.begin(SP_AO);
         try {
+          // The pass only detects camera changes. A new depth image from
+          // moving stock or a shopper also starts a fresh accumulation.
+          if (this.aoNeedsRefresh) n8aoPass.firstFrame();
           n8origRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+          this.aoNeedsRefresh = false;
         } finally {
           perfTrace.end(SP_AO);
         }
@@ -2043,6 +2048,7 @@ export class StoreScene {
         _blend: 1,
         get enabled() { return this._on; },
         set enabled(v: boolean) {
+          if (v && !this._on) n8aoPass.firstFrame();
           this._on = v;
           n8aoPass.enabled = v;
           walkRenderPass.enabled = !v;
@@ -4534,10 +4540,11 @@ export class StoreScene {
     // STAYS visible on the parked frame — and stops claiming the VIDEO tier,
     // so the tier drops to IDLE. Every input path funnels through
     // requestRender()/markUserActivity, which resumes the bob next frame.
+    cam.syncIndexMarker(this);
     const arrowBobAwake = time - getLastUserActivity() < StoreScene.ARROW_BOB_INPUT_MS;
-    if (this.selectionArrow && this.selectionArrow.visible && arrowBobAwake) {
-      const t = performance.now() * 0.002;
-      this.selectionArrow.position.y = this.selectionArrowBaseY + Math.sin(t) * 0.15;
+    if (this.selectionArrow && this.selectionArrow.visible) {
+      // Only the bob sleeps. A long return glide must finish facing the eye.
+      if (arrowBobAwake) this.selectionArrow.position.y = this.selectionArrowBaseY + Math.sin(time * 0.002) * 0.15;
       const dx = this.camera.position.x - this.selectionArrow.position.x;
       const dz = this.camera.position.z - this.selectionArrow.position.z;
       this.selectionArrow.rotation.y = Math.atan2(dx, dz);
@@ -4671,6 +4678,12 @@ export class StoreScene {
     // !clerkAsleep: while she sleeps her sim is paused, so a stride frozen at
     // WALKING must not pin ACTIVE (same hazard as the backroom gate above).
     const clerkActive = !!this.customers?.isMovingOnScreen() || !!this.clerk && !this.clerkAsleep && this.mode !== 'backroom' && this.mode !== 'inspect' && this.clerk.isMoving() && this.clerk.isOnScreen();
+    // The depth pass sees these actors even when the camera is parked.
+    // Keep the last pose on the full render path for one frame as well.
+    const movingDepth = clerkActive || this.clerkMirrorRefresh || this.checkoutRunning ||
+      !!this.carried?.isAnimating(time) || !!this.backRoom?.isAnimating(time) ||
+      !!this.entrance?.isReturnDropActive();
+    const movingProps = !!this.entrance?.hasMovingGeometry();
     const arrowVisible = !!this.selectionArrow && this.selectionArrow.visible;
     // Snapshot before the decrement below: an interaction-wake frame (the
     // requestRender() burst any input handler fires) must always composite
@@ -4683,7 +4696,7 @@ export class StoreScene {
       walkKeyHeld ||
       cameraLerping ||
       aoFading ||
-      this.hadAnimatingSlots ||
+      this.hadAnimatingSlots || (this.hadMovingDepth && !movingDepth && !movingProps) ||
       this.stockedRebakeDue(time) ||
       !!this.launchAnim || this.checkoutRunning ||
       // T22: carried-tape flights (take / put-back / checkout hops) and the
@@ -4960,7 +4973,7 @@ export class StoreScene {
       !!this.ambientTvs?.isPlaying() &&
       !(arrowVisible && arrowBobAwake) &&
       this.mode !== 'backroom' && !this.checkoutRunning &&
-      this.shadowRefreshFrames === 0 && !this.clerkMirrorRefresh &&
+      this.shadowRefreshFrames === 0 && !this.clerkMirrorRefresh && !(this.aoPass?.enabled && this.aoNeedsRefresh) &&
       !this.stockedRebakeDue(time) && this.marqueeAnimMode !== 'chase' &&
       !this.entrance?.wantsFrame(time) &&
       !this.dirtyMirrorInView() && this.insideStorePatchZone();
@@ -5067,14 +5080,14 @@ export class StoreScene {
       if (this.shadowRefreshFrames > 0) this.shadowRefreshFrames--;
     }
 
-    // Geometry moved (or is settling into place) — the cached AO term is stale
-    // even if the camera didn't move, so the AO render() wrapper must recompute
-    // rather than replay it. Same signal set as the shadow rebake + mirror
-    // refresh above; the clerk, selection arrow and signage are excluded from
-    // the AO G-buffer, so their motion deliberately does NOT invalidate.
-    if (forceShadowRefresh || shadowCastersMoved || animatingNow || settledThisFrame) {
+    // Invalidate on the last still frame too, including an instant change
+    // to an instance matrix without a pop animation. The depth-free cursor
+    // and TV image alone leave the converged lighting intact.
+    if (forceShadowRefresh || shadowCastersMoved || animatingNow || settledThisFrame ||
+        updatedMeshes.size > 0 || movingDepth || movingProps || this.hadMovingDepth) {
       this.aoNeedsRefresh = true;
     }
+    this.hadMovingDepth = movingDepth || movingProps;
 
     // Mirrors: refresh reflections only when the camera moved or the scene
     // structurally changed (rebuild, shelf pop, end-cap/clerk motion),

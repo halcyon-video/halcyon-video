@@ -16,7 +16,7 @@ import { floorPromotionPlacements, frontRefreshmentPlacements, placeFloorSaleTab
 import { placeStockCart } from './fixtures/stock-cart-layout';
 import { buildNrBayLighting } from './nr-bay-lighting';
 import { NR_BAY_WIDTH, nrColumnX } from './nr-run-layout';
-import { buildClubhouseSoffit, clubhouseSoffitPolygon, CLUBHOUSE_PANELS } from './clubhouse-soffit';
+import { buildClubhouseSoffit, clubhouseSoffitPolygon } from './clubhouse-soffit';
 import { CLUBHOUSE } from './fixtures/clubhouse-layout';
 import { NR_RUN_DEPTH } from './store-layout';
 import { installCeilingGrid } from './ceiling-grid';
@@ -1303,7 +1303,7 @@ export function buildStore(scene: StoreScene) {
   // material later in buildStore, once the fixture/counter footprints are
   // assembled — see the bakeFloorLight call by the clerk-nav block.
   scene.floorMat = floorMat;
-  shapeDirectLight(floorMat, 'floor-light-v2');
+  if (scene.effectiveQuality === 'low') shapeDirectLight(floorMat, 'floor-contact');
 
   // Real photo-scanned carpet (ambientCG Carpet012, CC0): a full-res set in
   // the git-ignored user-assets tree wins, else the 1K default shipped at
@@ -2652,20 +2652,14 @@ export function buildStore(scene: StoreScene) {
     { cellSize: 0.5, clearance: 0.8, wallMargin: 1.7 },
   );
 
-  // Baked floor light (docs/lightmap-pipeline.md Phase 1): the ceiling panels'
-  // light on the carpet, blocked by the same ground-plan rectangles the clerk
-  // nav just consumed, plus contact shading under each. Geometry-only, so no
-  // sun reroll / theme / day-night change ever invalidates it. The vestibule
-  // chamber rect is excluded: it is a walkable glass box, not a solid base.
+  // Only fixed, solid bases leave a contact shadow. The glass vestibule stays clear.
   if (scene.floorMat) {
     scene.floorAOTex?.dispose();
     scene.floorAOTex = bakeFloorLight(
       [...scene.clerkNavRects.filter(f => !(f.label ?? '').includes('vestibule')),
         ...scene.nrRuns.map(r => ({ label: 'wall-shelf', cx: r.x + Math.sin(r.yaw) * .65,
           cz: r.z + Math.cos(r.yaw) * .65, w: r.length, d: 1.3, yaw: r.yaw }))],
-      [...scene.troffers, ...(scene.plan.clubhouse ? CLUBHOUSE_PANELS.map(([x, z]) => ({ x: leftEdge + x, z: backWallZ + z })) : [])],
       { minX: STORE_CENTER_X - storeWidth / 2, maxX: STORE_CENTER_X + storeWidth / 2, minZ: backWallZ, maxZ: FRONT_GLASS_Z },
-      ceilingY,
     );
     scene.floorMat.aoMap = scene.floorAOTex;
     scene.floorMat.aoMapIntensity = 0.85;

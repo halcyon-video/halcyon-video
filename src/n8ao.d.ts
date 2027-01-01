@@ -44,6 +44,7 @@ declare module 'n8ao' {
         'Neural-Low' | 'Neural-Medium' | 'Neural-High'
     ): void;
     setSize(width: number, height: number): void;
+    firstFrame(): void;
     render(
       renderer: WebGLRenderer,
       writeBuffer: WebGLRenderTarget,

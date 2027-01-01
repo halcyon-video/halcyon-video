@@ -99,8 +99,7 @@ export function buildFrontTileFloor(soffit: PlanPoint[], glassZ: number, bounds:
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
   });
   material.addEventListener('dispose', () => map.dispose());
-  // The tile wears the carpet's light map, so it must answer to it the same way.
-  shapeDirectLight(material, 'front-tile-light-v2');
+  if (lowQuality) shapeDirectLight(material, 'front-tile-contact');
   const tile = new THREE.Mesh(shapeGeometry(outline, bounds, TILE_Y), material);
   tile.name = 'Front tile field';
   tile.receiveShadow = true;

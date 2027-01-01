@@ -1,6 +1,5 @@
 // Baked contact shading for the walls (docs/lightmap-pipeline.md, Phase 1).
-// The carpet's half of that phase, which also carries the ceiling panels'
-// light, lives in floor-light-bake.ts.
+// Carpet contact shading lives in floor-light-bake.ts.
 //
 // Occlusion here depends on geometry alone, so it is baked once per layout and
 // stays valid until the store itself is rebuilt. Zero per-frame work.

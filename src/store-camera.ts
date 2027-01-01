@@ -615,6 +615,8 @@ export function createSelectionArrow(scene: StoreScene) {
     emissiveIntensity: 0.45,
     roughness: 0.35,
     metalness: 0.2,
+    // Draw in the same (last) transparent queue as the name, after glass.
+    transparent: true,
     // Overlay UI: never occluded by store geometry (shelves, signs, cornice)
     // — drawn last (renderOrder below) with the depth test off.
     depthTest: false,
@@ -721,9 +723,32 @@ export function updateSelectionArrowLabel(scene: StoreScene, text: string) {
   tex.needsUpdate = true;
 }
 
+/** The open index owns the marker across camera handoffs. Reconcile the
+ * last selection even if no further direction key arrives after a return. */
+export function syncIndexMarker(scene: StoreScene): void {
+  const nav = scene.subNav, arrow = scene.selectionArrow;
+  if (!nav || !arrow || scene.tvPeek) return;
+  const item = nav.rows[nav.row][nav.sel[nav.row]];
+  if (!item) return;
+  if (!arrow.visible || scene.selectionArrowLabelText !== item.label ||
+      arrow.position.x !== item.x || arrow.position.z !== item.z) {
+    updateSelectionArrow(scene);
+    scene.requestRender();
+  }
+  // The cone tip stays anchored. Bound the 7 ft plaque's apparent width
+  // at the front counter and on the most distant runs of a deep library.
+  const distance = scene.camera.position.distanceTo(arrow.position);
+  const height = 2 * distance * Math.tan(scene.camera.fov * Math.PI / 360);
+  const shortSide = height * Math.min(1, scene.camera.aspect);
+  arrow.scale.setScalar(THREE.MathUtils.clamp(1, shortSide * .21 / 7, shortSide * .58 / 7));
+}
+
 export function updateSelectionArrow(scene: StoreScene) {
   if (!scene.selectionArrow) return;
-  if (mobileStoreActive() && (scene.mode === 'overview' || !scene.subNav)) { scene.selectionArrow.visible = false; return; }
+  if (!scene.subNav) scene.selectionArrow.scale.setScalar(1);
+  // The phone opens the same index deliberately from Shelves. Its label
+  // is also a tap target. Walking and ordinary browsing have no index.
+  if (mobileStoreActive() && !scene.subNav) { scene.selectionArrow.visible = false; return; }
   // The ▼ jump index (store-subnav.ts, browse mode) drives this same single
   // big cursor over its focused destination — the owner retired the
   // per-target chevron cloud in feedback/003 and the index follows suit.
